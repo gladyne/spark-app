@@ -477,7 +477,8 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
 
   const trafoOptions = ["25 kVA", "50 kVA", "100 kVA", "160 kVA", "200 kVA", "250 kVA", "315 kVA", "400 kVA", "630 kVA", "1000 kVA"];
   const isKabelTanah = jenisJaringan === "SKTM" || jenisJaringan === "SKTR";
-  const [rotatingSchoor, setRotatingSchoor] = useState<{ poleIdx: number; cx: number; cy: number; } | null>(null);
+  const [rotatingSchoor, setRotatingSchoor] = useState<{ poleIdx: number; cx: number; cy: number; startX: number; startY: number; } | null>(null);
+  const schoorRotMovedRef = useRef(false);
   const [rotatingGardu, setRotatingGardu] = useState<{ poleIdx: number; cx: number; cy: number; } | null>(null);
   const [offsettingGardu, setOffsettingGardu] = useState<{ poleIdx: number; startX: number; startY: number; initOffX: number; initOffY: number; } | null>(null);
 
@@ -674,6 +675,13 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     }
 
     const onMouseMove = (e: MouseEvent) => {
+      if (!schoorRotMovedRef.current) {
+        if (Math.hypot(e.clientX - rotatingSchoor.startX, e.clientY - rotatingSchoor.startY) < 4) return;
+        schoorRotMovedRef.current = true;
+        didDragRef.current = true;
+        commitHistory("Rotasi schoor");
+        if (mapRef.current) mapRef.current.getContainer().style.cursor = "crosshair";
+      }
       const dx = e.clientX - rotatingSchoor.cx;
       const dy = e.clientY - rotatingSchoor.cy;
       let rawAngle = Math.atan2(dy, dx) * (180 / Math.PI) + 90;
@@ -686,14 +694,24 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
       });
     };
 
-    const onMouseUp = () => setRotatingSchoor(null);
+    const onMouseUp = () => {
+      if (schoorRotMovedRef.current) {
+        setTimeout(() => { didDragRef.current = false; }, 80);
+      }
+      schoorRotMovedRef.current = false;
+      if (mapRef.current) mapRef.current.getContainer().style.cursor = "";
+      setRotatingSchoor(null);
+    };
 
     window.addEventListener("mousemove", onMouseMove);
     window.addEventListener("mouseup", onMouseUp);
     return () => {
       window.removeEventListener("mousemove", onMouseMove);
       window.removeEventListener("mouseup", onMouseUp);
-      if (mapRef.current) mapRef.current.dragging.enable();
+      if (mapRef.current) {
+        mapRef.current.dragging.enable();
+        mapRef.current.getContainer().style.cursor = "";
+      }
     };
   }, [rotatingSchoor]);
 
@@ -2248,14 +2266,14 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                         });
                         return;
                       }
-                      if (target.closest('.schoor-handle')) {
+                      if (target.closest('.schoor-handle') && editMode !== "delete" && e.originalEvent.button === 0) {
                         L.DomEvent.preventDefault(e.originalEvent);
                         L.DomEvent.stopPropagation(e.originalEvent);
                         const rect = (e.originalEvent.target as HTMLElement).closest('.custom-pole-icon')!.getBoundingClientRect();
                         const cx = rect.left + rect.width / 2;
                         const cy = rect.top + rect.height / 2;
-                        commitHistory("Rotasi schoor");
-                        setRotatingSchoor({ poleIdx: idx, cx, cy });
+                        schoorRotMovedRef.current = false;
+                        setRotatingSchoor({ poleIdx: idx, cx, cy, startX: e.originalEvent.clientX, startY: e.originalEvent.clientY });
                         return;
                       }
                     },

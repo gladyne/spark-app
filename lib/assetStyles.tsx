@@ -752,12 +752,12 @@ export function renderSchoorSvg({
       {jenis === "Kontramast" && (
         <g>
           {/* Span kawat ke tiang jangkar seberang */}
-          <line x1="0" y1={-ph} x2="0" y2="-40" stroke={sColor} strokeWidth="1.8" strokeDasharray="4 2" />
+          <line x1="0" y1={-ph} x2="0" y2="-24" stroke={sColor} strokeWidth="1.8" strokeDasharray="3.5 2" />
           {/* Tiang jangkar seberang */}
-          <circle cx="0" cy="-46" r="5.5" fill="white" stroke={sColor} strokeWidth="2" />
+          <circle cx="0" cy="-28" r="4" fill="white" stroke={sColor} strokeWidth="2" />
           {/* Kawat penarik ke tanah dari tiang jangkar */}
-          <line x1="0" y1="-51.5" x2="0" y2="-72" stroke={sColor} strokeWidth="1.8" strokeLinecap="round" />
-          <polygon points="-3,-64 0,-72 3,-64" fill={sColor} />
+          <line x1="0" y1="-32" x2="0" y2="-45" stroke={sColor} strokeWidth="1.8" strokeLinecap="round" />
+          <polygon points="-3,-38 0,-45 3,-38" fill={sColor} />
         </g>
       )}
     </g>

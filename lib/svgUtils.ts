@@ -14,35 +14,45 @@ export function buildSchoorSvg(
   if (schoor.jenis === "Druck")      sColor = isAutoSchoor ? SPARK_ASSET_COLORS.SCHOOR.autoDruck : SPARK_ASSET_COLORS.SCHOOR.druck;
   if (schoor.jenis === "Kontramast") sColor = isAutoSchoor ? SPARK_ASSET_COLORS.SCHOOR.autoKontramast : SPARK_ASSET_COLORS.SCHOOR.kontramast;
 
-  const svgStyle = `position:absolute;top:50%;left:50%;transform:translate(-50%,-50%) rotate(${rot}deg);pointer-events:auto;cursor:grab;overflow:visible;z-index:7;opacity:${opacity};`;
+  // Outer SVG must use pointer-events:none so empty box whitespace never intercepts clicks;
+  // only the drawn handle group & narrow hit target capture pointer events.
+  const wrapSvg = (size: number, inner: string) => {
+    const half = size / 2;
+    const svgStyle = `position:absolute;top:50%;left:50%;transform:translate(-50%,-50%) rotate(${rot}deg);pointer-events:none;overflow:visible;z-index:7;opacity:${opacity};`;
+    return `<svg width="${size}" height="${size}" viewBox="-${half} -${half} ${size} ${size}" style="${svgStyle}"><g class="schoor-handle" style="cursor:grab;pointer-events:none;">${inner}</g></svg>`;
+  };
 
   if (schoor.jenis === "Treck") {
-    return `<svg class="schoor-handle" width="100" height="100" viewBox="-50 -50 100 100" style="${svgStyle}">
-      <line x1="0" y1="-${ph}" x2="0" y2="-44" stroke="${sColor}" stroke-width="2.5" stroke-linecap="round"/>
-      <polygon points="-4.5,-35 0,-44 4.5,-35" fill="${sColor}"/>
-    </svg>`;
+    return wrapSvg(100, `
+      <line x1="0" y1="-${ph + 3}" x2="0" y2="-45" stroke="transparent" stroke-width="8" stroke-linecap="round" style="pointer-events:all;"/>
+      <line x1="0" y1="-${ph}" x2="0" y2="-44" stroke="${sColor}" stroke-width="2.5" stroke-linecap="round" style="pointer-events:all;"/>
+      <polygon points="-4.5,-35 0,-44 4.5,-35" fill="${sColor}" style="pointer-events:all;"/>
+    `);
   }
 
   if (schoor.jenis === "Druck") {
     const arrowBase = ph + 11;
-    return `<svg class="schoor-handle" width="100" height="100" viewBox="-50 -50 100 100" style="${svgStyle}">
-      <line x1="0" y1="-${arrowBase}" x2="0" y2="-44" stroke="${sColor}" stroke-width="2.5" stroke-linecap="round"/>
-      <polygon points="-4.5,-${arrowBase} 0,-${ph + 1} 4.5,-${arrowBase}" fill="${sColor}"/>
-    </svg>`;
+    return wrapSvg(100, `
+      <line x1="0" y1="-${ph + 3}" x2="0" y2="-45" stroke="transparent" stroke-width="8" stroke-linecap="round" style="pointer-events:all;"/>
+      <line x1="0" y1="-${arrowBase}" x2="0" y2="-44" stroke="${sColor}" stroke-width="2.5" stroke-linecap="round" style="pointer-events:all;"/>
+      <polygon points="-4.5,-${arrowBase} 0,-${ph + 1} 4.5,-${arrowBase}" fill="${sColor}" style="pointer-events:all;"/>
+    `);
   }
 
-  // Kontramast
-  const anchorDist = 65;
-  const anchorR    = Math.max(6, Math.round(ph * 0.8));
+  // Kontramast (compact proportions matching Treck/Druck scale)
+  const anchorR    = Math.max(4, Math.min(5.5, Math.round(ph * 0.48)));
+  const anchorDist = Math.round(ph + 18);
   const treckBase  = anchorDist + anchorR;
-  const treckTip   = treckBase + 24;
-  const treckAB    = treckTip - 10;
-  return `<svg class="schoor-handle" width="200" height="200" viewBox="-100 -100 200 200" style="${svgStyle}">
-    <line x1="0" y1="-${ph}" x2="0" y2="-${anchorDist - anchorR}" stroke="${sColor}" stroke-width="2" stroke-dasharray="5 3"/>
-    <circle cx="0" cy="-${anchorDist}" r="${anchorR}" fill="white" stroke="${sColor}" stroke-width="2.5"/>
-    <line x1="0" y1="-${treckBase}" x2="0" y2="-${treckTip}" stroke="${sColor}" stroke-width="2" stroke-linecap="round"/>
-    <polygon points="-4,-${treckAB} 0,-${treckTip} 4,-${treckAB}" fill="${sColor}"/>
-  </svg>`;
+  const treckTip   = treckBase + 15;
+  const treckAB    = treckTip - 7;
+  return wrapSvg(120, `
+    <line x1="0" y1="-${ph + 3}" x2="0" y2="-${treckTip + 1}" stroke="transparent" stroke-width="8" stroke-linecap="round" style="pointer-events:all;"/>
+    <circle cx="0" cy="-${anchorDist}" r="${anchorR + 2}" fill="transparent" style="pointer-events:all;"/>
+    <line x1="0" y1="-${ph}" x2="0" y2="-${anchorDist - anchorR}" stroke="${sColor}" stroke-width="2" stroke-dasharray="3.5 2.5" style="pointer-events:all;"/>
+    <circle cx="0" cy="-${anchorDist}" r="${anchorR}" fill="white" stroke="${sColor}" stroke-width="2" style="pointer-events:all;"/>
+    <line x1="0" y1="-${treckBase}" x2="0" y2="-${treckTip}" stroke="${sColor}" stroke-width="2" stroke-linecap="round" style="pointer-events:all;"/>
+    <polygon points="-3.5,-${treckAB} 0,-${treckTip} 3.5,-${treckAB}" fill="${sColor}" style="pointer-events:all;"/>
+  `);
 }
 
 export function buildGarduSvg(

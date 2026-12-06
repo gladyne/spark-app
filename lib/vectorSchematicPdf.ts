@@ -1170,7 +1170,7 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
         }
       }
       if (schoorSpec) {
-        const tipDist = poleRadiusMm + (schoorSpec.jenis === "Kontramast" ? 8.2 : 4.8);
+        const tipDist = poleRadiusMm + (schoorSpec.jenis === "Kontramast" ? 6.5 : 4.8);
         const [midX, midY] = rotatePoint(0, -(poleRadiusMm + 2.4), schoorSpec.rotationDeg, pt.x, pt.y);
         const [tipX, tipY] = rotatePoint(0, -tipDist, schoorSpec.rotationDeg, pt.x, pt.y);
         poleCircles.push({ x: midX, y: midY, r: 1.7 });
@@ -1831,7 +1831,7 @@ export function buildSceneFromSchematicData(
       }
     }
     if (schoor) {
-      const tipDist = poleRadiusMm + (schoor.jenis === "Kontramast" ? 8.2 : 4.8);
+      const tipDist = poleRadiusMm + (schoor.jenis === "Kontramast" ? 6.5 : 4.8);
       const [midX, midY] = rotatePoint(0, -(poleRadiusMm + 2.4), schoor.rotationDeg, p.x, p.y);
       const [tipX, tipY] = rotatePoint(0, -tipDist, schoor.rotationDeg, p.x, p.y);
       poleCircles.push({ x: midX, y: midY, r: 1.7 });
@@ -2677,19 +2677,20 @@ export async function renderVectorSchematicToPdf(
       } else if (node.schoor.jenis === "Kontramast") {
         setDrawRgb(pdf, SPARK_ASSET_COLORS.SCHOOR.kontramast);
         pdf.setLineWidth(0.38);
-        pdf.setLineDashPattern([1.1, 0.7], 0);
+        pdf.setLineDashPattern([1.0, 0.65], 0);
         const a = tPt(0, -r);
-        const b = tPt(0, -r - 4.5);
+        const b = tPt(0, -r - 2.9);
         pdf.line(a[0], a[1], b[0], b[1]);
         pdf.setLineDashPattern([], 0);
-        const anc = tPt(0, -r - 5.8);
+        const anc = tPt(0, -r - 3.9);
+        const ancR = r * 0.52;
         pdf.setFillColor(255, 255, 255);
-        pdf.circle(anc[0], anc[1], r * 0.65, "FD");
-        const c1 = tPt(0, -r - 5.8 - r * 0.65);
-        const c2 = tPt(0, -r - 9.2);
+        pdf.circle(anc[0], anc[1], ancR, "FD");
+        const c1 = tPt(0, -r - 3.9 - ancR);
+        const c2 = tPt(0, -r - 6.5);
         pdf.line(c1[0], c1[1], c2[0], c2[1]);
         setFillRgb(pdf, SPARK_ASSET_COLORS.SCHOOR.kontramast);
-        drawPolygonPdf(pdf, [c2, tPt(-0.75, -r - 7.8), tPt(0.75, -r - 7.8)], "F");
+        drawPolygonPdf(pdf, [c2, tPt(-0.7, -r - 5.2), tPt(0.7, -r - 5.2)], "F");
       }
     }
 
@@ -3334,14 +3335,15 @@ export function renderVectorSceneToSvgString(scene: VectorSchematicScene): strin
         parts.push(svgPoly([tPt(0, -r - 0.1), tPt(-0.85, -r - 1.8), tPt(0.85, -r - 1.8)], `fill="${SPARK_ASSET_COLORS.SCHOOR.druck}"`));
       } else if (node.schoor.jenis === "Kontramast") {
         const a = tPt(0, -r);
-        const b = tPt(0, -r - 4.5);
-        parts.push(`<line x1="${a[0].toFixed(2)}" y1="${a[1].toFixed(2)}" x2="${b[0].toFixed(2)}" y2="${b[1].toFixed(2)}" stroke="${SPARK_ASSET_COLORS.SCHOOR.kontramast}" stroke-width="0.38" stroke-dasharray="1.1 0.7" />`);
-        const anc = tPt(0, -r - 5.8);
-        parts.push(`<circle cx="${anc[0].toFixed(2)}" cy="${anc[1].toFixed(2)}" r="${(r * 0.65).toFixed(2)}" fill="#ffffff" stroke="${SPARK_ASSET_COLORS.SCHOOR.kontramast}" stroke-width="0.38" />`);
-        const c1 = tPt(0, -r - 5.8 - r * 0.65);
-        const c2 = tPt(0, -r - 9.2);
+        const b = tPt(0, -r - 2.9);
+        parts.push(`<line x1="${a[0].toFixed(2)}" y1="${a[1].toFixed(2)}" x2="${b[0].toFixed(2)}" y2="${b[1].toFixed(2)}" stroke="${SPARK_ASSET_COLORS.SCHOOR.kontramast}" stroke-width="0.38" stroke-dasharray="1.0 0.65" />`);
+        const anc = tPt(0, -r - 3.9);
+        const ancR = r * 0.52;
+        parts.push(`<circle cx="${anc[0].toFixed(2)}" cy="${anc[1].toFixed(2)}" r="${ancR.toFixed(2)}" fill="#ffffff" stroke="${SPARK_ASSET_COLORS.SCHOOR.kontramast}" stroke-width="0.38" />`);
+        const c1 = tPt(0, -r - 3.9 - ancR);
+        const c2 = tPt(0, -r - 6.5);
         parts.push(`<line x1="${c1[0].toFixed(2)}" y1="${c1[1].toFixed(2)}" x2="${c2[0].toFixed(2)}" y2="${c2[1].toFixed(2)}" stroke="${SPARK_ASSET_COLORS.SCHOOR.kontramast}" stroke-width="0.38" />`);
-        parts.push(svgPoly([c2, tPt(-0.75, -r - 7.8), tPt(0.75, -r - 7.8)], `fill="${SPARK_ASSET_COLORS.SCHOOR.kontramast}"`));
+        parts.push(svgPoly([c2, tPt(-0.7, -r - 5.2), tPt(0.7, -r - 5.2)], `fill="${SPARK_ASSET_COLORS.SCHOOR.kontramast}"`));
       }
     }
 

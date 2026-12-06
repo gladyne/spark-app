@@ -45,6 +45,10 @@ interface RotatingState {
   layerId: number; poleIdx: number; centerX: number; centerY: number;
 }
 
+interface RotatingSchoorState extends RotatingState {
+  startX: number; startY: number;
+}
+
 interface OffsettingGarduState {
   layerId: number; poleIdx: number; startX: number; startY: number; initOffX: number; initOffY: number;
 }
@@ -83,12 +87,13 @@ export default function SavedLayersRenderer({
   const map = useMap();
   const mapContainerRef = useRef<HTMLElement | null>(null);
   const [isRotating, setIsRotating] = useState(false);
-  const rotatingRef = useRef<RotatingState | null>(null);
+  const rotatingRef = useRef<RotatingSchoorState | null>(null);
   const [isRotatingGardu, setIsRotatingGardu] = useState(false);
   const rotatingGarduRef = useRef<RotatingState | null>(null);
   const [isOffsettingGardu, setIsOffsettingGardu] = useState(false);
   const offsettingGarduRef = useRef<OffsettingGarduState | null>(null);
   const rafRef = useRef<number | null>(null);
+  const schoorMovedRef = useRef(false);
   // ─── Pending drag-to-connect (200ms delay, cancelled by Leaflet dragstart) ───
   const pendingDragConnRef = useRef<{ layerId: number; label: string; pos: [number,number]; poleIdx: number } | null>(null);
   const pendingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -112,11 +117,11 @@ export default function SavedLayersRenderer({
   }, [map]);
 
   // ─── Mulai mode rotasi schoor ─────────────────────────────────────────────
-  const startRotation = useCallback((layerId: number, poleIdx: number, pos: [number, number]) => {
+  const startRotation = useCallback((layerId: number, poleIdx: number, pos: [number, number], startX: number, startY: number) => {
     const containerPoint = map.latLngToContainerPoint(L.latLng(pos[0], pos[1]));
-    rotatingRef.current = { layerId, poleIdx, centerX: containerPoint.x, centerY: containerPoint.y };
+    rotatingRef.current = { layerId, poleIdx, centerX: containerPoint.x, centerY: containerPoint.y, startX, startY };
+    schoorMovedRef.current = false;
     map.dragging.disable();
-    map.getContainer().style.cursor = "crosshair";
     setIsRotating(true);
   }, [map]);
 
@@ -144,21 +149,33 @@ export default function SavedLayersRenderer({
     if (!container) return;
 
     const onMouseMove = (e: MouseEvent) => {
+      const state = rotatingRef.current;
+      if (!state) return;
+      if (!schoorMovedRef.current) {
+        if (Math.hypot(e.clientX - state.startX, e.clientY - state.startY) < 4) return;
+        schoorMovedRef.current = true;
+        didDragRef.current = true;
+        map.getContainer().style.cursor = "crosshair";
+      }
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
       rafRef.current = requestAnimationFrame(() => {
-        const state = rotatingRef.current;
-        if (!state) return;
+        const curState = rotatingRef.current;
+        if (!curState) return;
         const rect = container.getBoundingClientRect();
-        const dx = (e.clientX - rect.left) - state.centerX;
-        const dy = (e.clientY - rect.top) - state.centerY;
+        const dx = (e.clientX - rect.left) - curState.centerX;
+        const dy = (e.clientY - rect.top) - curState.centerY;
         const rawAngle = Math.atan2(dy, dx) * (180 / Math.PI) + 90;
         const snapped = Math.round(((rawAngle % 360) + 360) % 360 / 5) * 5 % 360;
-        onUpdateSchoorRotation(state.layerId, state.poleIdx, snapped);
+        onUpdateSchoorRotation(curState.layerId, curState.poleIdx, snapped);
       });
     };
 
     const onMouseUp = () => {
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
+      if (schoorMovedRef.current) {
+        setTimeout(() => { didDragRef.current = false; }, 80);
+      }
+      schoorMovedRef.current = false;
       map.dragging.enable();
       map.getContainer().style.cursor = "";
       setIsRotating(false);
@@ -626,10 +643,10 @@ export default function SavedLayersRenderer({
                         startGarduOffset(layer.id, idx, e.originalEvent.clientX, e.originalEvent.clientY, curG?.offsetX || 0, curG?.offsetY || 0);
                         return;
                       }
-                      if (target.closest('.schoor-handle')) {
+                      if (target.closest('.schoor-handle') && editMode !== "delete" && e.originalEvent.button === 0) {
                         L.DomEvent.preventDefault(e.originalEvent);
                         L.DomEvent.stopPropagation(e.originalEvent);
-                        startRotation(layer.id, idx, pos);
+                        startRotation(layer.id, idx, pos, e.originalEvent.clientX, e.originalEvent.clientY);
                         return;
                       }
                     },
@@ -782,7 +799,7 @@ export default function SavedLayersRenderer({
                             ⚓ {schoor.jenis}
                             {schoor.rotation !== undefined ? ` — ${schoor.rotation}° (manual)` : " — Auto arah"}
                             <br />
-                            <span className="text-emerald-500 font-normal">Klik kanan + tahan untuk putar</span>
+                            <span className="text-emerald-500 font-normal">Drag ujung simbol schoor untuk putar</span>
                           </div>
                         )}
 
