@@ -3460,7 +3460,29 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
                             />
                           </g>
                         )}
+                        {/* Penanda Titik Pengambilan (Start) */}
+                        {node.isStartPoint && (
+                          <circle
+                            r={13}
+                            fill="none"
+                            stroke="#059669"
+                            strokeWidth={2}
+                            strokeDasharray="3,2"
+                            pointerEvents="none"
+                          />
+                        )}
                       </>
+                    )}
+
+                    {node.isStartPoint && !isSelected && !isCableStart && (
+                      <circle
+                        r={13}
+                        fill="none"
+                        stroke="#059669"
+                        strokeWidth={2}
+                        strokeDasharray="3,2"
+                        pointerEvents="none"
+                      />
                     )}
 
                     {/* Penanda node di luar frame dihapus karena export otomatis melakukan fit seluruh kanvas */}
@@ -3543,6 +3565,25 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
                       pointerEvents="none"
                       className="select-none"
                     >
+                      {/* Badge Baris Atas: Titik Pengambilan (Start) */}
+                      {lblConfig.startText && (
+                        <text
+                          x={0}
+                          y={-12}
+                          textAnchor="middle"
+                          fontSize="9.5"
+                          fontWeight="900"
+                          fill="#047857"
+                          stroke="#ffffff"
+                          strokeWidth={3}
+                          strokeLinejoin="round"
+                          paintOrder="stroke fill"
+                          fontFamily="system-ui, -apple-system, sans-serif"
+                        >
+                          {lblConfig.startText}
+                        </text>
+                      )}
+
                       {/* Line 1: Konstruksi / Kode Utama */}
                       <text
                         x={0}
@@ -3887,6 +3928,15 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
                     placeholder="Label Tiang"
                     className="px-2 py-1 border border-slate-300 rounded font-bold text-xs w-24 outline-none focus:border-blue-500"
                   />
+                  <label className={`flex items-center gap-1.5 px-2 py-1 rounded border text-[11px] font-bold cursor-pointer transition-colors ${selectedNode.isStartPoint ? "bg-emerald-50 border-emerald-300 text-emerald-700" : "bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100"}`}>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(selectedNode.isStartPoint)}
+                      onChange={(e) => updateSelectedNode({ isStartPoint: e.target.checked })}
+                      className="rounded text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+                    />
+                    Titik Pengambilan
+                  </label>
                 </div>
 
                 {/* Atribut Tiang (Beton / Baja / Material / Tinggi / Posisi) */}

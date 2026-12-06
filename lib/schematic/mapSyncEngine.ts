@@ -5,6 +5,7 @@ import type {
   SchematicNodeType,
   SchematicEdgeType,
   SchematicKop,
+  SchematicObstacle,
 } from "../../types/schematic";
 import type {
   NetworkLayer,
@@ -17,6 +18,11 @@ import { haversineMeters } from "../geo";
 import { parseKva } from "../assetStyles";
 import { calculateRabVolumes } from "../rab/rabMapper";
 import { convertSchematicToRabLayers } from "../rab/schematicAdapter";
+import {
+  buildCombinedMapRoads,
+  resolveTitikPengambilanKeys,
+  type GeoRoadSegment,
+} from "../geoRoads";
 
 export interface SparkMapSyncPayload {
   projectId?: string;
@@ -25,6 +31,7 @@ export interface SparkMapSyncPayload {
   draftLayer?: NetworkLayer | null;
   junctions?: JunctionInfo[];
   connections?: Connection[];
+  roads?: GeoRoadSegment[];
   updatedAt?: number;
 }
 
@@ -82,28 +89,16 @@ export const DRAWING_FRAME = {
 };
 
 /**
- * Normalisasi dan proyeksi koordinat GPS (lat, lng) ke kanvas skematik (x, y).
- * Menggunakan Equirectangular Projection dengan:
- * - Arah Utara ke ATAS (North is UP)
- * - Skala aspek seragam 1:1 (tidak terdistorsi/stretch)
- * - Fit ke dalam batas area gambar (1200 x 500) dengan margin ±40px
- * - Terpusat secara proporsional di dalam area gambar
+ * Membuat fungsi proyeksi 1:1 (Equirectangular North=UP) dari daftar koordinat GPS referensi ke kanvas.
  */
-export function projectCoordinatesToCanvas(
-  coords: { id: string; lat: number; lng: number }[],
+export function createGeoToCanvasProjector(
+  coords: { lat: number; lng: number }[],
   canvasWidth = DRAWING_FRAME.WIDTH,
   canvasHeight = DRAWING_FRAME.HEIGHT,
   margin = DRAWING_FRAME.MARGIN
-): Map<string, { x: number; y: number }> {
-  const result = new Map<string, { x: number; y: number }>();
-  if (coords.length === 0) return result;
-
-  if (coords.length === 1) {
-    result.set(coords[0].id, {
-      x: Math.round(canvasWidth / 2),
-      y: Math.round(canvasHeight / 2),
-    });
-    return result;
+): (lat: number, lng: number) => { x: number; y: number } {
+  if (coords.length <= 1) {
+    return () => ({ x: Math.round(canvasWidth / 2), y: Math.round(canvasHeight / 2) });
   }
 
   let minLat = Infinity,
@@ -136,13 +131,33 @@ export function projectCoordinatesToCanvas(
   const offsetX = margin + (availW - renderedW) / 2;
   const offsetY = margin + (availH - renderedH) / 2;
 
-  for (const c of coords) {
-    const x = Math.round(offsetX + (c.lng - minLng) * cosMid * scale);
+  return (lat: number, lng: number) => ({
+    x: Math.round(offsetX + (lng - minLng) * cosMid * scale),
     // North is UP: semakin besar lat, semakin kecil y (ke arah atas kanvas)
-    const y = Math.round(offsetY + (maxLat - c.lat) * scale);
-    result.set(c.id, { x, y });
-  }
+    y: Math.round(offsetY + (maxLat - lat) * scale),
+  });
+}
 
+/**
+ * Normalisasi dan proyeksi koordinat GPS (lat, lng) ke kanvas skematik (x, y).
+ * Menggunakan Equirectangular Projection dengan:
+ * - Arah Utara ke ATAS (North is UP)
+ * - Skala aspek seragam 1:1 (tidak terdistorsi/stretch)
+ * - Fit ke dalam batas area gambar (1200 x 500) dengan margin ±40px
+ * - Terpusat secara proporsional di dalam area gambar
+ */
+export function projectCoordinatesToCanvas(
+  coords: { id: string; lat: number; lng: number }[],
+  canvasWidth = DRAWING_FRAME.WIDTH,
+  canvasHeight = DRAWING_FRAME.HEIGHT,
+  margin = DRAWING_FRAME.MARGIN
+): Map<string, { x: number; y: number }> {
+  const result = new Map<string, { x: number; y: number }>();
+  if (coords.length === 0) return result;
+  const projector = createGeoToCanvasProjector(coords, canvasWidth, canvasHeight, margin);
+  for (const c of coords) {
+    result.set(c.id, projector(c.lat, c.lng));
+  }
   return result;
 }
 
@@ -181,6 +196,12 @@ export function buildMapSyncPlan(
   }
 
   const junctions = mapData.junctions || [];
+  const rawConnections = mapData.connections || [];
+  const titikPengambilanKeys = resolveTitikPengambilanKeys(
+    activeLayers,
+    junctions,
+    rawConnections
+  );
   const unsyncedItems: UnsyncedItem[] = [];
 
   // Pre-build auto-snap map untuk endpoint antar-layer yang menempel persis (<= 2.5m) tanpa duplikasi jalur sejajar
@@ -277,6 +298,7 @@ export function buildMapSyncPlan(
     gardu?: NetworkLayer["gardus"][number];
     schoor?: NetworkLayer["schoors"][number];
     poleAttributes?: NetworkLayer["poleAttributes"];
+    isStartPoint?: boolean;
   }
 
   const mapPolesMap = new Map<string, ExtractedPole>();
@@ -436,10 +458,14 @@ export function buildMapSyncPlan(
           gardu: garduCfg,
           schoor: resolvedSchoor,
           poleAttributes: l.poleAttributes,
+          isStartPoint: titikPengambilanKeys.has(`${l.id}-${idx}`),
         });
       } else {
         // Jika sudah ada (junction host atau endpoint snap), gabungkan atribut terkuat
         const existing = mapPolesMap.get(canonicalId)!;
+        if (titikPengambilanKeys.has(`${l.id}-${idx}`)) {
+          existing.isStartPoint = true;
+        }
         if (garduCfg && !existing.gardu) existing.gardu = garduCfg;
         if (resolvedSchoor && !existing.schoor) existing.schoor = resolvedSchoor;
         if (l.konstruksiOverrides?.[idx]) {
@@ -467,6 +493,7 @@ export function buildMapSyncPlan(
     lat: p.lat,
     lng: p.lng,
   }));
+  const canvasProjector = createGeoToCanvasProjector(coordsToProject);
   const projectedPositions = projectCoordinatesToCanvas(coordsToProject);
 
   // 4. Cocokkan dengan node skematik saat ini (Re-sync & Diffing)
@@ -542,6 +569,7 @@ export function buildMapSyncPlan(
         hasArrester,
         hasGrounding,
         hasCutOut,
+        isStartPoint: pole.isStartPoint,
         garduJenis: pole.gardu?.jenis,
         trafoKva: pole.gardu?.trafo ? parseKva(pole.gardu.trafo) : undefined,
         rotationDeg:
@@ -584,6 +612,13 @@ export function buildMapSyncPlan(
       if (existing.posisiTiang !== pole.posisiTiang) {
         changes.push(`Posisi tiang: ${existing.posisiTiang || "-"} → ${pole.posisiTiang}`);
       }
+      if (Boolean(existing.isStartPoint) !== Boolean(pole.isStartPoint)) {
+        changes.push(
+          pole.isStartPoint
+            ? "Ditandai sebagai Titik Pengambilan (Start)"
+            : "Tanda Titik Pengambilan dipindahkan"
+        );
+      }
 
       const updatedNode: SchematicNode = {
         ...existing,
@@ -592,6 +627,7 @@ export function buildMapSyncPlan(
         y: syncPositionsFromMap ? proj.y : existing.y,
         lat: pole.lat,
         lng: pole.lng,
+        isStartPoint: pole.isStartPoint,
         offsetX: existing.offsetX ?? (pole.gardu?.offsetX || 0),
         offsetY: existing.offsetY ?? (pole.gardu?.offsetY || 0),
         rotationDeg: existing.rotationDeg ?? (pole.gardu?.rotationDeg || 0),
@@ -633,6 +669,7 @@ export function buildMapSyncPlan(
   // ─── Task 1: Fit-to-Canvas Guard ──────────────────────────────────────────
   // Periksa apakah ada node baru yang melebihi batas area gambar [40, 1160] x [40, 460]
   // Jika ya, skalakan SERAGAM (tanpa stretch) dan pusatkan di dalam area gambar.
+  let applyFitTransform = (pt: { x: number; y: number }) => pt;
   if (toAddNodes.length > 0) {
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
     toAddNodes.forEach((n) => {
@@ -659,9 +696,15 @@ export function buildMapSyncPlan(
       const offX = DRAWING_FRAME.MARGIN + (targetW - renderedW) / 2;
       const offY = DRAWING_FRAME.MARGIN + (targetH - renderedH) / 2;
 
+      applyFitTransform = (pt: { x: number; y: number }) => ({
+        x: Math.round(offX + (pt.x - minX) * fitScale),
+        y: Math.round(offY + (pt.y - minY) * fitScale),
+      });
+
       toAddNodes.forEach((n) => {
-        n.x = Math.round(offX + (n.x - minX) * fitScale);
-        n.y = Math.round(offY + (n.y - minY) * fitScale);
+        const fitted = applyFitTransform(n);
+        n.x = fitted.x;
+        n.y = fitted.y;
       });
     }
   }
@@ -878,7 +921,51 @@ export function buildMapSyncPlan(
     }
   });
 
-  // 7. Bangun Candidate Schematic (Obstacles & Kop TIDAK disentuh, hanya fallback default jika belum ada)
+  // 6b. Bangun / selaraskan rintangan Jalan dari peta (OSM + koridor fallback) tanpa menghapus gambar manual user
+  const combinedRoads = buildCombinedMapRoads(activeLayers, mapData.roads || []);
+  const currentObstacles = currentSchematic.obstacles || [];
+  const manualObstacles = currentObstacles.filter((o) => !o.sourceId?.startsWith("map_road_"));
+  const existingMapRoadsBySourceId = new Map<string, SchematicObstacle>();
+  currentObstacles.forEach((o) => {
+    if (o.sourceId?.startsWith("map_road_")) {
+      existingMapRoadsBySourceId.set(o.sourceId, o);
+    }
+  });
+
+  const syncedRoadObstacles: SchematicObstacle[] = [];
+  combinedRoads.forEach((road) => {
+    const srcId = `map_road_${road.id}`;
+    const rawPts: { x: number; y: number }[] = [];
+    road.points.forEach((p) => {
+      const projected = applyFitTransform(canvasProjector(p[0], p[1]));
+      if (
+        rawPts.length === 0 ||
+        Math.hypot(
+          projected.x - rawPts[rawPts.length - 1].x,
+          projected.y - rawPts[rawPts.length - 1].y
+        ) >= 3
+      ) {
+        rawPts.push(projected);
+      }
+    });
+    if (rawPts.length < 2) return;
+
+    const existingRoad = existingMapRoadsBySourceId.get(srcId);
+    const midPt = rawPts[Math.floor(rawPts.length / 2)];
+    syncedRoadObstacles.push({
+      id: existingRoad?.id || `obs_road_${road.id.replace(/[^a-zA-Z0-9_-]/g, "_")}`,
+      sourceId: srcId,
+      type: "obstacle",
+      obstacleType: road.kind,
+      x: midPt.x,
+      y: midPt.y,
+      points: rawPts,
+      roadWidth: existingRoad?.roadWidth ?? (road.kind === "road" ? 22 : 11),
+      label: existingRoad?.label ?? road.name,
+    });
+  });
+
+  // 7. Bangun Candidate Schematic (Pertahankan obstacle manual & Kop yang ada)
   const defaultKop: SchematicKop = {
     unit: "UP3 KUPANG - ULP KUPANG",
     namaPekerjaan: mapData.projectName || "Pembangunan Jaringan Distribusi",
@@ -898,6 +985,7 @@ export function buildMapSyncPlan(
     ...currentSchematic,
     nodes: candidateNodes,
     edges: candidateEdges,
+    obstacles: [...manualObstacles, ...syncedRoadObstacles],
     kop: currentSchematic.kop
       ? {
           ...currentSchematic.kop,

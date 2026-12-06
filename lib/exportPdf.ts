@@ -12,6 +12,7 @@ import {
   exportVectorSceneToPdf,
   type VectorKopMeta,
 } from "./vectorSchematicPdf";
+import { fetchOsmRoadsForLayers, type GeoRoadSegment } from "./geoRoads";
 
 export interface LayerDrawData {
   id: number;
@@ -51,6 +52,7 @@ export interface ExportPdfOptions {
   connections?: Connection[];
   junctions?: JunctionInfo[];
   kopOverrides?: Partial<VectorKopMeta>;
+  roads?: GeoRoadSegment[];
 }
 
 /**
@@ -59,6 +61,11 @@ export interface ExportPdfOptions {
  * koordinat GPS awal/akhir, dan penempatan label anti-tumpuk.
  */
 export async function exportToPdf(opts: ExportPdfOptions): Promise<void> {
+  let roads = opts.roads;
+  if (!roads || roads.length === 0) {
+    roads = await fetchOsmRoadsForLayers(opts.layers, 3200);
+  }
+
   const scene = buildSceneFromMapExport({
     projectTitle: opts.projectTitle,
     layers: opts.layers,
@@ -77,6 +84,7 @@ export async function exportToPdf(opts: ExportPdfOptions): Promise<void> {
     kondukturUkuran: opts.kondukturUkuran,
     activeBranchCount: opts.activeBranchCount,
     kopOverrides: opts.kopOverrides,
+    roads,
   });
 
   const safeTitle = (opts.projectTitle || "SKEMATIK_PLN")

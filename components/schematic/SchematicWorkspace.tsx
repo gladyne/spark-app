@@ -16,6 +16,7 @@ import SchematicErrorBoundary from "./SchematicErrorBoundary";
 import MapSyncModal from "./sync/MapSyncModal";
 import type { SparkMapSyncPayload } from "../../lib/schematic/mapSyncEngine";
 import { DRAWING_FRAME, buildMapSyncPlan } from "../../lib/schematic/mapSyncEngine";
+import { fetchOsmRoadsForLayers } from "../../lib/geoRoads";
 import { getDefaultSurveyData, type SurveyFormData } from "../../types/schematic";
 import { calculatePagination } from "../../lib/schematic/paginationEngine";
 
@@ -564,6 +565,17 @@ export default function SchematicWorkspace({ onSwitchToMap, projectId }: Props) 
       );
       if (!hasMapAssets) return;
 
+      if (!payload.roads || payload.roads.length === 0) {
+        const layersForRoads = [
+          ...(payload.savedLayers || []),
+          ...(payload.draftLayer?.poles?.length ? [payload.draftLayer] : []),
+        ];
+        const fetchedRoads = await fetchOsmRoadsForLayers(layersForRoads, 2800);
+        if (fetchedRoads.length > 0) {
+          payload = { ...payload, roads: fetchedRoads };
+        }
+      }
+
       const params = new URLSearchParams(window.location.search);
       const fromMap = params.get("from") === "map";
       const lastSyncTs = Number(localStorage.getItem(syncTsKey) || "0");
@@ -576,18 +588,27 @@ export default function SchematicWorkspace({ onSwitchToMap, projectId }: Props) 
       );
       const allMapNodes = curNodes.length > 0 && curNodes.every((n) => Boolean(n.sourceId?.startsWith("map_pole_")));
 
-      const shouldAutoSync =
-        isEmptyCanvas ||
-        hasLegacyMapNodes ||
-        (fromMap && (allMapNodes || mapUpdatedNewer));
-
-      if (!shouldAutoSync) return;
-
       const plan = buildMapSyncPlan(payload, schematic, {
         includeDraft: true,
         deleteRemovedNodes: allMapNodes || isEmptyCanvas || hasLegacyMapNodes,
         syncPositionsFromMap: true,
       });
+
+      const roadsCount = (plan.candidateSchematic.obstacles || []).filter((o) =>
+        o.sourceId?.startsWith("map_road_")
+      ).length;
+      const prevRoadsCount = (schematic.obstacles || []).filter((o) =>
+        o.sourceId?.startsWith("map_road_")
+      ).length;
+      const roadsChanged = roadsCount !== prevRoadsCount;
+
+      const shouldAutoSync =
+        isEmptyCanvas ||
+        hasLegacyMapNodes ||
+        roadsChanged ||
+        (fromMap && (allMapNodes || mapUpdatedNewer));
+
+      if (!shouldAutoSync) return;
 
       const changedCount =
         plan.toAddNodes.length +
@@ -597,7 +618,7 @@ export default function SchematicWorkspace({ onSwitchToMap, projectId }: Props) 
         plan.toUpdateEdges.length +
         plan.toDeleteEdges.length;
 
-      if (changedCount > 0 || hasLegacyMapNodes || isEmptyCanvas) {
+      if (changedCount > 0 || roadsChanged || hasLegacyMapNodes || isEmptyCanvas) {
         setSchematic(plan.candidateSchematic);
         try {
           localStorage.setItem(syncTsKey, String(payload.updatedAt || Date.now()));
@@ -605,7 +626,7 @@ export default function SchematicWorkspace({ onSwitchToMap, projectId }: Props) 
           // ignore storage quota
         }
         setSyncToast(
-          `🔄 Skematik diselaraskan otomatis dengan bentuk & belokan Peta (${plan.candidateSchematic.nodes.length} tiang).`
+          `🔄 Skematik diselaraskan otomatis dengan Peta (${plan.candidateSchematic.nodes.length} tiang${roadsCount > 0 ? `, ${roadsCount} jalan` : ""}).`
         );
         setTimeout(() => setSyncToast(null), 5000);
       }
@@ -763,6 +784,17 @@ export default function SchematicWorkspace({ onSwitchToMap, projectId }: Props) 
     if (!payload || (!hasSaved && !hasDraft)) {
       alert("Tidak ditemukan data aset pada peta untuk disinkronkan. Silakan gambar tiang atau kabel di Mode Peta terlebih dahulu.");
       return;
+    }
+
+    if (!payload.roads || payload.roads.length === 0) {
+      const layersForRoads = [
+        ...(payload.savedLayers || []),
+        ...(payload.draftLayer?.poles?.length ? [payload.draftLayer] : []),
+      ];
+      const fetchedRoads = await fetchOsmRoadsForLayers(layersForRoads, 2800);
+      if (fetchedRoads.length > 0) {
+        payload = { ...payload, roads: fetchedRoads };
+      }
     }
 
     setMapSyncData(payload);

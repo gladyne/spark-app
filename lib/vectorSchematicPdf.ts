@@ -17,6 +17,11 @@ import type {
 import type { PoleTypeResult } from "./computePoleData";
 import type { LayerStat } from "../components/modals/RekapModal";
 import { haversineMeters } from "./geo";
+import {
+  buildCombinedMapRoads,
+  resolveTitikPengambilanKeys,
+  type GeoRoadSegment,
+} from "./geoRoads";
 import { getLayerColor } from "./layerColors";
 import { SPARK_ASSET_COLORS, getCableStyle, getNodeLabelConfig } from "./assetStyles";
 import {
@@ -188,6 +193,7 @@ export interface VectorNodeItem {
   groundingKind?: "arrester" | "grounding";
   groundingAngleDeg?: number;
   boxKva?: number;
+  isStartPoint?: boolean;
 }
 
 export interface VectorTextLine {
@@ -259,6 +265,7 @@ export interface MapVectorExportInput {
   kondukturUkuran?: number;
   activeBranchCount?: number;
   kopOverrides?: Partial<VectorKopMeta>;
+  roads?: GeoRoadSegment[];
 }
 
 // ─── Color & Geometry Utilities ───────────────────────────────────────────────
@@ -717,11 +724,26 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
   const sKop = cachedSurvey?.kop;
   const pers = sKop?.persetujuan || [];
 
+  const junctions = input.junctions || [];
+  const connections = input.connections || [];
+  const titikPengambilanKeys = resolveTitikPengambilanKeys(input.layers, junctions, connections);
+  const combinedRoads = buildCombinedMapRoads(input.layers, input.roads || []);
+
   // Derive automatic field data from actual map layers
   const firstLayer = input.layers[0];
   const jtmLayer = input.layers.find(l => l.jenisJaringan.includes("SUTM") || l.jenisJaringan === "SKUTM" || l.jenisJaringan === "SKTM");
   const jtrLayer = input.layers.find(l => l.jenisJaringan.includes("SKUTR") || l.jenisJaringan.includes("Underbuild") || l.jenisJaringan === "SKTR");
-  const firstCoord = firstLayer?.poles?.[0];
+  let resolvedStartCoord: [number, number] | undefined;
+  for (const l of input.layers) {
+    for (let pi = 0; pi < l.poles.length; pi++) {
+      if (titikPengambilanKeys.has(`${l.id}-${pi}`)) {
+        resolvedStartCoord = l.poles[pi];
+        break;
+      }
+    }
+    if (resolvedStartCoord) break;
+  }
+  const firstCoord = resolvedStartCoord || firstLayer?.poles?.[0];
   const coordStr = firstCoord ? `${formatCoord(firstCoord[0])} / ${formatCoord(firstCoord[1])}` : "-";
   const jtmStartCoord = jtmLayer?.poles?.[0]
     ? `${formatCoord(jtmLayer.poles[0][0])} / ${formatCoord(jtmLayer.poles[0][1])}`
@@ -822,9 +844,6 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
     },
     pengukuran: buildPengukuranFromSurvey(cachedSurvey),
   };
-
-  const junctions = input.junctions || [];
-  const connections = input.connections || [];
 
   // Suppressed branch poles at junctions (identical to SavedLayersRenderer)
   const suppressedKeys = new Set<string>();
@@ -997,6 +1016,10 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
   if (groundingCount > 0) legendRows.push({ simbolType: "grounding", uraian: "Grounding / Pembumian", vol: String(groundingCount), sat: "SET" });
   if (garduPortalCount > 0) legendRows.push({ simbolType: "gardu-portal", uraian: "Gardu Portal", vol: String(garduPortalCount), sat: "UNIT" });
   if (garduCantolCount > 0) legendRows.push({ simbolType: "gardu-cantol", uraian: "Gardu Cantol", vol: String(garduCantolCount), sat: "UNIT" });
+  const mapRoadCnt = combinedRoads.filter((r) => r.kind === "road").length;
+  const mapAlleyCnt = combinedRoads.filter((r) => r.kind === "alley").length;
+  if (mapRoadCnt > 0) legendRows.push({ simbolType: "obstacle-road", uraian: "Jalan Raya", vol: String(mapRoadCnt), sat: "JLR" });
+  if (mapAlleyCnt > 0) legendRows.push({ simbolType: "obstacle-alley", uraian: "Gang", vol: String(mapAlleyCnt), sat: "JLR" });
 
   const { kopRect, legendRect, drawArea } = buildTopChrome(kopMeta, legendRows);
 
@@ -1091,6 +1114,48 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
     }
   });
   const poleRadiusMm = minSegPaperMm < 8 ? Math.max(1.25, minSegPaperMm * 0.18) : 1.9;
+
+  // Build Road Obstacles (Projected 1:1 from Combined OSM + Corridor Centerlines)
+  const obstacles: VectorObstacleItem[] = [];
+  const placedBoxes: RectBox[] = [];
+  combinedRoads.forEach((road) => {
+    const projectedPts: { x: number; y: number }[] = [];
+    road.points.forEach((pt) => {
+      const sp = project(pt[0], pt[1]);
+      if (
+        projectedPts.length === 0 ||
+        Math.hypot(
+          sp.x - projectedPts[projectedPts.length - 1].x,
+          sp.y - projectedPts[projectedPts.length - 1].y
+        ) >= 0.6
+      ) {
+        projectedPts.push(sp);
+      }
+    });
+    if (projectedPts.length < 2) return;
+
+    const rwMm =
+      road.kind === "road"
+        ? Math.max(2.6, Math.min(4.8, poleRadiusMm * 2.15))
+        : Math.max(1.5, Math.min(2.6, poleRadiusMm * 1.2));
+
+    if (road.name) {
+      const midIdx = Math.floor((projectedPts.length - 1) / 2);
+      const pA = projectedPts[midIdx];
+      const pB = projectedPts[midIdx + 1] || pA;
+      const mx = Math.max(drawArea.x + 10, Math.min(drawArea.x + drawArea.w - 10, (pA.x + pB.x) / 2));
+      const my = Math.max(drawArea.y + 4, Math.min(drawArea.y + drawArea.h - 4, (pA.y + pB.y) / 2));
+      const lw = estimateTextWidthMm(road.name, 5.4, true);
+      placedBoxes.push({ x1: mx - lw / 2, y1: my - 1.5, x2: mx + lw / 2, y2: my + 1.5 });
+    }
+
+    obstacles.push({
+      kind: road.kind,
+      points: projectedPts,
+      roadWidth: rwMm,
+      label: road.name,
+    });
+  });
 
   // Build Edges & Span Segments
   const edges: VectorEdgeStroke[] = [];
@@ -1223,7 +1288,6 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
   // Build Nodes + Neighbor Graph for Outward Label Placement
   const nodes: VectorNodeItem[] = [];
   const poleCircles: CircleRef[] = [];
-  const placedBoxes: RectBox[] = [];
 
   interface NodeMeta {
     nodeItem: VectorNodeItem;
@@ -1249,6 +1313,7 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
       const pt = projectedPoles[idx];
       const isLast = idx === l.poles.length - 1;
       const isHost = hostJunctionKeys.has(`${l.id}-${idx}`);
+      const isStartPoint = titikPengambilanKeys.has(`${l.id}-${idx}`);
       const kShort = l.poleTypes[idx]?.short || (isLast || idx === 0 ? "A3 Pole" : "A1");
 
       const grd = l.gardus?.[idx] ?? (l.id === -1 ? input.gardus?.[idx] : undefined);
@@ -1308,6 +1373,7 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
         schoor: schoorSpec,
         groundingKind,
         groundingAngleDeg,
+        isStartPoint,
       };
       nodes.push(nodeItem);
       poleCircles.push({ x: pt.x, y: pt.y, r: poleRadiusMm + (isLast ? 0.5 : 0) });
@@ -1341,6 +1407,14 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
       }
 
       const labelLines: VectorTextLine[] = [];
+      if (isStartPoint) {
+        labelLines.push({
+          text: "Titik Pengambilan",
+          color: "#047857",
+          fontSizePt: 5.9,
+          bold: true,
+        });
+      }
       if (kShort) {
         labelLines.push({
           text: isHost && !kShort.includes("Branch") ? "A3 Branch" : kShort,
@@ -1573,7 +1647,7 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
     legendRect,
     legendRows,
     drawArea,
-    obstacles: [],
+    obstacles,
     edges,
     spanLabels,
     nodes,
@@ -1853,6 +1927,10 @@ export function buildSceneFromSchematicData(
     maxY = Math.max(maxY, n.y + pad + (n.offsetY || 0));
   });
   rawObstacles.forEach((o) => {
+    // Jalan otomatis hasil sinkronisasi Peta cukup mengikuti viewport jaringan tiang agar skala gambar tetap besar
+    if (rawNodes.length >= 2 && o.sourceId?.startsWith("map_road_")) {
+      return;
+    }
     if (o.obstacleType === "building") {
       const hw = (o.width || 80) / 2 + 15;
       const hh = (o.height || 50) / 2 + 15;
@@ -2026,6 +2104,7 @@ export function buildSceneFromSchematicData(
       groundingKind: n.hasArrester ? "arrester" : n.hasGrounding ? "grounding" : undefined,
       groundingAngleDeg,
       boxKva: n.boxKva,
+      isStartPoint: n.isStartPoint,
     };
     nodes.push(item);
 
@@ -2138,6 +2217,9 @@ export function buildSceneFromSchematicData(
 
     const cfg = getNodeLabelConfig(n);
     const lines: VectorTextLine[] = [];
+    if (cfg.startText) {
+      lines.push({ text: cfg.startText, color: "#047857", fontSizePt: 5.9, bold: true });
+    }
     if (cfg.primaryText) {
       lines.push({ text: cfg.primaryText, color: cfg.primaryColor, fontSizePt: 6.2, bold: true });
     }
@@ -2527,8 +2609,10 @@ function drawLegendSymbolPdf(
       pdf.rect(cx - 2.8, cy - 1.6, 5.6, 3.2, "FD");
       break;
     case "obstacle-road":
-      pdf.setFillColor(51, 65, 85);
-      pdf.rect(cx - 4.5, cy - 1.3, 9.0, 2.6, "F");
+      pdf.setFillColor(203, 213, 225);
+      pdf.setDrawColor(100, 116, 139);
+      pdf.setLineWidth(0.25);
+      pdf.rect(cx - 4.5, cy - 1.3, 9.0, 2.6, "FD");
       pdf.setDrawColor(255, 255, 255);
       pdf.setLineWidth(0.3);
       pdf.setLineDashPattern([1.2, 0.9], 0);
@@ -2536,8 +2620,10 @@ function drawLegendSymbolPdf(
       pdf.setLineDashPattern([], 0);
       break;
     case "obstacle-alley":
-      pdf.setFillColor(203, 213, 225);
-      pdf.rect(cx - 4.5, cy - 0.9, 9.0, 1.8, "F");
+      pdf.setFillColor(226, 232, 240);
+      pdf.setDrawColor(148, 163, 184);
+      pdf.setLineWidth(0.2);
+      pdf.rect(cx - 4.5, cy - 0.9, 9.0, 1.8, "FD");
       break;
   }
 }
@@ -2583,12 +2669,12 @@ export async function renderVectorSchematicToPdf(
       pdf.setLineJoin("round");
 
       // Outer curb
-      setDrawRgb(pdf, isRoad ? "#1e293b" : "#94a3b8");
-      pdf.setLineWidth(rw + (isRoad ? 0.7 : 0.4));
+      setDrawRgb(pdf, isRoad ? "#64748b" : "#94a3b8");
+      pdf.setLineWidth(rw + (isRoad ? 0.65 : 0.38));
       for (let i = 1; i < pts.length; i++) pdf.line(pts[i - 1].x, pts[i - 1].y, pts[i].x, pts[i].y);
 
-      // Asphalt surface
-      setDrawRgb(pdf, isRoad ? "#334155" : "#cbd5e1");
+      // Clean architectural gray road bed so dark/red/blue conductors remain high-contrast
+      setDrawRgb(pdf, isRoad ? "#cbd5e1" : "#e2e8f0");
       pdf.setLineWidth(rw);
       for (let i = 1; i < pts.length; i++) pdf.line(pts[i - 1].x, pts[i - 1].y, pts[i].x, pts[i].y);
 
@@ -2605,7 +2691,10 @@ export async function renderVectorSchematicToPdf(
         const midIdx = Math.floor((pts.length - 1) / 2);
         const pA = pts[midIdx];
         const pB = pts[midIdx + 1] || pA;
-        drawTextWithHalo(pdf, obs.label, (pA.x + pB.x) / 2, (pA.y + pB.y) / 2, 5.4, "#0f172a", true);
+        const da = scene.drawArea;
+        const lx = Math.max(da.x + 10, Math.min(da.x + da.w - 10, (pA.x + pB.x) / 2));
+        const ly = Math.max(da.y + 4, Math.min(da.y + da.h - 4, (pA.y + pB.y) / 2));
+        drawTextWithHalo(pdf, obs.label, lx, ly, 5.2, "#1e293b", true);
       }
     } else if (obs.kind === "building" && obs.x !== undefined && obs.y !== undefined) {
       const w = obs.width || 16;
@@ -2735,6 +2824,14 @@ export async function renderVectorSchematicToPdf(
     const fill = node.isExisting ? "#111827" : "#ffffff";
     const border = node.isBaja ? SPARK_ASSET_COLORS.POLE.borderBaja : SPARK_ASSET_COLORS.POLE.borderBeton;
     const strokeW = node.isLast ? 0.58 : 0.42;
+
+    if (node.isStartPoint && (node.kind === "pole" || node.kind === "gardu" || node.kind === "box-app")) {
+      setDrawRgb(pdf, "#059669");
+      pdf.setLineWidth(0.42);
+      pdf.setLineDashPattern([1.0, 0.7], 0);
+      pdf.circle(node.x, node.y, r + 0.9, "S");
+      pdf.setLineDashPattern([], 0);
+    }
 
     if (node.kind === "pole") {
       if (node.isTerminasi || node.isJointing) {
@@ -3064,11 +3161,11 @@ function legendSymbolToSvg(
       return `<rect x="${x - 2.8}" y="${y - 1.6}" width="5.6" height="3.2" fill="#ea580c" stroke="#9a3412" stroke-width="0.25" />`;
     case "obstacle-road":
       return [
-        `<rect x="${x - 4.5}" y="${y - 1.3}" width="9.0" height="2.6" fill="#334155" />`,
+        `<rect x="${x - 4.5}" y="${y - 1.3}" width="9.0" height="2.6" fill="#cbd5e1" stroke="#64748b" stroke-width="0.25" />`,
         `<line x1="${x - 4}" y1="${y}" x2="${x + 4}" y2="${y}" stroke="#ffffff" stroke-width="0.3" stroke-dasharray="1.2 0.9" />`,
       ].join("");
     case "obstacle-alley":
-      return `<rect x="${x - 4.5}" y="${y - 0.9}" width="9.0" height="1.8" fill="#cbd5e1" />`;
+      return `<rect x="${x - 4.5}" y="${y - 0.9}" width="9.0" height="1.8" fill="#e2e8f0" stroke="#94a3b8" stroke-width="0.2" />`;
   }
 }
 
@@ -3108,10 +3205,10 @@ export function renderVectorSceneToSvgString(scene: VectorSchematicScene): strin
       const isRoad = obs.kind === "road";
       const ptsStr = pts.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(" ");
       parts.push(
-        `<polyline points="${ptsStr}" fill="none" stroke="${isRoad ? "#1e293b" : "#94a3b8"}" stroke-width="${(rw + (isRoad ? 0.7 : 0.4)).toFixed(2)}" stroke-linecap="round" stroke-linejoin="round" />`
+        `<polyline points="${ptsStr}" fill="none" stroke="${isRoad ? "#64748b" : "#94a3b8"}" stroke-width="${(rw + (isRoad ? 0.65 : 0.38)).toFixed(2)}" stroke-linecap="round" stroke-linejoin="round" />`
       );
       parts.push(
-        `<polyline points="${ptsStr}" fill="none" stroke="${isRoad ? "#334155" : "#cbd5e1"}" stroke-width="${rw.toFixed(2)}" stroke-linecap="round" stroke-linejoin="round" />`
+        `<polyline points="${ptsStr}" fill="none" stroke="${isRoad ? "#cbd5e1" : "#e2e8f0"}" stroke-width="${rw.toFixed(2)}" stroke-linecap="round" stroke-linejoin="round" />`
       );
       if (isRoad) {
         parts.push(
@@ -3122,7 +3219,10 @@ export function renderVectorSceneToSvgString(scene: VectorSchematicScene): strin
         const midIdx = Math.floor((pts.length - 1) / 2);
         const pA = pts[midIdx];
         const pB = pts[midIdx + 1] || pA;
-        parts.push(svgTextWithHalo(obs.label, (pA.x + pB.x) / 2, (pA.y + pB.y) / 2, 5.4, "#0f172a", true));
+        const da = scene.drawArea;
+        const lx = Math.max(da.x + 10, Math.min(da.x + da.w - 10, (pA.x + pB.x) / 2));
+        const ly = Math.max(da.y + 4, Math.min(da.y + da.h - 4, (pA.y + pB.y) / 2));
+        parts.push(svgTextWithHalo(obs.label, lx, ly, 5.2, "#1e293b", true));
       }
     } else if (obs.kind === "building" && obs.x !== undefined && obs.y !== undefined) {
       const w = obs.width || 16;
@@ -3213,6 +3313,12 @@ export function renderVectorSceneToSvgString(scene: VectorSchematicScene): strin
     const fill = node.isExisting ? "#111827" : "#ffffff";
     const border = node.isBaja ? SPARK_ASSET_COLORS.POLE.borderBaja : SPARK_ASSET_COLORS.POLE.borderBeton;
     const strokeW = node.isLast ? 0.58 : 0.42;
+
+    if (node.isStartPoint && (node.kind === "pole" || node.kind === "gardu" || node.kind === "box-app")) {
+      parts.push(
+        `<circle cx="${node.x.toFixed(2)}" cy="${node.y.toFixed(2)}" r="${(r + 0.9).toFixed(2)}" fill="none" stroke="#059669" stroke-width="0.42" stroke-dasharray="1.0 0.7" />`
+      );
+    }
 
     if (node.kind === "pole") {
       if (node.isTerminasi || node.isJointing) {

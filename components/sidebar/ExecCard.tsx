@@ -4,11 +4,23 @@ interface Props {
   routingMode: "jalan" | "lurus";
   setRoutingMode: (v: "jalan" | "lurus") => void;
   isLoading: boolean;
+  hasStartPos?: boolean;
+  hasEndPos?: boolean;
   onGenerate: () => void;
   onClear: () => void;
 }
 
-export default function ExecCard({ routingMode, setRoutingMode, isLoading, onGenerate, onClear }: Props) {
+export default function ExecCard({
+  routingMode,
+  setRoutingMode,
+  isLoading,
+  hasStartPos = true,
+  hasEndPos = true,
+  onGenerate,
+  onClear,
+}: Props) {
+  const startMissing = !hasStartPos;
+  const endMissing = !hasEndPos;
   return (
     <div className="rounded-2xl overflow-hidden shadow-sm border border-slate-200/80">
       <div className="bg-gradient-to-r from-slate-700 to-slate-800 px-4 py-3 flex items-center gap-2.5">
@@ -39,10 +51,11 @@ export default function ExecCard({ routingMode, setRoutingMode, isLoading, onGen
           </p>
         </div>
 
-        <button onClick={onGenerate} disabled={isLoading}
+        <button onClick={onGenerate} disabled={isLoading || startMissing}
+          title={startMissing ? "Tentukan Titik Awal (Start) terlebih dahulu" : endMissing ? "Pilih Titik Akhir terlebih dahulu" : "Generate jalur & tiang jaringan"}
           className={`w-full py-3 rounded-xl text-sm font-bold transition-all flex items-center justify-center gap-2 ${
-            isLoading
-              ? "bg-slate-100 text-slate-400 cursor-not-allowed"
+            isLoading || startMissing
+              ? "bg-slate-100 text-slate-400 cursor-not-allowed border border-slate-200"
               : "bg-gradient-to-r from-emerald-500 to-green-600 text-white shadow-lg shadow-emerald-500/25 hover:shadow-emerald-500/40 hover:shadow-xl hover:-translate-y-0.5 active:translate-y-0"
           }`}>
           {isLoading ? (
@@ -52,6 +65,11 @@ export default function ExecCard({ routingMode, setRoutingMode, isLoading, onGen
                 <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"/>
               </svg>
               Menghitung Rute...
+            </>
+          ) : startMissing ? (
+            <>
+              <span>🔒</span>
+              Set Titik Awal (Start) Dulu
             </>
           ) : (
             <>

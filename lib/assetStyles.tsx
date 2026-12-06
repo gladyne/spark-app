@@ -821,13 +821,17 @@ export function getNodeLabelConfig(node: {
   garduJenis?: string;
   trafoKva?: number;
   boxKva?: number;
+  isStartPoint?: boolean;
 }): {
   primaryText: string;
   primaryColor: string;
   garduText?: string;
   trafoText?: string;
   secondaryText?: string;
+  startText?: string;
 } {
+  const startSuffix = node.isStartPoint ? { startText: "Titik Pengambilan" } : {};
+
   if (node.type === "gardu") {
     const ktr = node.konstruksi || "A1";
     const gType = `Gardu ${node.garduJenis || "Portal"}`;
@@ -837,6 +841,7 @@ export function getNodeLabelConfig(node: {
       primaryColor: "#c2410c",
       garduText: gType,
       trafoText: kva,
+      ...startSuffix,
     };
   }
 
@@ -845,6 +850,7 @@ export function getNodeLabelConfig(node: {
       primaryText: "BOX APP",
       primaryColor: "#1e3a8a",
       trafoText: `${node.boxKva || 197} kVA`,
+      ...startSuffix,
     };
   }
 
@@ -853,6 +859,7 @@ export function getNodeLabelConfig(node: {
     return {
       primaryText: node.label || name,
       primaryColor: node.type === "kontramast" ? "#059669" : node.type === "druck-schoor" ? "#0284c7" : "#dc2626",
+      ...startSuffix,
     };
   }
 
@@ -867,11 +874,13 @@ export function getNodeLabelConfig(node: {
       primaryText: ktr,
       primaryColor: isExist ? "#475569" : "#c2410c",
       secondaryText: lbl,
+      ...startSuffix,
     };
   }
 
   return {
     primaryText: ktr,
     primaryColor: isExist ? "#475569" : "#c2410c",
+    ...startSuffix,
   };
 }

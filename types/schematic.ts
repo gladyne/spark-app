@@ -28,6 +28,7 @@ export interface SchematicNode {
   hasArrester?: boolean;
   hasGrounding?: boolean;
   hasCutOut?: boolean;
+  isStartPoint?: boolean;
   geoPlaced?: boolean;
   schematicPlaced?: boolean;
 
@@ -96,6 +97,7 @@ export type ObstacleType = "building" | "road" | "alley";
 
 export interface SchematicObstacle {
   id: string;
+  sourceId?: string;
   type: "obstacle";
   obstacleType: ObstacleType;
   // Posisi acuan (untuk bangunan: titik tengah / pusat rotasi; untuk jalan: offset atau titik awal)

@@ -849,18 +849,21 @@ export default function SavedLayersRenderer({
         const isSnapped = !!snapStart;
         const isMidLine = snapStart?.isMidLine;
         const markerHtml = isMidLine
-          ? `<div style="position:relative;width:20px;height:20px;">
-               <svg width="24" height="24" viewBox="-12 -12 24 24" style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);overflow:visible;">
-                 <polygon points="0,-10 10,0 0,10 -10,0" fill="#0d9488" stroke="white" stroke-width="2.5"/>
+          ? `<div style="position:relative;width:22px;height:22px;">
+               <svg width="26" height="26" viewBox="-13 -13 26 26" style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);overflow:visible;">
+                 <polygon points="0,-11 11,0 0,11 -11,0" fill="#0d9488" stroke="white" stroke-width="2.5"/>
+                 <text x="0" y="1" text-anchor="middle" dominant-baseline="middle" font-size="9" font-weight="900" fill="white" font-family="system-ui,sans-serif">S</text>
                </svg>
-               <div style="position:absolute;top:-6px;left:-6px;width:32px;height:32px;border:2.5px solid #0d9488;border-radius:50%;opacity:0.5;"></div>
+               <div style="position:absolute;top:-5px;left:-5px;width:32px;height:32px;border:2.5px solid #0d9488;border-radius:50%;opacity:0.5;"></div>
              </div>`
-          : `<div style="position:relative;width:20px;height:20px;"><div style="width:20px;height:20px;background:${isSnapped ? "#22c55e" : "#3b82f6"};border:3px solid white;border-radius:50%;box-shadow:0 2px 6px rgba(0,0,0,0.4);"></div>${isSnapped ? `<div style="position:absolute;top:-4px;left:-4px;width:28px;height:28px;border:2.5px solid #22c55e;border-radius:50%;opacity:0.6;"></div>` : ""}</div>`;
-        const icon = L.divIcon({ className: "", html: markerHtml, iconSize: [20, 20], iconAnchor: [10, 10] });
+          : `<div style="position:relative;width:22px;height:22px;"><div style="width:22px;height:22px;background:${isSnapped ? "#16a34a" : "#059669"};border:3px solid white;border-radius:50%;box-shadow:0 2px 6px rgba(0,0,0,0.4);display:flex;align-items:center;justify-content:center;color:white;font-weight:900;font-size:10px;font-family:system-ui,sans-serif;">S</div>${isSnapped ? `<div style="position:absolute;top:-4px;left:-4px;width:30px;height:30px;border:2.5px solid #22c55e;border-radius:50%;opacity:0.6;"></div>` : ""}</div>`;
+        const icon = L.divIcon({ className: "", html: markerHtml, iconSize: [22, 22], iconAnchor: [11, 11] });
         return (
           <Marker position={startPos} icon={icon}>
             <Popup>
-              <b>Titik Awal</b>
+              <b>📍 Titik Awal (Start)</b>
+              <br />
+              <span style={{ color: "#047857", fontWeight: "bold", fontSize: "11px" }}>Label Skematik: Titik Pengambilan</span>
               {isSnapped && <><br /><span style={{ color: isMidLine ? "#0f766e" : "#16a34a", fontWeight: "bold" }}>{isMidLine ? "⑂ Cabang dari" : "⚡ Tersambung ke"}: {snapStart!.label}</span></>}
             </Popup>
           </Marker>

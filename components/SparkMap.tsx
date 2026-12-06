@@ -37,6 +37,11 @@ import RabExportModal from "./modals/RabExportModal";
 import RabSummaryPanel from "./sidebar/RabSummaryPanel";
 import { calculateRabVolumes } from "../lib/rab/rabMapper";
 import { exportToPdf } from "../lib/exportPdf";
+import {
+  buildCombinedMapRoads,
+  fetchOsmRoadsForLayers,
+  type GeoRoadSegment,
+} from "../lib/geoRoads";
 
 const DefaultIcon = L.icon({
   iconUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png",
@@ -304,6 +309,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
   const [autoSchoorThreshold, setAutoSchoorThreshold] = useState(15);
   const [rekapOpen, setRekapOpen] = useState(false);
   const [isPdfLoading, setIsPdfLoading] = useState(false);
+  const [fetchedOsmRoads, setFetchedOsmRoads] = useState<GeoRoadSegment[]>([]);
 
 
   // ─── ETAP-style palette ───────────────────────────────────────────────────
@@ -909,6 +915,11 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
   };
 
   const handleSnapClick = (lat: number, lng: number, which: "start" | "end") => {
+    if (which === "end" && !startPos) {
+      alert("Wajib tentukan Titik Awal (Start) terlebih dahulu!");
+      setMode("start");
+      return;
+    }
     const { pos, info } = snapToNearestPoint(lat, lng);
     if (info !== null) {
       // Ada jaringan terdekat — minta konfirmasi sebelum snap
@@ -1132,7 +1143,16 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
 
   // ─── Generate & clear ─────────────────────────────────────────────────────
   const handleGenerate = async () => {
-    if (!startPos || !endPos) { alert("Pilih titik awal dan akhir dulu di peta!"); return; }
+    if (!startPos) {
+      alert("Wajib tentukan Titik Awal (Start) terlebih dahulu di peta!\nTitik awal akan ditandai sebagai 'Titik Pengambilan' di skematik.");
+      setMode("start");
+      return;
+    }
+    if (!endPos) {
+      alert("Pilih Titik Akhir terlebih dahulu di peta!");
+      setMode("end");
+      return;
+    }
     if (haversineMeters(startPos[0], startPos[1], endPos[0], endPos[1]) < 1) {
       alert("Titik awal dan titik akhir terlalu dekat (< 1 meter). Geser salah satu titik terlebih dahulu.");
       return;
@@ -1790,6 +1810,31 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     : 0;
   const savedLayerStats: LayerStat[] = buildUnifiedSavedLayerStats(savedLayers, junctions, groupNames);
 
+  // ─── Prefetch Data Jalan OSM di BBox Jaringan untuk Skematik & Export PDF ──
+  useEffect(() => {
+    const layersForRoads = [
+      ...(poles.length >= 2 ? [{ id: -1, poles, line, offsetSide, jenisJaringan }] : []),
+      ...savedLayers,
+    ];
+    if (layersForRoads.length === 0) {
+      setFetchedOsmRoads([]);
+      return;
+    }
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      const osmRoads = await fetchOsmRoadsForLayers(layersForRoads, 3500);
+      if (!cancelled && osmRoads.length > 0) {
+        setFetchedOsmRoads(osmRoads);
+      }
+    }, 350);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [savedLayers, poles, line, offsetSide, jenisJaringan]);
+
   // ─── Mirror State Peta ke LocalStorage untuk Sinkronisasi Skematik ─────────
   useEffect(() => {
     try {
@@ -1816,6 +1861,10 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
         poleData,
       } : null;
 
+      const allLayersForRoads = [
+        ...(savedLayers || []),
+        ...(draftLayer ? [draftLayer] : []),
+      ];
       const syncPayload = {
         projectId: projectId || undefined,
         projectName: projectName || "Proyek Tanpa Judul",
@@ -1823,6 +1872,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
         draftLayer,
         junctions: junctions || [],
         connections: connections || [],
+        roads: buildCombinedMapRoads(allLayersForRoads, fetchedOsmRoads),
         updatedAt: Date.now(),
       };
       localStorage.setItem("spark_map_sync_state", JSON.stringify(syncPayload));
@@ -1833,7 +1883,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     projectId, projectName, savedLayers, poles, line, jenisJaringan, statusJaringan,
     offsetSide, jarakGawang, tinggiTiang, materialTiang, kekuatanTiang, posisiTiang,
     konduktorJenis, rabCategory, gardus, effectiveSchoors, konstruksiOverrides, kondukturUkuran,
-    poleData, junctions, connections,
+    poleData, junctions, connections, fetchedOsmRoads,
   ]);
 
   // ─── Line color / style ───────────────────────────────────────────────────
@@ -2398,7 +2448,15 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                           {isKabelTanah
                             ? (idx === 0 || isLast ? `Terminasi ${idx === 0 ? "Awal" : "Akhir"}` : `Jointing #${idx}`)
                             : (isLast ? "Tiang Akhir (N)" : `Tiang ${jenisJaringan} #${idx + 1}`)}
-                        </b><br />
+                        </b>
+                        {idx === 0 && !activeBranchIdxs.has(0) && (
+                          <div className="mt-1">
+                            <span className="inline-block bg-emerald-100 text-emerald-800 border border-emerald-300 px-2 py-0.5 rounded-full text-[10px] font-bold">
+                              📍 Titik Pengambilan (Start)
+                            </span>
+                          </div>
+                        )}
+                        <br />
                         {gardu && (
                           <div className="bg-purple-100 p-2 mt-2 border border-purple-300 rounded text-purple-900 font-bold text-xs shadow-sm">
                             ⚡ GARDU {gardu.jenis.toUpperCase()} <br />Trafo Kapasitas {gardu.trafo}
@@ -2683,6 +2741,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                   savedLayerStats,
                   connections,
                   junctions,
+                  roads: fetchedOsmRoads,
                 });
               } catch (err) {
                 console.error("[exportPdf] error:", err);
@@ -2750,11 +2809,33 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
         />
 
         <TentikanTitikCard
-          mode={mode} snapStart={snapStart} snapEnd={snapEnd}
-          onSetStart={() => { setMode("start"); setEditMode(null); setSnapStart(null); }}
-          onSetEnd={() => { setMode("end"); setEditMode(null); setSnapEnd(null); }}
-          onClearStart={() => setSnapStart(null)}
-          onClearEnd={() => setSnapEnd(null)}
+          mode={mode}
+          hasStartPos={Boolean(startPos)}
+          startCoord={startPos}
+          hasEndPos={Boolean(endPos)}
+          endCoord={endPos}
+          snapStart={snapStart}
+          snapEnd={snapEnd}
+          onSetStart={() => { setMode("start"); setEditMode(null); }}
+          onSetEnd={() => {
+            if (!startPos) {
+              alert("Wajib tentukan Titik Awal (Start) terlebih dahulu!");
+              setMode("start");
+              setEditMode(null);
+              return;
+            }
+            setMode("end");
+            setEditMode(null);
+          }}
+          onClearStart={() => {
+            setStartPos(null);
+            setSnapStart(null);
+            if (mode === "end") setMode(null);
+          }}
+          onClearEnd={() => {
+            setEndPos(null);
+            setSnapEnd(null);
+          }}
         />
 
         <LayerManager
@@ -2820,7 +2901,10 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
 
         <ExecCard
           routingMode={routingMode} setRoutingMode={setRoutingMode}
-          isLoading={isLoading} onGenerate={handleGenerate} onClear={handleClear}
+          isLoading={isLoading}
+          hasStartPos={Boolean(startPos)}
+          hasEndPos={Boolean(endPos)}
+          onGenerate={handleGenerate} onClear={handleClear}
         />
         </div>{/* end p-5 inner */}
         </div>{/* end w-[420px] scroll */}
