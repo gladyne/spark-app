@@ -19,6 +19,14 @@ import type { LayerStat } from "../components/modals/RekapModal";
 import { haversineMeters } from "./geo";
 import { getLayerColor } from "./layerColors";
 import { SPARK_ASSET_COLORS, getCableStyle, getNodeLabelConfig } from "./assetStyles";
+import {
+  UP3_KOP_LAYOUT,
+  renderKupangSheetChrome,
+  createPdfCanvasAdapter,
+  createSvgCanvasAdapter,
+  formatKupangDate,
+  type VectorKopPersetujuan,
+} from "./schematic/kopUp3KupangRenderer";
 
 // ─── Public Scene Types ───────────────────────────────────────────────────────
 
@@ -42,6 +50,52 @@ export interface VectorKopMeta {
   paperSizeLabel: string;
   pageLabel: string;
   customLogoUrl?: string;
+  dataPelanggan?: string;
+  alamat?: string;
+  permohonan?: string;
+  daya?: string;
+  keterangan?: string;
+  titikKoordinat?: string;
+  nomorGambar?: string;
+  revisi?: string;
+  halaman?: string;
+  tanggal?: string;
+  persetujuan?: [VectorKopPersetujuan, VectorKopPersetujuan, VectorKopPersetujuan];
+  networkSummary?: {
+    jtm: {
+      namaPenyulang: string;
+      titikPengambilan: string;
+      konstruksiPengambilan: string;
+      konduktorPengambilan: string;
+      ukuranKonduktor: string;
+    };
+    gardu: {
+      kodeGardu: string;
+      kapasitasGardu: string;
+      bebanGardu: string;
+      tipePhbTr: string;
+    };
+    jtr: {
+      jurusanPengambilan: string;
+      konstruksiEksisting: string;
+      kabelPowerEksisting: string;
+      ukuranKabelPower: string;
+      jarakGarduKeLokasi: string;
+    };
+  };
+  pengukuran?: {
+    kodeGardu: string;
+    kodeJtr: string;
+    bebanUtama: { r: string; s: string; t: string; n: string };
+    bebanJurusan: { nama: string; r: string; s: string; t: string; n: string };
+    tegUtama: { rn: string; sn: string; tn: string; rs: string; rt: string; st: string };
+    tegJurusan: { nama: string; rn: string; sn: string; tn: string; rs: string; rt: string; st: string };
+    jtrRn: string;
+    jtrSn: string;
+    jtrTn: string;
+    teganganApp: string;
+    idpel: string;
+  };
 }
 
 export type VectorSymbolType =
@@ -502,68 +556,79 @@ function getNeighborOutwardAngles(
 // ─── Kop & Legend Table Layout Helper ─────────────────────────────────────────
 
 function buildTopChrome(
-  kopMeta: VectorKopMeta,
+  _kopMeta: VectorKopMeta,
   legendRows: VectorLegendRow[]
 ): {
   kopRect: { x: number; y: number; w: number; h: number };
   legendRect: { x: number; y: number; w: number; h: number; rowH: number; headerH: number };
   drawArea: { x: number; y: number; w: number; h: number };
 } {
-  const kopRect = { x: 6, y: 6, w: 142, h: 52 };
+  const { rightPanel, legendBox, drawArea } = UP3_KOP_LAYOUT;
+  const headerH = 4.0;
+  const maxRows = Math.max(1, Math.ceil(Math.min(24, legendRows.length) / 3));
+  const rowH = (legendBox.h - headerH) / Math.min(6, maxRows);
 
-  const headerH = 6.5;
-  const maxLegendRows = Math.max(1, legendRows.length);
-  // Fit neatly above drawing area; compress rowH slightly if many rows
-  const targetMaxH = 64;
-  const idealRowH = 6.0;
-  const rowH = Math.max(4.4, Math.min(idealRowH, (targetMaxH - headerH) / maxLegendRows));
-  const legendH = headerH + legendRows.length * rowH;
-
-  const legendRect = {
-    x: 154,
-    y: 10,
-    w: 131,
-    h: legendH,
-    rowH,
-    headerH,
+  return {
+    kopRect: { ...rightPanel },
+    legendRect: { ...legendBox, rowH, headerH },
+    drawArea: { ...drawArea },
   };
-
-  const topZoneBottom = Math.max(kopRect.y + kopRect.h, legendRect.y + legendRect.h);
-  const drawTop = topZoneBottom + 5;
-  const drawBottom = 201;
-
-  const drawArea = {
-    x: 10,
-    y: drawTop,
-    w: 277,
-    h: Math.max(70, drawBottom - drawTop),
-  };
-
-  return { kopRect, legendRect, drawArea };
 }
 
-function readCachedKopFromStorage(): Partial<VectorKopMeta> {
-  if (typeof window === "undefined") return {};
+interface CachedStorageSurvey {
+  kopMeta: Partial<VectorKopMeta>;
+  surveyData?: SurveyFormData;
+}
+
+function readCachedKopFromStorage(): CachedStorageSurvey {
+  if (typeof window === "undefined") return { kopMeta: {} };
   try {
     const raw = localStorage.getItem("spark_schematic_v1");
-    if (!raw) return {};
+    if (!raw) return { kopMeta: {} };
     const parsed = JSON.parse(raw);
     const k = parsed?.kop || {};
-    const sk = parsed?.surveyData?.kop || {};
+    const sd = (parsed?.surveyData || parsed?.surveyForm) as SurveyFormData | undefined;
+    const sk = sd?.kop;
     const pers = sk?.persetujuan || [];
     return {
-      unitHeader: k.unit ? `PT. PLN (PERSERO) UIW NTT ${k.unit.toUpperCase()}` : undefined,
-      disurveyOleh: k.disurveyOleh || pers?.[0]?.nama || "",
-      tglSurvey: k.tglSurvey || sk.tanggal || "",
-      diperiksaOleh: k.diperiksaOleh || pers?.[1]?.nama || "",
-      tglPeriksa: k.tglPeriksa || "",
-      disetujuiOleh: k.disetujuiOleh || pers?.[2]?.nama || "",
-      tglSetuju: k.tglSetuju || "",
-      customLogoUrl: parsed?.surveyData?.customLogoUrl,
+      surveyData: sd,
+      kopMeta: {
+        unitHeader: "PT PLN (PERSERO) UNIT PELAKSANA PELAYANAN PELANGGAN KUPANG",
+        ulpName: k.unit ? k.unit.toUpperCase() : "UNIT LAYANAN PELANGGAN KUPANG",
+        disurveyOleh: k.disurveyOleh || pers?.[0]?.nama || "",
+        tglSurvey: k.tglSurvey || sk?.tanggal || "",
+        diperiksaOleh: k.diperiksaOleh || pers?.[1]?.nama || "",
+        tglPeriksa: k.tglPeriksa || "",
+        disetujuiOleh: k.disetujuiOleh || pers?.[2]?.nama || "",
+        tglSetuju: k.tglSetuju || "",
+        customLogoUrl: sd?.customLogoUrl,
+      },
     };
   } catch {
-    return {};
+    return { kopMeta: {} };
   }
+}
+
+function buildPengukuranFromSurvey(sd?: SurveyFormData): VectorKopMeta["pengukuran"] | undefined {
+  const pg = sd?.pengukuran;
+  if (!pg) return undefined;
+  const bu = pg.bebanJalurRows?.find(r => r.id === "bj_utama") || pg.bebanJalurRows?.[0];
+  const bj = pg.bebanJalurRows?.find(r => r.id !== "bj_utama");
+  const tu = pg.teganganPangkalRows?.find(r => r.id === "tp_utama") || pg.teganganPangkalRows?.[0];
+  const tj = pg.teganganPangkalRows?.find(r => r.id !== "tp_utama");
+  return {
+    kodeGardu: pg.kodeGardu || sd?.gardu?.kodeGardu || "-",
+    kodeJtr: pg.kodeJtr || "-",
+    bebanUtama: { r: bu?.r || "-", s: bu?.s || "-", t: bu?.t || "-", n: bu?.n || "-" },
+    bebanJurusan: { nama: bj?.nama || "", r: bj?.r || "-", s: bj?.s || "-", t: bj?.t || "-", n: bj?.n || "-" },
+    tegUtama: { rn: tu?.rn || "-", sn: tu?.sn || "-", tn: tu?.tn || "-", rs: tu?.rs || "-", rt: tu?.rt || "-", st: tu?.st || "-" },
+    tegJurusan: { nama: tj?.nama || "", rn: tj?.rn || "-", sn: tj?.sn || "-", tn: tj?.tn || "-", rs: tj?.rs || "-", rt: tj?.rt || "-", st: tj?.st || "-" },
+    jtrRn: pg.jtrRn || "-",
+    jtrSn: pg.jtrSn || "-",
+    jtrTn: pg.jtrTn || "-",
+    teganganApp: pg.teganganApp || "-",
+    idpel: pg.idpel || "",
+  };
 }
 
 function computeGeoBisectorDeg(
@@ -648,11 +713,67 @@ const CONDUCTOR_NAME_MAP: Record<string, string> = {
 };
 
 export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSchematicScene {
-  const cachedKop = readCachedKopFromStorage();
+  const { kopMeta: cachedKop, surveyData: cachedSurvey } = readCachedKopFromStorage();
+  const sKop = cachedSurvey?.kop;
+  const pers = sKop?.persetujuan || [];
+
+  // Derive automatic field data from actual map layers
+  const firstLayer = input.layers[0];
+  const jtmLayer = input.layers.find(l => l.jenisJaringan.includes("SUTM") || l.jenisJaringan === "SKUTM" || l.jenisJaringan === "SKTM");
+  const jtrLayer = input.layers.find(l => l.jenisJaringan.includes("SKUTR") || l.jenisJaringan.includes("Underbuild") || l.jenisJaringan === "SKTR");
+  const firstCoord = firstLayer?.poles?.[0];
+  const coordStr = firstCoord ? `${formatCoord(firstCoord[0])} / ${formatCoord(firstCoord[1])}` : "-";
+  const jtmStartCoord = jtmLayer?.poles?.[0]
+    ? `${formatCoord(jtmLayer.poles[0][0])} / ${formatCoord(jtmLayer.poles[0][1])}`
+    : coordStr;
+
+  let totalLenM = 0;
+  let totalVisiblePoles = 0;
+  let firstGardu: GarduConfig | undefined;
+  const supMap = new Set((input.junctions || []).map(j => `${j.branchLayerId}-${j.branchPoleIdx}`));
+  input.layers.forEach(l => {
+    const pts = l.line && l.line.length >= 2 ? l.line : l.poles;
+    for (let i = 1; i < pts.length; i++) {
+      totalLenM += haversineMeters(pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1]);
+    }
+    if (!(l.jenisJaringan === "SKTM" || l.jenisJaringan === "SKTR")) {
+      l.poles.forEach((_, pi) => {
+        if (!supMap.has(`${l.id}-${pi}`)) totalVisiblePoles++;
+      });
+    }
+    if (!firstGardu && l.gardus) {
+      const vals = Object.values(l.gardus);
+      if (vals.length > 0) firstGardu = vals[0];
+    }
+  });
+  if (!firstGardu && input.gardus) {
+    const vals = Object.values(input.gardus);
+    if (vals.length > 0) firstGardu = vals[0];
+  }
+
+  const jtmCond = jtmLayer?.kondukturJenis || (jtmLayer ? CONDUCTOR_NAME_MAP[jtmLayer.jenisJaringan] || "AAAC/S" : "");
+  const jtmSize = jtmLayer?.kondukturUkuran || input.kondukturUkuran || 70;
+  const jtmKonstr0 = jtmLayer
+    ? `${jtmLayer.poleTypes?.[0]?.short || "A3 Pole"} - TIANG ${(jtmLayer.materialTiang || input.materialTiang || "BETON").toUpperCase()} ${jtmLayer.tinggiTiang || input.tinggiTiang || 12}M`
+    : "-";
+  const jtrCond = jtrLayer ? CONDUCTOR_NAME_MAP[jtrLayer.jenisJaringan] || "LVTC" : "";
+  const jtrSize = jtrLayer?.kondukturUkuran || input.kondukturUkuran || 70;
+  const jtrKonstr0 = jtrLayer
+    ? `${jtrLayer.poleTypes?.[0]?.short || "FDE"} - TIANG ${(jtrLayer.materialTiang || input.materialTiang || "BETON").toUpperCase()} ${jtrLayer.tinggiTiang || 9}M`
+    : "-";
+
+  const dayaStr = sKop?.dayaLama || sKop?.dayaBaru
+    ? `${sKop.dayaLama || "0"} kVA (Lama) / ${sKop.dayaBaru || "0"} kVA (Baru)`
+    : "-";
+
+  const sJtm = cachedSurvey?.jtm;
+  const sGardu = cachedSurvey?.gardu;
+  const sJtr = cachedSurvey?.jtr;
+
   const kopMeta: VectorKopMeta = {
-    unitHeader: input.kopOverrides?.unitHeader || cachedKop.unitHeader || "PT. PLN (PERSERO) UIW NTT UP3 KUPANG",
-    ulpName: input.kopOverrides?.ulpName || "ULP KUPANG",
-    projectTitle: (input.projectTitle || "GAMBAR RENCANA JARINGAN DISTRIBUSI").toUpperCase(),
+    unitHeader: input.kopOverrides?.unitHeader || "PT PLN (PERSERO) UNIT PELAKSANA PELAYANAN PELANGGAN KUPANG",
+    ulpName: input.kopOverrides?.ulpName || cachedKop.ulpName || "UNIT LAYANAN PELANGGAN KUPANG",
+    projectTitle: (input.projectTitle || "JARINGAN DISTRIBUSI").toUpperCase(),
     disurveyOleh: input.kopOverrides?.disurveyOleh ?? cachedKop.disurveyOleh ?? "",
     tglSurvey: input.kopOverrides?.tglSurvey ?? cachedKop.tglSurvey ?? "",
     diperiksaOleh: input.kopOverrides?.diperiksaOleh ?? cachedKop.diperiksaOleh ?? "",
@@ -660,8 +781,46 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
     disetujuiOleh: input.kopOverrides?.disetujuiOleh ?? cachedKop.disetujuiOleh ?? "",
     tglSetuju: input.kopOverrides?.tglSetuju ?? cachedKop.tglSetuju ?? "",
     paperSizeLabel: "A4",
-    pageLabel: "GAMBAR : 1 / 1",
+    pageLabel: "1 / 1",
     customLogoUrl: input.kopOverrides?.customLogoUrl ?? cachedKop.customLogoUrl,
+    dataPelanggan: input.kopOverrides?.dataPelanggan || sKop?.dataPelanggan || input.projectTitle || "-",
+    alamat: input.kopOverrides?.alamat || sKop?.alamat || "-",
+    permohonan: input.kopOverrides?.permohonan || sKop?.permohonan || firstLayer?.statusJaringan || "-",
+    daya: input.kopOverrides?.daya || dayaStr,
+    keterangan: input.kopOverrides?.keterangan || (sKop?.keterangan && sKop.keterangan !== "-" ? sKop.keterangan : `${totalVisiblePoles} tiang · ${(totalLenM / 1000).toFixed(3)} kms`),
+    titikKoordinat: input.kopOverrides?.titikKoordinat || sKop?.titikKoordinat || (firstCoord ? `${formatCoord(firstCoord[0])} ${formatCoord(firstCoord[1])}` : "-"),
+    nomorGambar: input.kopOverrides?.nomorGambar || sKop?.nomorGambar || "-",
+    revisi: input.kopOverrides?.revisi || sKop?.revisi || "-",
+    halaman: input.kopOverrides?.halaman || sKop?.halaman || "1 / 1",
+    tanggal: input.kopOverrides?.tanggal || formatKupangDate(sKop?.tanggal),
+    persetujuan: input.kopOverrides?.persetujuan || [
+      { roleTitle: pers[0]?.roleTitle || "DISETUJUI", staffTitle: pers[0]?.staffTitle || "STAFF TEKNIK", nama: pers[0]?.nama || cachedKop.disurveyOleh || "" },
+      { roleTitle: pers[1]?.roleTitle || "DISETUJUI", staffTitle: pers[1]?.staffTitle || "TL TEKNIK", nama: pers[1]?.nama || cachedKop.diperiksaOleh || "" },
+      { roleTitle: pers[2]?.roleTitle || "DISETUJUI", staffTitle: pers[2]?.staffTitle || "MULP KUPANG", nama: pers[2]?.nama || cachedKop.disetujuiOleh || "" },
+    ],
+    networkSummary: {
+      jtm: {
+        namaPenyulang: sJtm?.namaPenyulang || "-",
+        titikPengambilan: sJtm?.titikPengambilan || (jtmLayer ? jtmStartCoord : "-"),
+        konstruksiPengambilan: sJtm?.konstruksiPengambilan || jtmKonstr0,
+        konduktorPengambilan: sJtm?.konduktorPengambilan || jtmCond || "-",
+        ukuranKonduktor: sJtm?.ukuranKonduktor ? `${sJtm.ukuranKonduktor} MM` : (jtmLayer ? `${jtmSize} MM` : "-"),
+      },
+      gardu: {
+        kodeGardu: sGardu?.kodeGardu || "-",
+        kapasitasGardu: sGardu?.kapasitasGardu ? `${sGardu.kapasitasGardu} KVA` : (firstGardu ? firstGardu.trafo.toUpperCase() : "-"),
+        bebanGardu: sGardu?.bebanGardu ? `${sGardu.bebanGardu} KVA` : "-",
+        tipePhbTr: sGardu?.tipePhbTr ? `${sGardu.tipePhbTr} JURUSAN` : (firstGardu ? (firstGardu.jenis === "Portal" ? "4 JURUSAN" : "2 JURUSAN") : "-"),
+      },
+      jtr: {
+        jurusanPengambilan: sJtr?.jurusanPengambilan || "-",
+        konstruksiEksisting: sJtr?.konstruksiEksisting || jtrKonstr0,
+        kabelPowerEksisting: sJtr?.kabelPowerEksisting || jtrCond || "-",
+        ukuranKabelPower: sJtr?.ukuranKabelPower || (jtrLayer ? `3x${jtrSize}+${jtrSize} MM` : "-"),
+        jarakGarduKeLokasi: sJtr?.jarakGarduKeLokasi ? `${sJtr.jarakGarduKeLokasi} KMS` : `${(totalLenM / 1000).toFixed(3)} KMS`,
+      },
+    },
+    pengukuran: buildPengukuranFromSurvey(cachedSurvey),
   };
 
   const junctions = input.junctions || [];
@@ -1431,23 +1590,41 @@ export function buildSceneFromSchematicData(
   kopOverrides?: Partial<VectorKopMeta>
 ): VectorSchematicScene {
   const { nodes: rawNodes = [], edges: rawEdges = [], obstacles: rawObstacles = [], kop } = schematic;
-  const sKop = surveyData?.kop;
+  const effectiveSurvey = surveyData || schematic.surveyData || schematic.surveyForm;
+  const sKop = effectiveSurvey?.kop;
   const pers = sKop?.persetujuan || [];
 
-  const unitRaw = kop?.unit || "UP3 KUPANG - ULP KUPANG";
+  const unitRaw = kop?.unit || "UNIT LAYANAN PELANGGAN KUPANG";
   const unitParts = unitRaw.split(/[-–]/).map((s) => s.trim()).filter(Boolean);
   const ulpName =
     kopOverrides?.ulpName ||
-    (unitParts.length > 1 ? unitParts[unitParts.length - 1].toUpperCase() : "ULP KUPANG");
+    (unitParts.length > 1 ? `UNIT LAYANAN PELANGGAN ${unitParts[unitParts.length - 1].replace(/^ULP\s+/i, "").toUpperCase()}` : unitRaw.toUpperCase());
+
+  const firstLatNode = rawNodes.find(n => n.lat !== undefined && n.lng !== undefined);
+  const coordStr = firstLatNode ? `${formatCoord(firstLatNode.lat!)} ${formatCoord(firstLatNode.lng!)}` : "-";
+  const totalLenM = rawEdges.reduce((acc, e) => acc + (e.lengthM || 0), 0);
+  const jtmEdge = rawEdges.find(e => e.type === "kabel-tm" || e.jenisJaringan?.includes("SUTM") || e.jenisJaringan === "SKUTM" || e.jenisJaringan === "SKTM");
+  const jtrEdge = rawEdges.find(e => e.type === "kabel-tr" || e.jenisJaringan?.includes("SKUTR") || e.jenisJaringan === "SKTR");
+  const firstGarduNode = rawNodes.find(n => n.type === "gardu");
+  const firstJtmNode = rawNodes.find(n => n.type === "tiang-tm" || n.type === "tiang-rencana");
+  const firstJtrNode = rawNodes.find(n => n.type === "tiang-tr");
+
+  const dayaStr = sKop?.dayaLama || sKop?.dayaBaru
+    ? `${sKop.dayaLama || "0"} kVA (Lama) / ${sKop.dayaBaru || "0"} kVA (Baru)`
+    : "-";
+
+  const sJtm = effectiveSurvey?.jtm;
+  const sGardu = effectiveSurvey?.gardu;
+  const sJtr = effectiveSurvey?.jtr;
 
   const kopMeta: VectorKopMeta = {
-    unitHeader: kopOverrides?.unitHeader || "PT. PLN (PERSERO) UIW NTT UP3 KUPANG",
+    unitHeader: kopOverrides?.unitHeader || "PT PLN (PERSERO) UNIT PELAKSANA PELAYANAN PELANGGAN KUPANG",
     ulpName,
     projectTitle: (
       kopOverrides?.projectTitle ||
       sKop?.namaPekerjaan ||
       kop?.namaPekerjaan ||
-      "GAMBAR SKEMATIK JARINGAN DISTRIBUSI"
+      "JARINGAN DISTRIBUSI"
     ).toUpperCase(),
     disurveyOleh: kopOverrides?.disurveyOleh ?? (kop?.disurveyOleh || pers[0]?.nama || ""),
     tglSurvey: kopOverrides?.tglSurvey ?? (kop?.tglSurvey || sKop?.tanggal || ""),
@@ -1456,8 +1633,46 @@ export function buildSceneFromSchematicData(
     disetujuiOleh: kopOverrides?.disetujuiOleh ?? (kop?.disetujuiOleh || pers[2]?.nama || ""),
     tglSetuju: kopOverrides?.tglSetuju ?? (kop?.tglSetuju || ""),
     paperSizeLabel: "A4",
-    pageLabel: kopOverrides?.pageLabel || `GAMBAR : ${sKop?.halaman || "1 / 1"}`,
-    customLogoUrl: kopOverrides?.customLogoUrl ?? surveyData?.customLogoUrl,
+    pageLabel: kopOverrides?.pageLabel || (sKop?.halaman || "1 / 1"),
+    customLogoUrl: kopOverrides?.customLogoUrl ?? effectiveSurvey?.customLogoUrl,
+    dataPelanggan: kopOverrides?.dataPelanggan || sKop?.dataPelanggan || kop?.namaPekerjaan || "-",
+    alamat: kopOverrides?.alamat || sKop?.alamat || kop?.lokasi || "-",
+    permohonan: kopOverrides?.permohonan || sKop?.permohonan || "-",
+    daya: kopOverrides?.daya || dayaStr,
+    keterangan: kopOverrides?.keterangan || (sKop?.keterangan && sKop.keterangan !== "-" ? sKop.keterangan : `${rawNodes.filter(n => n.type.startsWith("tiang")).length} tiang · ${(totalLenM / 1000).toFixed(3)} kms`),
+    titikKoordinat: kopOverrides?.titikKoordinat || sKop?.titikKoordinat || coordStr,
+    nomorGambar: kopOverrides?.nomorGambar || sKop?.nomorGambar || kop?.nomorGambar || "-",
+    revisi: kopOverrides?.revisi || sKop?.revisi || "-",
+    halaman: kopOverrides?.halaman || sKop?.halaman || "1 / 1",
+    tanggal: kopOverrides?.tanggal || formatKupangDate(sKop?.tanggal || kop?.tglSurvey),
+    persetujuan: kopOverrides?.persetujuan || [
+      { roleTitle: pers[0]?.roleTitle || "DISETUJUI", staffTitle: pers[0]?.staffTitle || "STAFF TEKNIK", nama: pers[0]?.nama || kop?.disurveyOleh || "" },
+      { roleTitle: pers[1]?.roleTitle || "DISETUJUI", staffTitle: pers[1]?.staffTitle || "TL TEKNIK", nama: pers[1]?.nama || kop?.diperiksaOleh || "" },
+      { roleTitle: pers[2]?.roleTitle || "DISETUJUI", staffTitle: pers[2]?.staffTitle || "MULP KUPANG", nama: pers[2]?.nama || kop?.disetujuiOleh || "" },
+    ],
+    networkSummary: {
+      jtm: {
+        namaPenyulang: sJtm?.namaPenyulang || "-",
+        titikPengambilan: sJtm?.titikPengambilan || coordStr,
+        konstruksiPengambilan: sJtm?.konstruksiPengambilan || (firstJtmNode ? `${firstJtmNode.konstruksi || "A1"} - TIANG ${(firstJtmNode.materialTiang || "BETON").toUpperCase()} ${firstJtmNode.tinggiTiang || 12}M` : "-"),
+        konduktorPengambilan: sJtm?.konduktorPengambilan || jtmEdge?.konduktorJenis || (jtmEdge ? "AAAC/S" : "-"),
+        ukuranKonduktor: sJtm?.ukuranKonduktor ? `${sJtm.ukuranKonduktor} MM` : (jtmEdge?.kondukturUkuran ? `${jtmEdge.kondukturUkuran} MM` : "-"),
+      },
+      gardu: {
+        kodeGardu: sGardu?.kodeGardu || "-",
+        kapasitasGardu: sGardu?.kapasitasGardu ? `${sGardu.kapasitasGardu} KVA` : (firstGarduNode?.trafoKva ? `${firstGarduNode.trafoKva} KVA` : "-"),
+        bebanGardu: sGardu?.bebanGardu ? `${sGardu.bebanGardu} KVA` : "-",
+        tipePhbTr: sGardu?.tipePhbTr ? `${sGardu.tipePhbTr} JURUSAN` : (firstGarduNode ? (firstGarduNode.garduJenis === "Portal" ? "4 JURUSAN" : "2 JURUSAN") : "-"),
+      },
+      jtr: {
+        jurusanPengambilan: sJtr?.jurusanPengambilan || "-",
+        konstruksiEksisting: sJtr?.konstruksiEksisting || (firstJtrNode ? `${firstJtrNode.konstruksi || "S"} - TIANG ${(firstJtrNode.materialTiang || "BETON").toUpperCase()} ${firstJtrNode.tinggiTiang || 9}M` : "-"),
+        kabelPowerEksisting: sJtr?.kabelPowerEksisting || (jtrEdge ? "LVTC" : "-"),
+        ukuranKabelPower: sJtr?.ukuranKabelPower || (jtrEdge?.kondukturUkuran ? `3x${jtrEdge.kondukturUkuran} MM` : "-"),
+        jarakGarduKeLokasi: sJtr?.jarakGarduKeLokasi ? `${sJtr.jarakGarduKeLokasi} KMS` : `${(totalLenM / 1000).toFixed(3)} KMS`,
+      },
+    },
+    pengukuran: buildPengukuranFromSurvey(effectiveSurvey),
   };
 
   // Build Legend Rows directly from SchematicData
@@ -2134,47 +2349,6 @@ function drawTextWithHalo(
   });
 }
 
-function drawPlnLogoVector(pdf: jsPDF, x: number, y: number, w: number, h: number) {
-  // Yellow rounded square badge
-  const badgeH = h * 0.78;
-  pdf.setFillColor(250, 204, 21); // #facc15
-  pdf.setDrawColor(30, 41, 59);
-  pdf.setLineWidth(0.2);
-  pdf.rect(x, y, w, badgeH, "FD");
-
-  // Red lightning bolt
-  const lx = (u: number) => x + u * w;
-  const ly = (v: number) => y + v * badgeH;
-  pdf.setFillColor(220, 38, 38);
-  pdf.setDrawColor(153, 27, 27);
-  pdf.setLineWidth(0.15);
-  drawPolygonPdf(
-    pdf,
-    [
-      [lx(0.58), ly(0.08)],
-      [lx(0.24), ly(0.52)],
-      [lx(0.52), ly(0.52)],
-      [lx(0.40), ly(0.92)],
-      [lx(0.76), ly(0.45)],
-      [lx(0.50), ly(0.45)],
-    ],
-    "FD"
-  );
-
-  // Three blue wave strokes
-  pdf.setDrawColor(37, 99, 235);
-  pdf.setLineWidth(0.35);
-  pdf.line(lx(0.16), ly(0.75), lx(0.84), ly(0.75));
-  pdf.line(lx(0.22), ly(0.84), lx(0.78), ly(0.84));
-  pdf.line(lx(0.28), ly(0.93), lx(0.72), ly(0.93));
-
-  // PLN text underneath
-  pdf.setFont("helvetica", "bold");
-  pdf.setFontSize(7.5);
-  pdf.setTextColor(29, 78, 216);
-  pdf.text("PLN", x + w / 2, y + h - 0.6, { align: "center", baseline: "bottom" });
-}
-
 function drawLegendSymbolPdf(
   pdf: jsPDF,
   row: VectorLegendRow,
@@ -2183,87 +2357,89 @@ function drawLegendSymbolPdf(
   cellW: number,
   cellH: number
 ) {
+  const halfW = Math.min(5.5, Math.max(3.2, cellW * 0.40));
+  const rSym = Math.min(1.55, cellH * 0.34);
   pdf.setLineDashPattern([], 0);
   switch (row.simbolType) {
     case "tiang-existing-beton":
       pdf.setFillColor(17, 24, 39);
       pdf.setDrawColor(17, 24, 39);
       pdf.setLineWidth(0.3);
-      pdf.circle(cx, cy, 1.65, "FD");
+      pdf.circle(cx, cy, rSym, "FD");
       break;
     case "tiang-existing-baja":
       pdf.setFillColor(17, 24, 39);
       pdf.setDrawColor(156, 163, 175);
-      pdf.setLineWidth(0.45);
-      pdf.circle(cx, cy, 1.65, "FD");
+      pdf.setLineWidth(0.4);
+      pdf.circle(cx, cy, rSym, "FD");
       break;
     case "tiang-rencana-beton":
       pdf.setFillColor(255, 255, 255);
       pdf.setDrawColor(22, 163, 74);
-      pdf.setLineWidth(0.5);
-      pdf.circle(cx, cy, 1.65, "FD");
+      pdf.setLineWidth(0.45);
+      pdf.circle(cx, cy, rSym, "FD");
       break;
     case "tiang-rencana-baja":
       pdf.setFillColor(255, 255, 255);
       pdf.setDrawColor(156, 163, 175);
-      pdf.setLineWidth(0.5);
-      pdf.circle(cx, cy, 1.65, "FD");
+      pdf.setLineWidth(0.45);
+      pdf.circle(cx, cy, rSym, "FD");
       break;
     case "kabel-existing":
       pdf.setDrawColor(17, 24, 39);
-      pdf.setLineWidth(0.6);
-      pdf.line(cx - 5.5, cy, cx + 5.5, cy);
+      pdf.setLineWidth(0.55);
+      pdf.line(cx - halfW, cy, cx + halfW, cy);
       break;
     case "kabel-existing-tr":
       pdf.setDrawColor(17, 24, 39);
-      pdf.setLineWidth(0.55);
-      pdf.setLineDashPattern([1.6, 1.1], 0);
-      pdf.line(cx - 5.5, cy, cx + 5.5, cy);
+      pdf.setLineWidth(0.5);
+      pdf.setLineDashPattern([1.3, 0.9], 0);
+      pdf.line(cx - halfW, cy, cx + halfW, cy);
       pdf.setLineDashPattern([], 0);
       break;
     case "kabel-rencana-tm":
       pdf.setDrawColor(37, 99, 235);
-      pdf.setLineWidth(0.65);
-      pdf.line(cx - 5.5, cy, cx + 5.5, cy);
+      pdf.setLineWidth(0.6);
+      pdf.line(cx - halfW, cy, cx + halfW, cy);
       break;
     case "kabel-rencana-tr":
       pdf.setDrawColor(21, 128, 61);
-      pdf.setLineWidth(0.55);
-      pdf.setLineDashPattern([1.6, 1.1], 0);
-      pdf.line(cx - 5.5, cy, cx + 5.5, cy);
+      pdf.setLineWidth(0.5);
+      pdf.setLineDashPattern([1.3, 0.9], 0);
+      pdf.line(cx - halfW, cy, cx + halfW, cy);
       pdf.setLineDashPattern([], 0);
       break;
     case "kabel-skutr-perluasan":
       pdf.setDrawColor(37, 99, 235);
-      pdf.setLineWidth(0.55);
-      pdf.setLineDashPattern([1.6, 1.1], 0);
-      pdf.line(cx - 5.5, cy, cx + 5.5, cy);
+      pdf.setLineWidth(0.5);
+      pdf.setLineDashPattern([1.3, 0.9], 0);
+      pdf.line(cx - halfW, cy, cx + halfW, cy);
       pdf.setLineDashPattern([], 0);
       break;
     case "kabel-skutm":
       pdf.setDrawColor(124, 58, 237);
-      pdf.setLineWidth(0.65);
-      pdf.line(cx - 5.5, cy, cx + 5.5, cy);
+      pdf.setLineWidth(0.6);
+      pdf.line(cx - halfW, cy, cx + halfW, cy);
       break;
     case "kabel-sktm":
       pdf.setDrawColor(180, 83, 9);
-      pdf.setLineWidth(0.9);
-      pdf.line(cx - 5.5, cy, cx + 5.5, cy);
+      pdf.setLineWidth(0.8);
+      pdf.line(cx - halfW, cy, cx + halfW, cy);
       break;
     case "kabel-sktr":
       pdf.setDrawColor(21, 128, 61);
-      pdf.setLineWidth(0.75);
-      pdf.line(cx - 5.5, cy, cx + 5.5, cy);
+      pdf.setLineWidth(0.65);
+      pdf.line(cx - halfW, cy, cx + halfW, cy);
       break;
     case "konstruksi-box": {
-      const bw = Math.min(cellW - 4, 12.5);
-      const bh = Math.min(cellH - 1.4, 4.4);
+      const bw = Math.min(cellW - 1.2, 8.2);
+      const bh = Math.min(cellH - 0.5, 2.8);
       pdf.setFillColor(255, 255, 255);
       pdf.setDrawColor(15, 23, 42);
-      pdf.setLineWidth(0.25);
+      pdf.setLineWidth(0.22);
       pdf.rect(cx - bw / 2, cy - bh / 2, bw, bh, "FD");
       pdf.setFont("helvetica", "bold");
-      pdf.setFontSize(5.5);
+      pdf.setFontSize(3.8);
       pdf.setTextColor(15, 23, 42);
       pdf.text(row.simbolCode || "A1", cx, cy, { align: "center", baseline: "middle" });
       break;
@@ -2378,187 +2554,17 @@ export async function renderVectorSchematicToPdf(
 
   const PW = scene.pageWidthMm;
   const PH = scene.pageHeightMm;
-  const M = scene.outerMarginMm;
 
   // Clean pure white page background
   pdf.setFillColor(255, 255, 255);
   pdf.rect(0, 0, PW, PH, "F");
 
-  // 1. Thick Outer Engineering Border
-  pdf.setDrawColor(15, 23, 42);
-  pdf.setLineWidth(0.95);
-  pdf.rect(M, M, PW - 2 * M, PH - 2 * M, "S");
-
-  // 2. Top-Left Kop Box
-  const kr = scene.kopRect;
-  pdf.setFillColor(255, 255, 255);
-  pdf.setDrawColor(15, 23, 42);
-  pdf.setLineWidth(0.45);
-  pdf.rect(kr.x, kr.y, kr.w, kr.h, "FD");
-
-  const row1H = 16.5;
-  const row2H = 12.5;
-  const row3Start = kr.y + row1H + row2H;
-
-  pdf.line(kr.x, kr.y + row1H, kr.x + kr.w, kr.y + row1H);
-  pdf.line(kr.x, row3Start, kr.x + kr.w, row3Start);
-
-  // PLN Logo
-  drawPlnLogoVector(pdf, kr.x + 3.5, kr.y + 1.5, 9.5, 13.5);
-
-  // Header Org Text
-  pdf.setFont("helvetica", "bold");
-  pdf.setFontSize(8.8);
-  pdf.setTextColor(15, 23, 42);
-  pdf.text(scene.kop.unitHeader, kr.x + kr.w * 0.52, kr.y + 6.8, { align: "center" });
-  pdf.setFontSize(8.2);
-  pdf.text(scene.kop.ulpName, kr.x + kr.w * 0.52, kr.y + 11.8, { align: "center" });
-
-  // Custom or secondary emblem (right side of Kop header)
-  if (scene.kop.customLogoUrl && scene.kop.customLogoUrl.startsWith("data:image")) {
-    try {
-      pdf.addImage(scene.kop.customLogoUrl, kr.x + kr.w - 20, kr.y + 1.8, 17, 13);
-    } catch {
-      // Ignore invalid image data
-    }
-  } else {
-    pdf.setFont("helvetica", "bold");
-    pdf.setFontSize(11);
-    pdf.setTextColor(29, 78, 216);
-    pdf.text("OP", kr.x + kr.w - 13, kr.y + 9.5, { align: "center" });
-    pdf.setDrawColor(234, 88, 12);
-    pdf.setLineWidth(0.6);
-    pdf.line(kr.x + kr.w - 7.5, kr.y + 4.5, kr.x + kr.w - 6, kr.y + 11.5);
-  }
-
-  // Row 2: Project Title
-  pdf.setFont("helvetica", "bold");
-  pdf.setFontSize(8.2);
-  pdf.setTextColor(15, 23, 42);
-  const titleLines = pdf.splitTextToSize(scene.kop.projectTitle, kr.w - 8).slice(0, 2);
-  const titleY =
-    titleLines.length === 1
-      ? kr.y + row1H + row2H / 2
-      : kr.y + row1H + 4.5;
-  pdf.text(titleLines, kr.x + kr.w / 2, titleY, { align: "center", baseline: "middle" });
-
-  // Row 3..6: Signers, Tanggal, Paraf, A4, GAMBAR
-  const colTglX = kr.x + 76;
-  const colParafX = kr.x + 92;
-  const colPaperX = kr.x + 108;
-  const colPageX = kr.x + 119;
-  const subHeadH = 5.0;
-  const signRowH = (kr.y + kr.h - (row3Start + subHeadH)) / 3;
-
-  pdf.setDrawColor(15, 23, 42);
-  pdf.setLineWidth(0.4);
-  pdf.line(colTglX, row3Start, colTglX, kr.y + kr.h);
-  pdf.line(colParafX, row3Start, colParafX, kr.y + kr.h);
-  pdf.line(colPaperX, row3Start, colPaperX, kr.y + kr.h);
-  pdf.line(colPageX, row3Start, colPageX, kr.y + kr.h);
-
-  // Horizontal lines across signer section
-  pdf.line(kr.x, row3Start + subHeadH, colPaperX, row3Start + subHeadH);
-  pdf.line(kr.x, row3Start + subHeadH + signRowH, colPageX + (kr.x + kr.w - colPageX), row3Start + subHeadH + signRowH);
-  pdf.line(kr.x, row3Start + subHeadH + signRowH * 2, colPaperX, row3Start + subHeadH + signRowH * 2);
-
-  // Sub-header labels
-  pdf.setFont("helvetica", "bold");
-  pdf.setFontSize(7.0);
-  pdf.setTextColor(15, 23, 42);
-  pdf.text("Tanggal", (colTglX + colParafX) / 2, row3Start + subHeadH / 2, { align: "center", baseline: "middle" });
-  pdf.text("Paraf", (colParafX + colPaperX) / 2, row3Start + subHeadH / 2, { align: "center", baseline: "middle" });
-
-  // A4 & GAMBAR
-  pdf.setFontSize(10);
-  pdf.text(scene.kop.paperSizeLabel, (colPaperX + colPageX) / 2, row3Start + (subHeadH + signRowH) / 2, {
-    align: "center",
-    baseline: "middle",
-  });
-  pdf.setFontSize(7.5);
-  pdf.text(scene.kop.pageLabel, (colPageX + kr.x + kr.w) / 2, row3Start + (subHeadH + signRowH) / 2, {
-    align: "center",
-    baseline: "middle",
-  });
-
-  // 3 Signer Rows
-  const signRows = [
-    { role: "Disurvey / Digambar", name: scene.kop.disurveyOleh, tgl: scene.kop.tglSurvey },
-    { role: "Diperiksa", name: scene.kop.diperiksaOleh, tgl: scene.kop.tglPeriksa },
-    { role: "Disetujui", name: scene.kop.disetujuiOleh, tgl: scene.kop.tglSetuju },
-  ];
-  signRows.forEach((sr, idx) => {
-    const ry = row3Start + subHeadH + idx * signRowH + signRowH / 2;
-    pdf.setFont("helvetica", "normal");
-    pdf.setFontSize(7.0);
-    pdf.text(sr.role, kr.x + 2.5, ry, { baseline: "middle" });
-    pdf.text(":", kr.x + 31, ry, { baseline: "middle" });
-    pdf.setFont("helvetica", "bold");
-    if (sr.name) {
-      const clipped = pdf.splitTextToSize(sr.name.toUpperCase(), colTglX - (kr.x + 34))[0];
-      pdf.text(clipped, kr.x + 33.5, ry, { baseline: "middle" });
-    }
-    if (sr.tgl) {
-      pdf.setFont("helvetica", "normal");
-      pdf.setFontSize(6.2);
-      pdf.text(sr.tgl, (colTglX + colParafX) / 2, ry, { align: "center", baseline: "middle" });
-    }
-  });
-
-  // 3. Top-Right Legend / BOM Table
-  const lr = scene.legendRect;
-  const colSimW = 19;
-  const colUaiW = 78;
-  const colVolW = 17;
-  const colSatW = lr.w - colSimW - colUaiW - colVolW;
-
-  const xSim = lr.x;
-  const xUai = xSim + colSimW;
-  const xVol = xUai + colUaiW;
-  const xSat = xVol + colVolW;
-
-  pdf.setFillColor(255, 255, 255);
-  pdf.setDrawColor(15, 23, 42);
-  pdf.setLineWidth(0.35);
-  pdf.rect(lr.x, lr.y, lr.w, lr.h, "FD");
-
-  // Header row
-  pdf.line(lr.x, lr.y + lr.headerH, lr.x + lr.w, lr.y + lr.headerH);
-  pdf.line(xUai, lr.y, xUai, lr.y + lr.h);
-  pdf.line(xVol, lr.y, xVol, lr.y + lr.h);
-  pdf.line(xSat, lr.y, xSat, lr.y + lr.h);
-
-  pdf.setFont("helvetica", "bold");
-  pdf.setFontSize(6.8);
-  pdf.setTextColor(15, 23, 42);
-  const hy = lr.y + lr.headerH / 2;
-  pdf.text("SIMBOL", xSim + colSimW / 2, hy, { align: "center", baseline: "middle" });
-  pdf.text("U  R  A  I  A  N", xUai + colUaiW / 2, hy, { align: "center", baseline: "middle" });
-  pdf.text("VOL", xVol + colVolW / 2, hy, { align: "center", baseline: "middle" });
-  pdf.text("SAT", xSat + colSatW / 2, hy, { align: "center", baseline: "middle" });
-
-  scene.legendRows.forEach((row, idx) => {
-    const ryTop = lr.y + lr.headerH + idx * lr.rowH;
-    const ryMid = ryTop + lr.rowH / 2;
-    if (idx > 0) {
-      pdf.setDrawColor(15, 23, 42);
-      pdf.setLineWidth(0.25);
-      pdf.line(lr.x, ryTop, lr.x + lr.w, ryTop);
-    }
-
-    drawLegendSymbolPdf(pdf, row, xSim + colSimW / 2, ryMid, colSimW, lr.rowH);
-
-    pdf.setFont("helvetica", "normal");
-    pdf.setFontSize(lr.rowH < 5.0 ? 5.8 : 6.4);
-    pdf.setTextColor(15, 23, 42);
-    const clippedDesc = pdf.splitTextToSize(row.uraian, colUaiW - 4)[0];
-    pdf.text(clippedDesc, xUai + 2, ryMid, { baseline: "middle" });
-
-    pdf.setFont("helvetica", "bold");
-    pdf.text(row.vol, xVol + colVolW / 2, ryMid, { align: "center", baseline: "middle" });
-    pdf.setFont("helvetica", "normal");
-    pdf.text(row.sat, xSat + colSatW / 2, ryMid, { align: "center", baseline: "middle" });
-  });
+  // 1-3. Double border, north arrow, Keterangan Simbol, Pengukuran, Data Teknis, & Kop Resmi UP3 Kupang
+  renderKupangSheetChrome(
+    createPdfCanvasAdapter(pdf, drawPolygonPdf),
+    scene,
+    (row, cx, cy, cw, ch) => drawLegendSymbolPdf(pdf, row, cx, cy, cw, ch)
+  );
 
   // 4. Drawing Content (Clipped cleanly inside drawArea)
   pdf.saveGraphicsState();
@@ -2958,30 +2964,6 @@ function svgPoly(pts: [number, number][], attrs: string): string {
   return `<polygon points="${pStr}" ${attrs} />`;
 }
 
-function plnLogoToSvg(x: number, y: number, w: number, h: number): string {
-  const badgeH = h * 0.78;
-  const lx = (u: number) => +(x + u * w).toFixed(2);
-  const ly = (v: number) => +(y + v * badgeH).toFixed(2);
-  return [
-    `<rect x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${w.toFixed(2)}" height="${badgeH.toFixed(2)}" fill="#facc15" stroke="#1e293b" stroke-width="0.2" />`,
-    svgPoly(
-      [
-        [lx(0.58), ly(0.08)],
-        [lx(0.24), ly(0.52)],
-        [lx(0.52), ly(0.52)],
-        [lx(0.4), ly(0.92)],
-        [lx(0.76), ly(0.45)],
-        [lx(0.5), ly(0.45)],
-      ],
-      `fill="#dc2626" stroke="#991b1b" stroke-width="0.15"`
-    ),
-    `<line x1="${lx(0.16)}" y1="${ly(0.75)}" x2="${lx(0.84)}" y2="${ly(0.75)}" stroke="#2563eb" stroke-width="0.35" />`,
-    `<line x1="${lx(0.22)}" y1="${ly(0.84)}" x2="${lx(0.78)}" y2="${ly(0.84)}" stroke="#2563eb" stroke-width="0.35" />`,
-    `<line x1="${lx(0.28)}" y1="${ly(0.93)}" x2="${lx(0.72)}" y2="${ly(0.93)}" stroke="#2563eb" stroke-width="0.35" />`,
-    `<text x="${(x + w / 2).toFixed(2)}" y="${(y + h - 0.5).toFixed(2)}" font-size="${(7.5 * 0.3528).toFixed(3)}" font-weight="700" fill="#1d4ed8" text-anchor="middle" dominant-baseline="auto">PLN</text>`,
-  ].join("");
-}
-
 function legendSymbolToSvg(
   row: VectorLegendRow,
   cx: number,
@@ -2991,37 +2973,39 @@ function legendSymbolToSvg(
 ): string {
   const x = +cx.toFixed(2);
   const y = +cy.toFixed(2);
+  const halfW = +(Math.min(5.5, Math.max(3.2, cellW * 0.40))).toFixed(2);
+  const rSym = +(Math.min(1.55, cellH * 0.34)).toFixed(2);
   switch (row.simbolType) {
     case "tiang-existing-beton":
-      return `<circle cx="${x}" cy="${y}" r="1.65" fill="#111827" stroke="#111827" stroke-width="0.3" />`;
+      return `<circle cx="${x}" cy="${y}" r="${rSym}" fill="#111827" stroke="#111827" stroke-width="0.3" />`;
     case "tiang-existing-baja":
-      return `<circle cx="${x}" cy="${y}" r="1.65" fill="#111827" stroke="#9ca3af" stroke-width="0.45" />`;
+      return `<circle cx="${x}" cy="${y}" r="${rSym}" fill="#111827" stroke="#9ca3af" stroke-width="0.4" />`;
     case "tiang-rencana-beton":
-      return `<circle cx="${x}" cy="${y}" r="1.65" fill="#ffffff" stroke="#16a34a" stroke-width="0.5" />`;
+      return `<circle cx="${x}" cy="${y}" r="${rSym}" fill="#ffffff" stroke="#16a34a" stroke-width="0.45" />`;
     case "tiang-rencana-baja":
-      return `<circle cx="${x}" cy="${y}" r="1.65" fill="#ffffff" stroke="#9ca3af" stroke-width="0.5" />`;
+      return `<circle cx="${x}" cy="${y}" r="${rSym}" fill="#ffffff" stroke="#9ca3af" stroke-width="0.45" />`;
     case "kabel-existing":
-      return `<line x1="${x - 5.5}" y1="${y}" x2="${x + 5.5}" y2="${y}" stroke="#111827" stroke-width="0.6" />`;
+      return `<line x1="${x - halfW}" y1="${y}" x2="${x + halfW}" y2="${y}" stroke="#111827" stroke-width="0.55" />`;
     case "kabel-existing-tr":
-      return `<line x1="${x - 5.5}" y1="${y}" x2="${x + 5.5}" y2="${y}" stroke="#111827" stroke-width="0.55" stroke-dasharray="1.6 1.1" />`;
+      return `<line x1="${x - halfW}" y1="${y}" x2="${x + halfW}" y2="${y}" stroke="#111827" stroke-width="0.5" stroke-dasharray="1.3 0.9" />`;
     case "kabel-rencana-tm":
-      return `<line x1="${x - 5.5}" y1="${y}" x2="${x + 5.5}" y2="${y}" stroke="#2563eb" stroke-width="0.65" />`;
+      return `<line x1="${x - halfW}" y1="${y}" x2="${x + halfW}" y2="${y}" stroke="#2563eb" stroke-width="0.6" />`;
     case "kabel-rencana-tr":
-      return `<line x1="${x - 5.5}" y1="${y}" x2="${x + 5.5}" y2="${y}" stroke="#15803d" stroke-width="0.55" stroke-dasharray="1.6 1.1" />`;
+      return `<line x1="${x - halfW}" y1="${y}" x2="${x + halfW}" y2="${y}" stroke="#15803d" stroke-width="0.5" stroke-dasharray="1.3 0.9" />`;
     case "kabel-skutr-perluasan":
-      return `<line x1="${x - 5.5}" y1="${y}" x2="${x + 5.5}" y2="${y}" stroke="#2563eb" stroke-width="0.55" stroke-dasharray="1.6 1.1" />`;
+      return `<line x1="${x - halfW}" y1="${y}" x2="${x + halfW}" y2="${y}" stroke="#2563eb" stroke-width="0.5" stroke-dasharray="1.3 0.9" />`;
     case "kabel-skutm":
-      return `<line x1="${x - 5.5}" y1="${y}" x2="${x + 5.5}" y2="${y}" stroke="#7c3aed" stroke-width="0.65" />`;
+      return `<line x1="${x - halfW}" y1="${y}" x2="${x + halfW}" y2="${y}" stroke="#7c3aed" stroke-width="0.6" />`;
     case "kabel-sktm":
-      return `<line x1="${x - 5.5}" y1="${y}" x2="${x + 5.5}" y2="${y}" stroke="#b45309" stroke-width="0.9" />`;
+      return `<line x1="${x - halfW}" y1="${y}" x2="${x + halfW}" y2="${y}" stroke="#b45309" stroke-width="0.8" />`;
     case "kabel-sktr":
-      return `<line x1="${x - 5.5}" y1="${y}" x2="${x + 5.5}" y2="${y}" stroke="#15803d" stroke-width="0.75" />`;
+      return `<line x1="${x - halfW}" y1="${y}" x2="${x + halfW}" y2="${y}" stroke="#15803d" stroke-width="0.65" />`;
     case "konstruksi-box": {
-      const bw = Math.min(cellW - 4, 12.5);
-      const bh = Math.min(cellH - 1.4, 4.4);
-      const fs = +(5.5 * 0.3528).toFixed(3);
+      const bw = Math.min(cellW - 1.2, 8.2);
+      const bh = Math.min(cellH - 0.5, 2.8);
+      const fs = +(3.8 * 0.3528).toFixed(3);
       return [
-        `<rect x="${(x - bw / 2).toFixed(2)}" y="${(y - bh / 2).toFixed(2)}" width="${bw.toFixed(2)}" height="${bh.toFixed(2)}" fill="#ffffff" stroke="#0f172a" stroke-width="0.25" />`,
+        `<rect x="${(x - bw / 2).toFixed(2)}" y="${(y - bh / 2).toFixed(2)}" width="${bw.toFixed(2)}" height="${bh.toFixed(2)}" fill="#ffffff" stroke="#0f172a" stroke-width="0.22" />`,
         `<text x="${x}" y="${y}" font-size="${fs}" font-weight="700" fill="#0f172a" text-anchor="middle" dominant-baseline="central">${escXml(row.simbolCode || "A1")}</text>`,
       ].join("");
     }
@@ -3102,161 +3086,15 @@ export function renderVectorSceneToSvgString(scene: VectorSchematicScene): strin
     `<defs><clipPath id="draw-area-clip"><rect x="${scene.drawArea.x - 1}" y="${scene.drawArea.y - 1}" width="${scene.drawArea.w + 2}" height="${scene.drawArea.h + 2}" /></clipPath></defs>`
   );
 
-  // Page background & thick outer border
+  // Page background & official UP3 Kupang sheet chrome (double border, footer legend, data, & Kop)
   parts.push(`<rect x="0" y="0" width="${PW}" height="${PH}" fill="#ffffff" />`);
-  parts.push(
-    `<rect x="${M}" y="${M}" width="${PW - 2 * M}" height="${PH - 2 * M}" fill="none" stroke="#0f172a" stroke-width="0.95" />`
-  );
-
-  // Top-Left Kop Box
-  const kr = scene.kopRect;
-  const row1H = 16.5;
-  const row2H = 12.5;
-  const row3Start = kr.y + row1H + row2H;
-
-  parts.push(
-    `<rect x="${kr.x}" y="${kr.y}" width="${kr.w}" height="${kr.h}" fill="#ffffff" stroke="#0f172a" stroke-width="0.45" />`
-  );
-  parts.push(
-    `<line x1="${kr.x}" y1="${kr.y + row1H}" x2="${kr.x + kr.w}" y2="${kr.y + row1H}" stroke="#0f172a" stroke-width="0.4" />`
-  );
-  parts.push(
-    `<line x1="${kr.x}" y1="${row3Start}" x2="${kr.x + kr.w}" y2="${row3Start}" stroke="#0f172a" stroke-width="0.4" />`
-  );
-  parts.push(plnLogoToSvg(kr.x + 3.5, kr.y + 1.5, 9.5, 13.5));
-
-  parts.push(
-    `<text x="${(kr.x + kr.w * 0.52).toFixed(2)}" y="${(kr.y + 6.8).toFixed(2)}" font-size="${pt2mm(8.8)}" font-weight="700" fill="#0f172a" text-anchor="middle">${escXml(scene.kop.unitHeader)}</text>`
-  );
-  parts.push(
-    `<text x="${(kr.x + kr.w * 0.52).toFixed(2)}" y="${(kr.y + 11.8).toFixed(2)}" font-size="${pt2mm(8.2)}" font-weight="700" fill="#0f172a" text-anchor="middle">${escXml(scene.kop.ulpName)}</text>`
-  );
-
-  if (scene.kop.customLogoUrl && scene.kop.customLogoUrl.startsWith("data:image")) {
-    parts.push(
-      `<image href="${escXml(scene.kop.customLogoUrl)}" x="${(kr.x + kr.w - 20).toFixed(2)}" y="${(kr.y + 1.8).toFixed(2)}" width="17" height="13" preserveAspectRatio="xMidYMid meet" />`
-    );
-  } else {
-    parts.push(
-      `<text x="${(kr.x + kr.w - 13).toFixed(2)}" y="${(kr.y + 9.5).toFixed(2)}" font-size="${pt2mm(11)}" font-weight="700" fill="#1d4ed8" text-anchor="middle">OP</text>`
-    );
-    parts.push(
-      `<line x1="${(kr.x + kr.w - 7.5).toFixed(2)}" y1="${(kr.y + 4.5).toFixed(2)}" x2="${(kr.x + kr.w - 6).toFixed(2)}" y2="${(kr.y + 11.5).toFixed(2)}" stroke="#ea580c" stroke-width="0.6" />`
-    );
-  }
-
-  // Row 2: Project Title
-  const titleLines = wrapTextByWidthMm(scene.kop.projectTitle, kr.w - 8, 8.2, true).slice(0, 2);
-  const titleStartY = titleLines.length === 1 ? kr.y + row1H + row2H / 2 : kr.y + row1H + 4.5;
-  titleLines.forEach((line, idx) => {
-    parts.push(
-      `<text x="${(kr.x + kr.w / 2).toFixed(2)}" y="${(titleStartY + idx * 4.0).toFixed(2)}" font-size="${pt2mm(8.2)}" font-weight="700" fill="#0f172a" text-anchor="middle" dominant-baseline="central">${escXml(line)}</text>`
-    );
-  });
-
-  // Row 3..6 Signers
-  const colTglX = kr.x + 76;
-  const colParafX = kr.x + 92;
-  const colPaperX = kr.x + 108;
-  const colPageX = kr.x + 119;
-  const subHeadH = 5.0;
-  const signRowH = (kr.y + kr.h - (row3Start + subHeadH)) / 3;
-
-  [colTglX, colParafX, colPaperX, colPageX].forEach((vx) => {
-    parts.push(
-      `<line x1="${vx}" y1="${row3Start}" x2="${vx}" y2="${kr.y + kr.h}" stroke="#0f172a" stroke-width="0.4" />`
-    );
-  });
-  parts.push(
-    `<line x1="${kr.x}" y1="${row3Start + subHeadH}" x2="${colPaperX}" y2="${row3Start + subHeadH}" stroke="#0f172a" stroke-width="0.4" />`
-  );
-  parts.push(
-    `<line x1="${kr.x}" y1="${(row3Start + subHeadH + signRowH).toFixed(2)}" x2="${kr.x + kr.w}" y2="${(row3Start + subHeadH + signRowH).toFixed(2)}" stroke="#0f172a" stroke-width="0.4" />`
-  );
-  parts.push(
-    `<line x1="${kr.x}" y1="${(row3Start + subHeadH + signRowH * 2).toFixed(2)}" x2="${colPaperX}" y2="${(row3Start + subHeadH + signRowH * 2).toFixed(2)}" stroke="#0f172a" stroke-width="0.4" />`
-  );
-
-  parts.push(
-    `<text x="${((colTglX + colParafX) / 2).toFixed(2)}" y="${(row3Start + subHeadH / 2).toFixed(2)}" font-size="${pt2mm(7.0)}" font-weight="700" fill="#0f172a" text-anchor="middle" dominant-baseline="central">Tanggal</text>`
-  );
-  parts.push(
-    `<text x="${((colParafX + colPaperX) / 2).toFixed(2)}" y="${(row3Start + subHeadH / 2).toFixed(2)}" font-size="${pt2mm(7.0)}" font-weight="700" fill="#0f172a" text-anchor="middle" dominant-baseline="central">Paraf</text>`
-  );
-  parts.push(
-    `<text x="${((colPaperX + colPageX) / 2).toFixed(2)}" y="${(row3Start + (subHeadH + signRowH) / 2).toFixed(2)}" font-size="${pt2mm(10)}" font-weight="700" fill="#0f172a" text-anchor="middle" dominant-baseline="central">${escXml(scene.kop.paperSizeLabel)}</text>`
-  );
-  parts.push(
-    `<text x="${((colPageX + kr.x + kr.w) / 2).toFixed(2)}" y="${(row3Start + (subHeadH + signRowH) / 2).toFixed(2)}" font-size="${pt2mm(7.5)}" font-weight="700" fill="#0f172a" text-anchor="middle" dominant-baseline="central">${escXml(scene.kop.pageLabel)}</text>`
-  );
-
-  const signRows = [
-    { role: "Disurvey / Digambar", name: scene.kop.disurveyOleh, tgl: scene.kop.tglSurvey },
-    { role: "Diperiksa", name: scene.kop.diperiksaOleh, tgl: scene.kop.tglPeriksa },
-    { role: "Disetujui", name: scene.kop.disetujuiOleh, tgl: scene.kop.tglSetuju },
-  ];
-  signRows.forEach((sr, idx) => {
-    const ry = +(row3Start + subHeadH + idx * signRowH + signRowH / 2).toFixed(2);
-    parts.push(
-      `<text x="${(kr.x + 2.5).toFixed(2)}" y="${ry}" font-size="${pt2mm(7.0)}" fill="#0f172a" dominant-baseline="central">${escXml(sr.role)}</text>`
-    );
-    parts.push(
-      `<text x="${(kr.x + 31).toFixed(2)}" y="${ry}" font-size="${pt2mm(7.0)}" fill="#0f172a" dominant-baseline="central">:</text>`
-    );
-    if (sr.name) {
-      const clipped = clipTextByWidthMm(sr.name.toUpperCase(), colTglX - (kr.x + 34), 7.0, true);
-      parts.push(
-        `<text x="${(kr.x + 33.5).toFixed(2)}" y="${ry}" font-size="${pt2mm(7.0)}" font-weight="700" fill="#0f172a" dominant-baseline="central">${escXml(clipped)}</text>`
-      );
+  renderKupangSheetChrome(
+    createSvgCanvasAdapter(parts, escXml, wrapTextByWidthMm, clipTextByWidthMm),
+    scene,
+    (row, cx, cy, cw, ch) => {
+      parts.push(legendSymbolToSvg(row, cx, cy, cw, ch));
     }
-    if (sr.tgl) {
-      parts.push(
-        `<text x="${((colTglX + colParafX) / 2).toFixed(2)}" y="${ry}" font-size="${pt2mm(6.2)}" fill="#0f172a" text-anchor="middle" dominant-baseline="central">${escXml(sr.tgl)}</text>`
-      );
-    }
-  });
-
-  // Top-Right Legend / BOM Table
-  const lr = scene.legendRect;
-  const colSimW = 19;
-  const colUaiW = 78;
-  const colVolW = 17;
-  const colSatW = lr.w - colSimW - colUaiW - colVolW;
-
-  const xSim = lr.x;
-  const xUai = xSim + colSimW;
-  const xVol = xUai + colUaiW;
-  const xSat = xVol + colVolW;
-
-  parts.push(
-    `<rect x="${lr.x}" y="${lr.y}" width="${lr.w}" height="${lr.h}" fill="#ffffff" stroke="#0f172a" stroke-width="0.35" />`
   );
-  parts.push(
-    `<line x1="${lr.x}" y1="${lr.y + lr.headerH}" x2="${lr.x + lr.w}" y2="${lr.y + lr.headerH}" stroke="#0f172a" stroke-width="0.35" />`
-  );
-  [xUai, xVol, xSat].forEach((vx) => {
-    parts.push(`<line x1="${vx}" y1="${lr.y}" x2="${vx}" y2="${lr.y + lr.h}" stroke="#0f172a" stroke-width="0.35" />`);
-  });
-
-  const hy = +(lr.y + lr.headerH / 2).toFixed(2);
-  parts.push(`<text x="${(xSim + colSimW / 2).toFixed(2)}" y="${hy}" font-size="${pt2mm(6.8)}" font-weight="700" fill="#0f172a" text-anchor="middle" dominant-baseline="central">SIMBOL</text>`);
-  parts.push(`<text x="${(xUai + colUaiW / 2).toFixed(2)}" y="${hy}" font-size="${pt2mm(6.8)}" font-weight="700" fill="#0f172a" text-anchor="middle" dominant-baseline="central">U  R  A  I  A  N</text>`);
-  parts.push(`<text x="${(xVol + colVolW / 2).toFixed(2)}" y="${hy}" font-size="${pt2mm(6.8)}" font-weight="700" fill="#0f172a" text-anchor="middle" dominant-baseline="central">VOL</text>`);
-  parts.push(`<text x="${(xSat + colSatW / 2).toFixed(2)}" y="${hy}" font-size="${pt2mm(6.8)}" font-weight="700" fill="#0f172a" text-anchor="middle" dominant-baseline="central">SAT</text>`);
-
-  const legFsPt = lr.rowH < 5.0 ? 5.8 : 6.4;
-  scene.legendRows.forEach((row, idx) => {
-    const ryTop = lr.y + lr.headerH + idx * lr.rowH;
-    const ryMid = +(ryTop + lr.rowH / 2).toFixed(2);
-    if (idx > 0) {
-      parts.push(`<line x1="${lr.x}" y1="${ryTop.toFixed(2)}" x2="${lr.x + lr.w}" y2="${ryTop.toFixed(2)}" stroke="#0f172a" stroke-width="0.25" />`);
-    }
-    parts.push(legendSymbolToSvg(row, xSim + colSimW / 2, ryMid, colSimW, lr.rowH));
-    const clippedDesc = clipTextByWidthMm(row.uraian, colUaiW - 4, legFsPt, false);
-    parts.push(`<text x="${(xUai + 2).toFixed(2)}" y="${ryMid}" font-size="${pt2mm(legFsPt)}" fill="#0f172a" dominant-baseline="central">${escXml(clippedDesc)}</text>`);
-    parts.push(`<text x="${(xVol + colVolW / 2).toFixed(2)}" y="${ryMid}" font-size="${pt2mm(legFsPt)}" font-weight="700" fill="#0f172a" text-anchor="middle" dominant-baseline="central">${escXml(row.vol)}</text>`);
-    parts.push(`<text x="${(xSat + colSatW / 2).toFixed(2)}" y="${ryMid}" font-size="${pt2mm(legFsPt)}" fill="#0f172a" text-anchor="middle" dominant-baseline="central">${escXml(row.sat)}</text>`);
-  });
 
   // Clipped Drawing Content
   parts.push(`<g clip-path="url(#draw-area-clip)">`);
