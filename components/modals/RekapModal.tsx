@@ -1,5 +1,8 @@
 "use client";
+import { useState, useMemo, Fragment } from "react";
 import type { PoleData, SchoorConfig, GarduConfig } from "../../types/spark";
+import type { RabSummary } from "../../lib/rab/types";
+import { formatRupiah } from "../sidebar/RabSummaryPanel";
 
 export interface LayerStat {
   id: number;
@@ -14,13 +17,21 @@ export interface LayerStat {
   kondukturUkuran: number;
   tinggiTiang: number;
   materialTiang: string;
+  isUnifiedGroup?: boolean;
+  segmentCount?: number;
+  segmentLabels?: string[];
+  conductorSpecs?: Array<{ jenisJaringan: string; ukuran: number; lengthM: number; statusJaringan: string }>;
+  poleSpecs?: Array<{ material: string; tinggi: number; count: number }>;
+  gardusDetail?: Array<{ jenis: GarduConfig["jenis"]; trafo: string }>;
+  arresterCount?: number;
+  groundingCount?: number;
 }
 
 const CONDUCTOR_TIPE: Record<string, string> = {
-  "SUTM": "AAACS", "SUTM + SKUTR": "AAACS",
-  "SUTM Underbuild (2 Jaringan)": "AAACS", "SUTM Underbuild (3 Jaringan)": "AAACS",
-  "SKUTM": "NFA2XSY-T", "SKTM": "NA2XSEBY",
-  "SKUTR": "NFA2X", "SKTR": "NFA2X",
+  "SUTM": "AAACS", "SUTM + SKUTR": "AAACS + LVTC",
+  "SUTM Underbuild (2 Jaringan)": "AAACS + LVTC", "SUTM Underbuild (3 Jaringan)": "AAACS + 2×LVTC",
+  "SKUTM": "NFA2XSY-T", "SKTM": "NA2XSEYBY",
+  "SKUTR": "NFA2X-T", "SKTR": "NYFGbY",
 };
 
 interface Props {
@@ -38,7 +49,10 @@ interface Props {
   jarakGawang: number;
   kondukturUkuran: number;
   activeBranchCount: number;
+  activeBranchIdxs?: Set<number>;
+  konstruksiOverrides?: Record<number, string>;
   savedLayerStats: LayerStat[];
+  rabSummary?: RabSummary;
 }
 
 function getTypeFields(pd: PoleData, jenis: string): { short: string; long: string } {
@@ -94,34 +108,85 @@ export default function RekapModal({
   poles, poleData, effectiveSchoors, gardus,
   jenisJaringan, statusJaringan, totalLengthM,
   tinggiTiang, materialTiang, jarakGawang, kondukturUkuran,
-  activeBranchCount,
-  savedLayerStats,
+  activeBranchCount, activeBranchIdxs,
+  savedLayerStats, rabSummary,
 }: Props) {
+  const [matSearch, setMatSearch] = useState("");
+  const [matFilter, setMatFilter] = useState<"ALL" | "JTM" | "GARDU" | "JTR">("ALL");
+
+  const materialItems = rabSummary?.items ?? [];
+  const filteredMaterials = useMemo(() => {
+    return materialItems.filter(item => {
+      if (matFilter === "JTM" && item.volJtm <= 0) return false;
+      if (matFilter === "GARDU" && item.volGardu <= 0) return false;
+      if (matFilter === "JTR" && item.volJtr <= 0) return false;
+      if (matSearch.trim()) {
+        const q = matSearch.toLowerCase();
+        return (
+          item.description.toLowerCase().includes(q) ||
+          (item.subsection || "").toLowerCase().includes(q) ||
+          item.section.toLowerCase().includes(q) ||
+          String(item.row).includes(q)
+        );
+      }
+      return true;
+    });
+  }, [materialItems, matFilter, matSearch]);
+
+  const groupedMaterials = useMemo(() => {
+    const groups = new Map<string, typeof filteredMaterials>();
+    for (const item of filteredMaterials) {
+      const key = item.subsection || item.section || "LAINNYA";
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key)!.push(item);
+    }
+    return Array.from(groups.entries());
+  }, [filteredMaterials]);
+
   if (!open) return null;
 
   const hasDraft = poles.length > 0;
 
   const draftKonstruksiTypes: Record<string, { long: string; count: number }> = {};
-  poleData.forEach(pd => {
+  let draftArresterCount = 0;
+  let draftGroundingCount = 0;
+  const draftIsArrester = jenisJaringan.includes("SUTM") || jenisJaringan === "SKUTM";
+
+  poleData.forEach((pd, idx) => {
+    if (activeBranchIdxs?.has(idx)) return;
     const { short, long } = getTypeFields(pd, jenisJaringan);
     const key = short || "—";
     if (!draftKonstruksiTypes[key]) draftKonstruksiTypes[key] = { long: long || "—", count: 0 };
     draftKonstruksiTypes[key].count++;
+    if (pd.isGrounded) {
+      if (draftIsArrester) draftArresterCount++;
+      else draftGroundingCount++;
+    }
   });
+
+  const draftGardusDetail = Object.values(gardus).map(g => ({ jenis: g.jenis, trafo: g.trafo }));
+  const draftPolesVisible = Math.max(0, poles.length - activeBranchCount);
 
   const draftStat: LayerStat = {
     id: -1, label: "Draft Aktif",
     jenisJaringan, statusJaringan,
-    polesCount: poles.length - activeBranchCount, lengthM: totalLengthM,
+    polesCount: draftPolesVisible, lengthM: totalLengthM,
     schoors: {
       treck: Object.values(effectiveSchoors).filter(s => s.jenis === "Treck").length,
       druck: Object.values(effectiveSchoors).filter(s => s.jenis === "Druck").length,
       kontramast: Object.values(effectiveSchoors).filter(s => s.jenis === "Kontramast").length,
       total: Object.keys(effectiveSchoors).length,
     },
-    garduCount: Object.keys(gardus).length,
+    garduCount: draftGardusDetail.length,
     kondukturUkuran, tinggiTiang, materialTiang,
     konstruksiTypes: draftKonstruksiTypes,
+    conductorSpecs: totalLengthM > 0 ? [{ jenisJaringan, ukuran: kondukturUkuran, lengthM: totalLengthM, statusJaringan }] : [],
+    poleSpecs: !(jenisJaringan === "SKTM" || jenisJaringan === "SKTR") && draftPolesVisible > 0
+      ? [{ material: materialTiang, tinggi: tinggiTiang, count: draftPolesVisible }]
+      : [],
+    gardusDetail: draftGardusDetail,
+    arresterCount: draftArresterCount,
+    groundingCount: draftGroundingCount,
   };
 
   const allStats: LayerStat[] = [...(hasDraft ? [draftStat] : []), ...savedLayerStats];
@@ -132,15 +197,24 @@ export default function RekapModal({
   const totalDruck     = allStats.reduce((s, l) => s + l.schoors.druck,     0);
   const totalKontramast= allStats.reduce((s, l) => s + l.schoors.kontramast,0);
   const totalGardu     = allStats.reduce((s, l) => s + l.garduCount,        0);
+  const totalArrester  = allStats.reduce((s, l) => s + (l.arresterCount ?? 0), 0);
+  const totalGrounding = allStats.reduce((s, l) => s + (l.groundingCount ?? 0), 0);
 
-  const isArrester   = jenisJaringan.includes("SUTM") || jenisJaringan === "SKUTM";
-  const arresterCount= poleData.filter(pd => pd.isGrounded).length;
+  // Rekap Gardu gabungan (Cantol/Portal + Trafo kVA) lintas draft + layer tersimpan
+  const allGardusDetail = allStats.flatMap(l => l.gardusDetail ?? []);
+  const garduBySpec = new Map<string, { jenis: string; trafo: string; count: number }>();
+  for (const g of allGardusDetail) {
+    const key = `${g.jenis}__${g.trafo}`;
+    const prev = garduBySpec.get(key);
+    if (prev) prev.count++;
+    else garduBySpec.set(key, { jenis: g.jenis, trafo: g.trafo, count: 1 });
+  }
 
   return (
     <div className="fixed inset-0 z-[3000] flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
 
-      <div className="relative bg-slate-50 rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden border border-slate-200/60">
+      <div className="relative bg-slate-50 rounded-2xl shadow-2xl w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden border border-slate-200/60">
 
         {/* ── Modal Header ── */}
         <div className="relative overflow-hidden bg-gradient-to-br from-slate-900 via-blue-950 to-indigo-900 px-6 py-5 flex-shrink-0">
@@ -154,9 +228,10 @@ export default function RekapModal({
                 </svg>
               </div>
               <div>
-                <h2 className="text-white font-black text-lg tracking-tight leading-none">Rekap Konstruksi Gambar</h2>
+                <h2 className="text-white font-black text-lg tracking-tight leading-none">Rekap Material &amp; Konstruksi Gambar</h2>
                 <p className="text-blue-300 text-[11px] font-medium mt-1">
                   {allStats.length} jaringan · {totalPoles} tiang · {formatKm(totalLength)}
+                  {materialItems.length > 0 ? ` · ${materialItems.length} item material KHS` : ""}
                 </p>
               </div>
             </div>
@@ -170,9 +245,9 @@ export default function RekapModal({
         </div>
 
         {/* ── Body ── */}
-        <div className="overflow-y-auto flex-1 p-4 flex flex-col gap-3">
+        <div className="overflow-y-auto flex-1 p-4 flex flex-col gap-3.5">
 
-          {/* ── Ringkasan Per Jaringan ── */}
+          {/* ── Ringkasan Per Jaringan (Kesatuan Jaringan) ── */}
           <div className="rounded-xl overflow-hidden border border-slate-200/80 shadow-sm">
             <CardHeader gradient="from-slate-700 to-slate-800">
               <svg className="w-3.5 h-3.5 text-white/70 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
@@ -184,18 +259,30 @@ export default function RekapModal({
               <table className="w-full text-xs">
                 <thead>
                   <tr className="border-b border-slate-100">
-                    <th className="px-4 py-2.5 text-left text-[10px] font-bold text-slate-400 uppercase tracking-wider">Nama Layer</th>
+                    <th className="px-4 py-2.5 text-left text-[10px] font-bold text-slate-400 uppercase tracking-wider">Nama Jaringan</th>
                     <th className="px-3 py-2.5 text-left text-[10px] font-bold text-slate-400 uppercase tracking-wider">Jenis</th>
                     <th className="px-3 py-2.5 text-right text-[10px] font-bold text-slate-400 uppercase tracking-wider">Tiang</th>
                     <th className="px-3 py-2.5 text-right text-[10px] font-bold text-slate-400 uppercase tracking-wider">Panjang</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {allStats.map(l => (
-                    <tr key={l.id} className="border-b border-slate-50 hover:bg-slate-50/50 transition-colors">
+                  {allStats.map((l, idx) => (
+                    <tr key={`${l.id}-${idx}`} className="border-b border-slate-50 hover:bg-slate-50/50 transition-colors">
                       <td className="px-4 py-2.5">
-                        <span className="font-semibold text-slate-800 block truncate max-w-[130px]">{l.label}</span>
-                        {l.id === -1 && <span className="text-[9px] bg-blue-100 text-blue-600 px-1.5 py-0.5 rounded-full font-bold">DRAFT</span>}
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-semibold text-slate-800">{l.label}</span>
+                          {l.id === -1 && <span className="text-[9px] bg-blue-100 text-blue-600 px-1.5 py-0.5 rounded-full font-bold">DRAFT</span>}
+                          {l.isUnifiedGroup && (
+                            <span className="text-[9px] bg-purple-100 text-purple-700 px-1.5 py-0.5 rounded-full font-bold">
+                              🔗 Kesatuan ({l.segmentCount} segmen)
+                            </span>
+                          )}
+                        </div>
+                        {l.isUnifiedGroup && l.segmentLabels && l.segmentLabels.length > 0 && (
+                          <span className="text-[10px] text-slate-400 block mt-0.5">
+                            {l.segmentLabels.join(" + ")}
+                          </span>
+                        )}
                       </td>
                       <td className="px-3 py-2.5 text-slate-500">{l.jenisJaringan}</td>
                       <td className="px-3 py-2.5 text-right font-bold text-slate-800">{l.polesCount}</td>
@@ -219,12 +306,142 @@ export default function RekapModal({
             </div>
           </div>
 
-          {/* ── Detail Konstruksi Per Layer ── */}
-          {allStats.map(l => {
+          {/* ── Semua Material & Pekerjaan Konstruksi (KHS 2026) ── */}
+          <div className="rounded-xl overflow-hidden border border-emerald-200/90 shadow-sm">
+            <CardHeader gradient="from-emerald-800 via-teal-800 to-slate-800">
+              <svg className="w-3.5 h-3.5 text-emerald-300 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
+              </svg>
+              <span className="text-white font-bold text-[11px] uppercase tracking-widest flex-1">
+                Daftar Lengkap Material &amp; Pekerjaan (KHS 2026)
+              </span>
+              <span className="text-[10px] bg-emerald-500/25 text-emerald-100 border border-emerald-400/30 px-2 py-0.5 rounded-full font-bold">
+                {materialItems.length} item
+              </span>
+            </CardHeader>
+
+            <div className="bg-white p-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-lg text-[10px] font-bold">
+                {(["ALL", "JTM", "GARDU", "JTR"] as const).map(tab => (
+                  <button
+                    key={tab}
+                    type="button"
+                    onClick={() => setMatFilter(tab)}
+                    className={`px-2.5 py-1 rounded-md transition ${
+                      matFilter === tab ? "bg-white text-emerald-800 shadow-xs" : "text-slate-500 hover:text-slate-800"
+                    }`}
+                  >
+                    {tab === "ALL" ? `Semua (${materialItems.length})` : tab}
+                  </button>
+                ))}
+              </div>
+              <input
+                type="text"
+                value={matSearch}
+                onChange={e => setMatSearch(e.target.value)}
+                placeholder="Cari material (tiang, cross arm, isolator, kabel, schoor, arrester...)"
+                className="flex-1 min-w-[200px] px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg outline-none focus:border-emerald-500 focus:bg-white transition"
+              />
+            </div>
+
+            <div className="bg-white max-h-[360px] overflow-y-auto">
+              {groupedMaterials.length === 0 ? (
+                <p className="px-4 py-6 text-xs text-slate-400 italic text-center">
+                  {materialItems.length === 0
+                    ? "Belum ada material yang dihitung."
+                    : "Tidak ada material yang cocok dengan pencarian / filter."}
+                </p>
+              ) : (
+                <table className="w-full text-xs border-collapse">
+                  <thead className="sticky top-0 bg-slate-50 border-b border-slate-200 z-10 text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+                    <tr>
+                      <th className="px-3 py-2 text-center w-14">Row</th>
+                      <th className="px-3 py-2 text-left">Uraian Material / Pekerjaan</th>
+                      <th className="px-2 py-2 text-right w-20">Volume</th>
+                      <th className="px-2 py-2 text-center w-16">Satuan</th>
+                      <th className="px-3 py-2 text-right w-28">Estimasi</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {groupedMaterials.map(([subTitle, items]) => (
+                      <Fragment key={subTitle}>
+                        <tr className="bg-slate-100/80 border-y border-slate-200/70">
+                          <td colSpan={5} className="px-3 py-1.5 text-[10px] font-extrabold text-slate-600 uppercase tracking-wider">
+                            {subTitle} ({items.length})
+                          </td>
+                        </tr>
+                        {items.map(item => (
+                          <tr key={item.row} className="border-b border-slate-50 hover:bg-emerald-50/30 transition-colors">
+                            <td className="px-3 py-2 text-center font-mono text-[10px] font-bold text-slate-400">
+                              R{item.row}
+                            </td>
+                            <td className="px-3 py-2">
+                              <span className="font-semibold text-slate-800 block leading-snug">{item.description}</span>
+                              <div className="flex flex-wrap gap-1 mt-0.5">
+                                {item.volJtm > 0 && (
+                                  <span className="text-[9px] px-1.5 py-0.2 rounded bg-blue-50 text-blue-700 font-bold border border-blue-200/60">
+                                    JTM: {item.volJtm}
+                                  </span>
+                                )}
+                                {item.volGardu > 0 && (
+                                  <span className="text-[9px] px-1.5 py-0.2 rounded bg-purple-50 text-purple-700 font-bold border border-purple-200/60">
+                                    Gardu: {item.volGardu}
+                                  </span>
+                                )}
+                                {item.volJtr > 0 && (
+                                  <span className="text-[9px] px-1.5 py-0.2 rounded bg-amber-50 text-amber-700 font-bold border border-amber-200/60">
+                                    JTR: {item.volJtr}
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                            <td className="px-2 py-2 text-right font-mono font-black text-slate-900">
+                              {item.totalVolume.toLocaleString("id-ID")}
+                            </td>
+                            <td className="px-2 py-2 text-center text-[11px] font-medium text-slate-500">
+                              {item.satuan}
+                            </td>
+                            <td className="px-3 py-2 text-right font-mono text-[11px] font-bold text-emerald-800">
+                              {item.jumlahHarga !== null ? formatRupiah(item.jumlahHarga) : "—"}
+                            </td>
+                          </tr>
+                        ))}
+                      </Fragment>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+
+            {rabSummary && rabSummary.items.length > 0 && (
+              <div className="bg-emerald-50/70 border-t border-emerald-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-3 text-[11px] text-slate-600">
+                  <span>Bahan: <strong className="text-slate-900">{formatRupiah(rabSummary.subtotalBahan)}</strong></span>
+                  <span className="text-slate-300">|</span>
+                  <span>Upah: <strong className="text-slate-900">{formatRupiah(rabSummary.subtotalUpah)}</strong></span>
+                </div>
+                <span className="font-black text-emerald-900 text-sm">
+                  Total: {formatRupiah(rabSummary.grandTotal)}
+                </span>
+              </div>
+            )}
+          </div>
+
+          {/* ── Detail Konstruksi Per Jaringan ── */}
+          {allStats.map((l, idx) => {
             const entries = Object.entries(l.konstruksiTypes);
-            if (entries.length === 0) return null;
+            const poleSpecList = l.poleSpecs && l.poleSpecs.length > 0
+              ? l.poleSpecs
+              : (!(l.jenisJaringan === "SKTM" || l.jenisJaringan === "SKTR") && l.polesCount > 0
+                  ? [{ material: l.materialTiang, tinggi: l.tinggiTiang, count: l.polesCount }]
+                  : []);
+            const condSpecList = l.conductorSpecs && l.conductorSpecs.length > 0
+              ? l.conductorSpecs
+              : [{ jenisJaringan: l.jenisJaringan, ukuran: l.kondukturUkuran, lengthM: l.lengthM, statusJaringan: l.statusJaringan }];
+
+            if (entries.length === 0 && poleSpecList.length === 0) return null;
             return (
-              <div key={l.id} className="rounded-xl overflow-hidden border border-slate-200/80 shadow-sm">
+              <div key={`${l.id}-${idx}`} className="rounded-xl overflow-hidden border border-slate-200/80 shadow-sm">
                 <CardHeader gradient="from-indigo-700 to-blue-800">
                   <svg className="w-3.5 h-3.5 text-white/70 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
                     <path strokeLinecap="round" strokeLinejoin="round" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
@@ -234,6 +451,11 @@ export default function RekapModal({
                   </span>
                   {l.id === -1 && (
                     <span className="text-[9px] bg-white/20 text-white px-2 py-0.5 rounded-full font-bold">DRAFT</span>
+                  )}
+                  {l.isUnifiedGroup && (
+                    <span className="text-[9px] bg-purple-400/30 text-white px-2 py-0.5 rounded-full font-bold">
+                      {l.segmentCount} Segmen Tergabung
+                    </span>
                   )}
                   <span className="text-blue-200 text-[10px] font-semibold">{l.jenisJaringan}</span>
                 </CardHeader>
@@ -250,26 +472,30 @@ export default function RekapModal({
                       {entries.map(([type, { long, count }]) => (
                         <tr key={type} className="border-b border-slate-50 hover:bg-slate-50/50 transition-colors">
                           <td className="px-4 py-2.5"><TypePill type={type} /></td>
-                          <td className="px-3 py-2.5 text-slate-500 truncate max-w-[160px]">{long}</td>
+                          <td className="px-3 py-2.5 text-slate-500">{long}</td>
                           <td className="px-3 py-2.5 text-right font-black text-slate-800">{count}</td>
                         </tr>
                       ))}
                     </tbody>
                     <tfoot>
-                      <tr className="border-t border-slate-200 bg-slate-50">
-                        <td className="px-4 py-2.5">
-                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-black text-white bg-gradient-to-r from-slate-500 to-slate-600 shadow-sm">Tiang</span>
-                        </td>
-                        <td className="px-3 py-2.5 text-slate-500">{l.materialTiang} {l.tinggiTiang}m</td>
-                        <td className="px-3 py-2.5 text-right font-black text-slate-700">{l.polesCount} tiang</td>
-                      </tr>
-                      <tr className="border-t border-slate-100 bg-gradient-to-r from-sky-50 to-blue-50">
-                        <td className="px-4 py-2.5">
-                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-black text-white bg-gradient-to-r from-sky-500 to-blue-600 shadow-sm">{l.jenisJaringan}</span>
-                        </td>
-                        <td className="px-3 py-2.5 text-slate-500">{CONDUCTOR_TIPE[l.jenisJaringan] ?? "AAACS"} {l.kondukturUkuran} mm²</td>
-                        <td className="px-3 py-2.5 text-right font-black text-blue-700">{formatKm(l.lengthM)}</td>
-                      </tr>
+                      {poleSpecList.map((ps, pi) => (
+                        <tr key={`pole-${pi}`} className="border-t border-slate-200 bg-slate-50">
+                          <td className="px-4 py-2.5">
+                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-black text-white bg-gradient-to-r from-slate-500 to-slate-600 shadow-sm">Tiang</span>
+                          </td>
+                          <td className="px-3 py-2.5 text-slate-500">{ps.material} {ps.tinggi}m</td>
+                          <td className="px-3 py-2.5 text-right font-black text-slate-700">{ps.count} tiang</td>
+                        </tr>
+                      ))}
+                      {condSpecList.map((cs, ci) => (
+                        <tr key={`cond-${ci}`} className="border-t border-slate-100 bg-gradient-to-r from-sky-50 to-blue-50">
+                          <td className="px-4 py-2.5">
+                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-black text-white bg-gradient-to-r from-sky-500 to-blue-600 shadow-sm">{cs.jenisJaringan}</span>
+                          </td>
+                          <td className="px-3 py-2.5 text-slate-500">{CONDUCTOR_TIPE[cs.jenisJaringan] ?? "AAACS"} {cs.ukuran} mm² ({cs.statusJaringan})</td>
+                          <td className="px-3 py-2.5 text-right font-black text-blue-700">{formatKm(cs.lengthM)}</td>
+                        </tr>
+                      ))}
                     </tfoot>
                   </table>
                 </div>
@@ -328,75 +554,74 @@ export default function RekapModal({
             </div>
           </div>
 
-          {/* ── Arrester / Grounding ── */}
-          {hasDraft && arresterCount > 0 && (
+          {/* ── Arrester / Grounding · Semua Jaringan ── */}
+          {(totalArrester > 0 || totalGrounding > 0) && (
             <div className="rounded-xl overflow-hidden border border-slate-200/80 shadow-sm">
               <CardHeader gradient="from-amber-600 to-yellow-600">
                 <svg className="w-3.5 h-3.5 text-white/80 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
                   <path strokeLinecap="round" strokeLinejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
                 </svg>
                 <span className="text-white font-bold text-[11px] uppercase tracking-widest">
-                  {isArrester ? "Arrester (LA)" : "Grounding / Arde"} · Draft Aktif
+                  Arrester &amp; Pembumian · Semua Jaringan
                 </span>
               </CardHeader>
-              <div className="bg-white px-4 py-3">
-                <div className="flex items-center justify-between">
-                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-black text-white bg-gradient-to-r from-amber-500 to-yellow-500 shadow-sm">
-                    {isArrester ? "⚡ Arrester (LA)" : "⏚ Grounding"}
-                  </span>
-                  <span className="font-black text-slate-800 text-sm">{arresterCount}</span>
-                </div>
+              <div className="bg-white divide-y divide-slate-100">
+                {totalArrester > 0 && (
+                  <div className="px-4 py-3 flex items-center justify-between">
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-black text-white bg-gradient-to-r from-amber-500 to-yellow-500 shadow-sm">
+                      ⚡ Arrester (LA) JTM / SKUTM
+                    </span>
+                    <span className="font-black text-slate-800 text-sm">{totalArrester} set</span>
+                  </div>
+                )}
+                {totalGrounding > 0 && (
+                  <div className="px-4 py-3 flex items-center justify-between">
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-black text-white bg-gradient-to-r from-slate-600 to-slate-700 shadow-sm">
+                      ⏚ Grounding / Arde JTR
+                    </span>
+                    <span className="font-black text-slate-800 text-sm">{totalGrounding} set</span>
+                  </div>
+                )}
               </div>
             </div>
           )}
 
-          {/* ── Gardu ── */}
-          {totalGardu > 0 && (() => {
-            const draftCantol = Object.values(gardus).filter(g => g.jenis === "Cantol").length;
-            const draftPortal = Object.values(gardus).filter(g => g.jenis === "Portal").length;
-            const savedGardu  = savedLayerStats.reduce((s, l) => s + l.garduCount, 0);
-            return (
-              <div className="rounded-xl overflow-hidden border border-slate-200/80 shadow-sm">
-                <CardHeader gradient="from-purple-700 to-violet-800">
-                  <svg className="w-3.5 h-3.5 text-white/70 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />
-                  </svg>
-                  <span className="text-white font-bold text-[11px] uppercase tracking-widest flex-1">Gardu Distribusi · Semua Jaringan</span>
-                  <span className="text-[10px] bg-white/20 text-white px-2 py-0.5 rounded-full font-bold">{totalGardu} unit</span>
-                </CardHeader>
-                <div className="bg-white">
-                  <table className="w-full text-xs">
-                    <thead>
-                      <tr className="border-b border-slate-100">
-                        <th className="px-4 py-2 text-left text-[10px] font-bold text-slate-400 uppercase tracking-wider">Jenis</th>
-                        <th className="px-3 py-2 text-right text-[10px] font-bold text-slate-400 uppercase tracking-wider">Jumlah</th>
+          {/* ── Gardu · Semua Jaringan ── */}
+          {totalGardu > 0 && (
+            <div className="rounded-xl overflow-hidden border border-slate-200/80 shadow-sm">
+              <CardHeader gradient="from-purple-700 to-violet-800">
+                <svg className="w-3.5 h-3.5 text-white/70 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />
+                </svg>
+                <span className="text-white font-bold text-[11px] uppercase tracking-widest flex-1">Gardu Distribusi · Semua Jaringan</span>
+                <span className="text-[10px] bg-white/20 text-white px-2 py-0.5 rounded-full font-bold">{totalGardu} unit</span>
+              </CardHeader>
+              <div className="bg-white">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-100">
+                      <th className="px-4 py-2 text-left text-[10px] font-bold text-slate-400 uppercase tracking-wider">Jenis</th>
+                      <th className="px-3 py-2 text-left text-[10px] font-bold text-slate-400 uppercase tracking-wider">Kapasitas Trafo</th>
+                      <th className="px-3 py-2 text-right text-[10px] font-bold text-slate-400 uppercase tracking-wider">Jumlah</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {Array.from(garduBySpec.values()).map((g, idx) => (
+                      <tr key={idx} className="border-b border-slate-50 hover:bg-slate-50/50 transition-colors">
+                        <td className="px-4 py-2.5">
+                          <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-black text-white bg-gradient-to-r ${g.jenis === "Cantol" ? "from-purple-500 to-violet-600" : "from-violet-600 to-indigo-700"} shadow-sm`}>
+                            Gardu {g.jenis}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2.5 text-slate-600 font-semibold">{g.trafo}</td>
+                        <td className="px-3 py-2.5 text-right font-black text-slate-800">{g.count} unit</td>
                       </tr>
-                    </thead>
-                    <tbody>
-                      {draftCantol > 0 && (
-                        <tr className="border-b border-slate-50 hover:bg-slate-50/50 transition-colors">
-                          <td className="px-4 py-2.5"><span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-black text-white bg-gradient-to-r from-purple-500 to-violet-600 shadow-sm">Gardu Cantol</span></td>
-                          <td className="px-3 py-2.5 text-right font-black text-slate-800">{draftCantol}</td>
-                        </tr>
-                      )}
-                      {draftPortal > 0 && (
-                        <tr className="border-b border-slate-50 hover:bg-slate-50/50 transition-colors">
-                          <td className="px-4 py-2.5"><span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-black text-white bg-gradient-to-r from-violet-500 to-purple-600 shadow-sm">Gardu Portal</span></td>
-                          <td className="px-3 py-2.5 text-right font-black text-slate-800">{draftPortal}</td>
-                        </tr>
-                      )}
-                      {savedGardu > 0 && (
-                        <tr className="hover:bg-slate-50/50 transition-colors">
-                          <td className="px-4 py-2.5"><span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-black text-white bg-gradient-to-r from-indigo-500 to-blue-600 shadow-sm">Layer Tersimpan</span></td>
-                          <td className="px-3 py-2.5 text-right font-black text-slate-800">{savedGardu}</td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
+                    ))}
+                  </tbody>
+                </table>
               </div>
-            );
-          })()}
+            </div>
+          )}
 
           {/* ── Spesifikasi Tiang Draft ── */}
           {hasDraft && (
@@ -408,7 +633,7 @@ export default function RekapModal({
                 </svg>
                 <span className="text-white font-bold text-[11px] uppercase tracking-widest">Spesifikasi · Draft Aktif</span>
               </CardHeader>
-              <div className="bg-white p-3 grid grid-cols-2 gap-2">
+              <div className="bg-white p-3 grid grid-cols-2 sm:grid-cols-3 gap-2">
                 {[
                   { label: "Tinggi Tiang",  value: `${tinggiTiang} m` },
                   { label: "Material",      value: materialTiang },

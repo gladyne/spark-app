@@ -12,6 +12,7 @@ import type {
   Connection,
 } from "../../types/spark";
 import { computePoleTypes } from "../computePoleData";
+import { getLayerJunctionSets } from "../networkGrouping";
 import { haversineMeters } from "../geo";
 import { parseKva } from "../assetStyles";
 import { calculateRabVolumes } from "../rab/rabMapper";
@@ -919,6 +920,7 @@ export function buildMapSyncPlan(
         };
       });
     }
+    const { branchIdxs, hostIdxs } = getLayerJunctionSets(l.id, junctions);
     return {
       id: l.id,
       label: l.label,
@@ -936,6 +938,8 @@ export function buildMapSyncPlan(
       schoors: l.schoors,
       konstruksiOverrides: l.konstruksiOverrides,
       poleData: (l as any).poleData,
+      suppressedBranchIdxs: branchIdxs,
+      junctionHostIdxs: hostIdxs,
     };
   });
 

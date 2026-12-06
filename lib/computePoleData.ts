@@ -11,7 +11,8 @@ export function computePoleTypes(
   poles: [number, number][],
   jenisJaringan: string,
   konstruksiOverrides: Record<number, string>,
-  junctionBranchIdxs: Set<number>  // indeks tiang di layer INI yang merupakan titik sambung ke layer lain
+  junctionBranchIdxs: Set<number>,  // indeks tiang di layer INI yang merupakan titik sambung ke layer lain
+  junctionHostIdxs?: Set<number>    // indeks tiang host di layer INI yang menerima cabang junction
 ): PoleTypeResult[] {
   const n = poles.length;
 
@@ -51,8 +52,8 @@ export function computePoleTypes(
       else if (angle > 15) { long = `Large Angle Assy (LA) - Belok ${angle.toFixed(1)}°`; short = "LA"; }
     } else if (jenisJaringan.includes("SUTM")) {
       long = "A1 (Lurus)"; short = "A1";
-      // Titik sambung (branch) mendapat A3 Branch — lebih prioritas dari A3 Pole endpoint
-      if (junctionBranchIdxs.has(idx)) { long = "A3 Branch (Tiang Cabang)"; short = "A3 Branch"; }
+      // Titik sambung junction mendapat A3 Branch — lebih prioritas dari A3 Pole endpoint
+      if (junctionBranchIdxs.has(idx) || junctionHostIdxs?.has(idx)) { long = "A3 Branch (Tiang Cabang)"; short = "A3 Branch"; }
       else if (idx === 0 || isLast) { long = "A3 Pole (Tiang Ujung)"; short = "A3 Pole"; }
       else {
         if (angle > 30) { long = `2xA3 (Belok ${angle.toFixed(1)}°)`; short = "2xA3"; }
@@ -84,16 +85,46 @@ export function computePoleTypes(
   });
 }
 
+/** Menghitung indeks tiang yang mendapat Arrester (JTM/SKUTM) atau Grounding/Arde (JTR). */
+export function computeGroundedIndices(
+  poles: [number, number][],
+  poleTypes: PoleTypeResult[]
+): Set<number> {
+  const groundedIndices = new Set<number>();
+  const lastIdx = poles.length - 1;
+  if (poles.length === 0) return groundedIndices;
+
+  groundedIndices.add(lastIdx);
+  let nextTarget = 9;
+  while (nextTarget < lastIdx) {
+    let gi = nextTarget;
+    const isStraight = (i: number) => poleTypes[i]?.short === "S" || poleTypes[i]?.short === "A1";
+    if (!isStraight(gi)) {
+      let si = nextTarget - 1;
+      while (si > 0 && !isStraight(si) && poleTypes[si]?.short !== "FDE" && poleTypes[si]?.short !== "A3") {
+        si--;
+      }
+      gi = si > 0 ? si : nextTarget - 1;
+    }
+    if (lastIdx - gi >= 5) groundedIndices.add(gi);
+    nextTarget += 10;
+  }
+  return groundedIndices;
+}
+
 /** Menghitung rekap tipe konstruksi (count per tipe) dari array poles. */
 export function countPoleTypes(
   poles: [number, number][],
   jenisJaringan: string,
   konstruksiOverrides: Record<number, string>,
-  junctionBranchIdxs: Set<number>
+  junctionBranchIdxs: Set<number>,
+  junctionHostIdxs?: Set<number>,
+  suppressedIdxs?: Set<number>
 ): Record<string, { long: string; count: number }> {
-  const types = computePoleTypes(poles, jenisJaringan, konstruksiOverrides, junctionBranchIdxs);
+  const types = computePoleTypes(poles, jenisJaringan, konstruksiOverrides, junctionBranchIdxs, junctionHostIdxs);
   const map: Record<string, { long: string; count: number }> = {};
-  types.forEach(({ short, long }) => {
+  types.forEach(({ short, long }, idx) => {
+    if (suppressedIdxs?.has(idx)) return;
     const key = short || "—";
     if (!map[key]) map[key] = { long: long || "—", count: 0 };
     map[key].count++;

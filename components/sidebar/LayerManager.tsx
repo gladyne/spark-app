@@ -2,6 +2,7 @@
 import { useState, useRef, useEffect } from "react";
 import type { NetworkLayer, JunctionInfo } from "../../types/spark";
 import { getSidebarDotColor } from "../../lib/layerColors";
+import { deriveJunctionGroups } from "../../lib/networkGrouping";
 
 interface Props {
   savedLayers: NetworkLayer[];
@@ -15,43 +16,13 @@ interface Props {
   groupNames: Record<string, string>;
   onLoadLayer: (layer: NetworkLayer) => void;
   onDeleteLayer: (id: number) => void;
+  onDeleteGroup?: (ids: number[], name: string) => void;
   onSave: () => void;
   onRenameLayer: (id: number, newLabel: string) => void;
   onRenameGroup: (groupKey: string, newName: string) => void;
   onMergeGroup: (groupLayerIds: number[], groupName: string) => void;
   highlightedLayerIds: Set<number>;
   onSetHighlightedLayerIds: (ids: Set<number>) => void;
-}
-
-/** Derive connected-component groups from junction topology.
- *  Excludes ACTIVE_LAYER_ID (-1). Returns arrays of layer IDs. */
-function deriveGroups(layers: NetworkLayer[], junctions: JunctionInfo[]): number[][] {
-  const adj = new Map<number, Set<number>>();
-  for (const j of junctions) {
-    if (j.hostLayerId === -1 || j.branchLayerId === -1) continue;
-    if (!adj.has(j.hostLayerId)) adj.set(j.hostLayerId, new Set());
-    if (!adj.has(j.branchLayerId)) adj.set(j.branchLayerId, new Set());
-    adj.get(j.hostLayerId)!.add(j.branchLayerId);
-    adj.get(j.branchLayerId)!.add(j.hostLayerId);
-  }
-  const visited = new Set<number>();
-  const groups: number[][] = [];
-  for (const layer of layers) {
-    if (visited.has(layer.id) || !adj.has(layer.id)) continue;
-    const group: number[] = [];
-    const queue = [layer.id];
-    while (queue.length > 0) {
-      const id = queue.shift()!;
-      if (visited.has(id)) continue;
-      visited.add(id);
-      group.push(id);
-      for (const nb of adj.get(id) ?? []) {
-        if (!visited.has(nb)) queue.push(nb);
-      }
-    }
-    if (group.length >= 2) groups.push(group);
-  }
-  return groups;
 }
 
 // ── Inline editable label ──────────────────────────────────────────────────
@@ -99,21 +70,21 @@ function InlineEdit({
 export default function LayerManager({
   savedLayers, junctions, poles, jenisJaringan, statusJaringan,
   activeEditLayerId, saveName, setSaveName, groupNames,
-  onLoadLayer, onDeleteLayer, onSave, onRenameLayer, onRenameGroup,
+  onLoadLayer, onDeleteLayer, onDeleteGroup, onSave, onRenameLayer, onRenameGroup,
   onMergeGroup, highlightedLayerIds, onSetHighlightedLayerIds,
 }: Props) {
-  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
+  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
   // Key grup yang sedang dalam mode group-edit
   const [activeGroupKey, setActiveGroupKey] = useState<string | null>(null);
 
   if (savedLayers.length === 0 && poles.length === 0) return null;
 
-  const groups = deriveGroups(savedLayers, junctions);
-  const groupedLayerIds = new Set(groups.flat());
-  const standaloneLayers = savedLayers.filter(l => !groupedLayerIds.has(l.id));
+  const allGroups = deriveJunctionGroups(savedLayers, junctions, groupNames);
+  const groups = allGroups.filter(g => g.isUnified);
+  const standaloneLayers = allGroups.filter(g => !g.isUnified).map(g => g.layers[0]);
 
-  const toggleGroup = (key: string) =>
-    setCollapsedGroups(prev => {
+  const toggleGroupExpand = (key: string) =>
+    setExpandedGroups(prev => {
       const next = new Set(prev);
       next.has(key) ? next.delete(key) : next.add(key);
       return next;
@@ -128,7 +99,7 @@ export default function LayerManager({
     } else {
       setActiveGroupKey(groupKey);
       // Expand grup agar terlihat
-      setCollapsedGroups(prev => { const n = new Set(prev); n.delete(groupKey); return n; });
+      setExpandedGroups(prev => { const n = new Set(prev); n.add(groupKey); return n; });
       // Kirim ke peta agar semua layer dalam grup di-highlight
       onSetHighlightedLayerIds(new Set(groupLayerIds));
     }
@@ -218,16 +189,19 @@ export default function LayerManager({
         <LayerRow key={layer.id} layer={layer} />
       ))}
 
-      {/* ── Grouped layers → 1 baris tunggal per grup ────────────────────────── */}
-      {groups.map((groupIds, gi) => {
-        const groupKey = [...groupIds].sort((a, b) => a - b).join("-");
-        const groupLayers = groupIds
-          .map(id => savedLayers.find(l => l.id === id))
-          .filter((l): l is NetworkLayer => !!l);
-        const totalPoles = groupLayers.reduce((sum, l) => sum + l.poles.length, 0);
-        const defaultGroupName = `Jaringan Gabungan #${gi + 1}`;
-        const groupDisplayName = groupNames[groupKey] || defaultGroupName;
+      {/* ── Grouped layers (Kesatuan Jaringan dengan Junction) ──────────────── */}
+      {groups.map((grp) => {
+        const groupKey = grp.groupKey;
+        const groupIds = grp.layerIds;
+        const groupLayers = grp.layers;
+        const totalPoles = grp.totalPoles;
+        const totalLenText = grp.totalLengthM >= 1000
+          ? `${(grp.totalLengthM / 1000).toFixed(2)} km`
+          : `${grp.totalLengthM.toFixed(0)} m`;
+        const uniqueJenis = Array.from(new Set(groupLayers.map(l => l.jenisJaringan))).join(" + ");
+        const groupDisplayName = grp.displayName;
         const isEditingThisGroup = activeGroupKey === groupKey;
+        const isExpanded = expandedGroups.has(groupKey);
 
         return (
           <div key={groupKey} className={`flex flex-col rounded-lg border-2 shadow-sm mb-2 overflow-hidden transition-all
@@ -236,19 +210,27 @@ export default function LayerManager({
               : "border-purple-200 hover:border-purple-400"}`}>
 
             {/* Baris utama */}
-            <div className={`flex items-center gap-2 p-2.5 transition-colors
+            <div className={`flex items-center gap-1.5 p-2.5 transition-colors
               ${isEditingThisGroup ? "bg-indigo-50" : "bg-white"}`}>
+              <button
+                type="button"
+                onClick={() => toggleGroupExpand(groupKey)}
+                title={isExpanded ? "Sembunyikan segmen" : "Lihat segmen dalam kesatuan jaringan"}
+                className="text-purple-400 hover:text-purple-700 text-xs flex-shrink-0 w-4 text-center"
+              >
+                {isExpanded ? "▾" : "▸"}
+              </button>
               <span className="text-purple-500 text-base flex-shrink-0">🔗</span>
 
               <InlineEdit
                 value={groupDisplayName}
                 onCommit={v => onRenameGroup(groupKey, v)}
-                placeholder={defaultGroupName}
+                placeholder={groupDisplayName}
                 className={`text-xs font-semibold ${isEditingThisGroup ? "text-indigo-700" : "text-purple-700"}`}
               />
 
-              <span className="text-[10px] text-gray-400 flex-shrink-0 whitespace-nowrap">
-                {groupLayers.length}L · {totalPoles}T
+              <span className="text-[10px] text-gray-500 font-semibold flex-shrink-0 whitespace-nowrap">
+                {groupLayers.length}S · {totalPoles}T · {totalLenText}
               </span>
 
               {/* Tombol Edit / Selesai */}
@@ -256,7 +238,7 @@ export default function LayerManager({
                 onClick={() => toggleGroupEdit(groupKey, groupIds)}
                 title={isEditingThisGroup
                   ? "Selesai edit grup — keluar dari mode edit"
-                  : `Edit semua ${groupLayers.length} layer dalam grup sekaligus`}
+                  : `Edit semua ${groupLayers.length} segmen dalam jaringan ini sekaligus`}
                 className={`flex-shrink-0 text-[9px] font-bold px-2 py-1 rounded transition-colors ${
                   isEditingThisGroup
                     ? "bg-indigo-500 text-white hover:bg-indigo-600"
@@ -267,20 +249,45 @@ export default function LayerManager({
 
               <button
                 onClick={() => {
-                  if (!window.confirm(`Hapus semua ${groupLayers.length} layer dalam grup "${groupDisplayName}"?`)) return;
+                  if (!window.confirm(`Hapus seluruh kesatuan jaringan "${groupDisplayName}" (${groupLayers.length} segmen)?`)) return;
                   if (isEditingThisGroup) { setActiveGroupKey(null); onSetHighlightedLayerIds(new Set()); }
-                  groupIds.forEach(id => onDeleteLayer(id));
+                  if (onDeleteGroup) onDeleteGroup(groupIds, groupDisplayName);
+                  else groupIds.forEach(id => onDeleteLayer(id));
                 }}
-                title="Hapus semua layer dalam grup"
+                title="Hapus seluruh kesatuan jaringan"
                 className="text-red-400 hover:text-red-600 flex-shrink-0 text-base"
               >🗑️</button>
             </div>
+
+            {/* Sub-header ringkas atribut kesatuan jaringan */}
+            <div className={`flex flex-wrap items-center gap-x-2 gap-y-0.5 px-3 pb-2 text-[10px] border-b border-slate-100 ${isEditingThisGroup ? "bg-indigo-50" : "bg-white"}`}>
+              <span className="font-semibold text-purple-700">{uniqueJenis}</span>
+              <span className="text-gray-400">·</span>
+              <span className="text-indigo-600 font-semibold">📏 {totalLenText}</span>
+              <span className="text-gray-400">·</span>
+              <span className="text-gray-500">{grp.internalJunctions.length} junction</span>
+            </div>
+
+            {/* Rincian segmen bila di-expand */}
+            {isExpanded && (
+              <div className="bg-slate-50/70 p-2 flex flex-col gap-1.5">
+                {groupLayers.map((gl, gi) => (
+                  <LayerRow
+                    key={gl.id}
+                    layer={gl}
+                    isChild
+                    isLastChild={gi === groupLayers.length - 1}
+                    isHighlighted={highlightedLayerIds.has(gl.id)}
+                  />
+                ))}
+              </div>
+            )}
 
             {/* Banner saat mode edit aktif */}
             {isEditingThisGroup && (
               <div className="px-3 py-1.5 bg-indigo-500 text-white text-[10px] font-medium flex items-center gap-1.5">
                 <span>🖊️</span>
-                <span>Mode edit aktif — drag titik manapun di peta. Koneksi sambungan otomatis terjaga.</span>
+                <span>Mode edit aktif — drag titik manapun di peta. Koneksi junction otomatis terjaga.</span>
               </div>
             )}
           </div>

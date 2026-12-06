@@ -8,6 +8,7 @@ import type {
 } from "./types";
 import type { NetworkLayer, PoleData, GarduConfig, SchoorConfig } from "../../types/spark";
 import { haversineMeters } from "../geo";
+import { computePoleTypes, computeGroundedIndices } from "../computePoleData";
 
 export interface LayerInputData {
   id: number;
@@ -33,6 +34,10 @@ export interface LayerInputData {
   manualLengthM?: number;
   boxAppCount?: number;
   boxAppKva?: number;
+  /** Indeks tiang branch pada junction yang menempel pada host di layer lain (tidak dihitung ganda sebagai tiang baru). */
+  suppressedBranchIdxs?: Set<number> | number[];
+  /** Indeks tiang host pada layer ini yang menerima sambungan cabang junction. */
+  junctionHostIdxs?: Set<number> | number[];
 }
 
 export interface RabMapperOptions {
@@ -46,6 +51,32 @@ function normalizeMaterial(m?: string): TiangMaterial {
   const lower = m.toLowerCase();
   if (lower.includes("baja") || lower.includes("besi") || lower.includes("steel")) return "Baja";
   return "Beton";
+}
+
+function toIdxSet(src?: Set<number> | number[]): Set<number> {
+  if (!src) return new Set<number>();
+  return src instanceof Set ? src : new Set(src);
+}
+
+function getBajaTierOffset(height: number, daN: number): number {
+  if (height >= 14) return 1;
+  if (height === 13) return 2;
+  if (daN >= 350) return 3;
+  return 4;
+}
+
+function getSkutmAssemblyRow(
+  kind: "suspension" | "la" | "deadend",
+  sizeMm2: number,
+  material: TiangMaterial,
+  height: number,
+  daN: number
+): number {
+  const matOffset = material === "Beton" ? 0 : getBajaTierOffset(height, daN);
+  if (kind === "suspension") return 658 + matOffset;
+  const sizeOffset = sizeMm2 <= 95 ? 0 : sizeMm2 <= 150 ? 5 : 10;
+  const baseRow = kind === "la" ? 663 : 678;
+  return baseRow + sizeOffset + matOffset;
 }
 
 function calculatePolylineLengthM(coords: [number, number][]): number {
@@ -106,6 +137,7 @@ export function calculateRabVolumes(
       layer.jenisJaringan === "SKTM";
     const isJtrBase =
       layer.jenisJaringan.includes("SKUTR") ||
+      layer.jenisJaringan.includes("Underbuild") ||
       layer.jenisJaringan === "SKTR";
 
     const defaultLayerCat: RabCategory = layer.rabCategory || (isJtrBase && !isJtmBase ? "JTR" : "JTM");
@@ -120,9 +152,15 @@ export function calculateRabVolumes(
     const layerHeight = layer.tinggiTiang || (isJtrBase && !isJtmBase ? 9 : 12);
     const layerDaN = layer.kekuatanTiang || (layerHeight >= 12 ? 350 : 200);
 
+    const suppressedSet = toIdxSet(layer.suppressedBranchIdxs);
+    const hostSet = toIdxSet(layer.junctionHostIdxs);
+    const physicalPoleCount = layer.poles
+      ? layer.poles.reduce((acc, _, idx) => (suppressedSet.has(idx) ? acc : acc + 1), 0)
+      : 0;
+
     // ─── 1. TIANG (Mendirikan Tiang) ──────────────────────────────────────────
-    if (isOverhead && layer.poles && layer.poles.length > 0) {
-      totalPolesCount += layer.poles.length;
+    if (isOverhead && layer.poles && physicalPoleCount > 0) {
+      totalPolesCount += physicalPoleCount;
       let tiangRow: number | null = null;
 
       if (layerMaterial === "Beton") {
@@ -175,15 +213,15 @@ export function calculateRabVolumes(
       if (tiangRow) {
         addVolume(
           tiangRow,
-          layer.poles.length,
+          physicalPoleCount,
           defaultLayerCat,
-          `Layer "${layer.label}" (${layer.poles.length} tiang ${layerMaterial} ${layerHeight}m)`
+          `Layer "${layer.label}" (${physicalPoleCount} tiang ${layerMaterial} ${layerHeight}m)`
         );
 
         // Penomoran tiang
         addVolume(
           1042,
-          layer.poles.length,
+          physicalPoleCount,
           defaultLayerCat,
           `Penomoran tiang "${layer.label}"`
         );
@@ -191,7 +229,7 @@ export function calculateRabVolumes(
         // Penanda tiang ESDM
         addVolume(
           1054,
-          layer.poles.length,
+          physicalPoleCount,
           defaultLayerCat,
           `Penanda stiker ESDM tiang "${layer.label}"`
         );
@@ -256,14 +294,15 @@ export function calculateRabVolumes(
         }
       }
 
-      // 2d. SKUTR (LVTC NFA2X-T Kabel Udara TR)
+      // 2d. SKUTR (LVTC NFA2X-T Kabel Udara TR) — termasuk jalur Underbuild 2/3 jaringan
+      const jtrCircuitMult = layer.jenisJaringan.includes("3 Jaringan") ? 2 : 1;
       if (layer.jenisJaringan.includes("SKUTR") || layer.jenisJaringan.includes("Underbuild")) {
         let skutrRow = 83; // 3x70+70mm²
         if (konduktorSize <= 35) skutrRow = 81;
         else if (konduktorSize <= 50) skutrRow = 82;
         else if (konduktorSize <= 70) skutrRow = 83;
         else skutrRow = 84;
-        addVolume(skutrRow, roundedMeters, "JTR", `Panjang SKUTR "${layer.label}"`);
+        addVolume(skutrRow, roundedMeters * jtrCircuitMult, "JTR", `Panjang SKUTR "${layer.label}"`);
       }
 
       // 2e. SKTR (NYFGbY Kabel Tanah TR)
@@ -273,6 +312,13 @@ export function calculateRabVolumes(
         else if (konduktorSize <= 95) sktrRow = 91;
         else sktrRow = 92;
         addVolume(sktrRow, roundedMeters, "JTR", `Panjang SKTR "${layer.label}"`);
+
+        const galianTrM3 = Math.round(roundedMeters * 0.24);
+        if (galianTrM3 > 0) {
+          addVolume(897, galianTrM3, "JTR", `Penggalian tanah SKTR "${layer.label}"`);
+          addVolume(901, Math.round(roundedMeters * 0.06), "JTR", `Pengurugan pasir SKTR "${layer.label}"`);
+          addVolume(902, Math.round(roundedMeters * 0.18), "JTR", `Penimbunan kembali SKTR "${layer.label}"`);
+        }
       }
     }
 
@@ -469,66 +515,118 @@ export function calculateRabVolumes(
       }
     }
 
-    // ─── 5. CROSS ARM & ISOLATOR KONSTRUKSI TIANG ─────────────────────────────
-    if (isOverhead && layer.poles && layer.poles.length > 0) {
+    // ─── 5. CROSS ARM, ISOLATOR & AKSESORIS KONSTRUKSI TIANG ───────────────────
+    if (layer.poles && layer.poles.length > 0) {
       const isolatorType = options.defaultIsolator || "Porcelin";
       const isoTumpuRow = isolatorType === "Polimer" ? 34 : 32;
       const isoTarikRow = isolatorType === "Polimer" ? 35 : 33;
+      const poleTypes = computePoleTypes(
+        layer.poles,
+        layer.jenisJaringan,
+        layer.konstruksiOverrides ?? {},
+        suppressedSet,
+        hostSet
+      );
+      const groundedSet = layer.poleData && layer.poleData.length === layer.poles.length
+        ? new Set(layer.poleData.map((pd, i) => (pd.isGrounded ? i : -1)).filter(i => i >= 0))
+        : computeGroundedIndices(layer.poles, poleTypes);
+      const konduktorSize = layer.kondukturUkuran || 70;
+      const jtrCircuitMult = layer.jenisJaringan.includes("3 Jaringan") ? 2 : 1;
 
       for (let i = 0; i < layer.poles.length; i++) {
-        // Cek jika tiang ini ada gardu, sudah di-handle gardu di atas
-        const hasGardu = layer.gardus && layer.gardus[i];
-        const kOverride = layer.konstruksiOverrides?.[i];
+        // Lewati tiang cabang pada titik sambung junction karena fisiknya milik host layer
+        if (suppressedSet.has(i)) continue;
 
-        if (isJtmBase) {
-          // Default konstruksi JTM: endpoint/ujung -> A3, belokan -> 2xA3/B3, lurus -> A1
-          let kCode = kOverride;
-          if (!kCode) {
-            if (i === 0 || i === layer.poles.length - 1) kCode = "A3";
-            else kCode = "A1";
-          }
+        const hasGardu = Boolean(layer.gardus && layer.gardus[i]);
+        const isGrounded = groundedSet.has(i);
+        const kCode = layer.konstruksiOverrides?.[i] || poleTypes[i]?.short || "";
 
-          if (kCode === "A1") {
-            // Cross Arm Type A1 UNP 100
+        if (layer.jenisJaringan.includes("SUTM")) {
+          const jtmCode = kCode || ((i === 0 || i === layer.poles.length - 1) ? "A3 Pole" : "A1");
+
+          if (jtmCode === "A1") {
             const a1Row = layerMaterial === "Beton" ? 625 : (layerHeight >= 14 ? 626 : layerHeight === 13 ? 627 : 628);
             addVolume(a1Row, 1, "JTM", `Cross Arm Type A1 Tiang #${i + 1}`);
-            // 3 Isolator Tumpu per tiang tumpu 3-fasa
             addVolume(isoTumpuRow, 3, "JTM", `Isolator Tumpu 20 kV Tiang #${i + 1}`);
-          } else if (kCode === "A2") {
+          } else if (jtmCode === "A2") {
             const a2Row = layerMaterial === "Beton" ? 635 : (layerHeight >= 14 ? 636 : layerHeight === 13 ? 637 : 638);
             addVolume(a2Row, 1, "JTM", `Cross Arm Type A2 Tiang #${i + 1}`);
             addVolume(isoTarikRow, 3, "JTM", `Isolator Tarik 20 kV Tiang #${i + 1}`);
-          } else if (kCode === "A3" || kCode.includes("A3")) {
+          } else if (jtmCode.includes("A3")) {
             const a3Row = layerMaterial === "Beton" ? 640 : (layerHeight >= 14 ? 641 : layerHeight === 13 ? 642 : 643);
-            const multiplier = kCode === "2xA3" ? 2 : 1;
-            addVolume(a3Row, multiplier, "JTM", `Cross Arm Type ${kCode} Tiang #${i + 1}`);
+            const multiplier = jtmCode === "2xA3" ? 2 : 1;
+            addVolume(a3Row, multiplier, "JTM", `Cross Arm Type ${jtmCode} Tiang #${i + 1}`);
             addVolume(isoTarikRow, 3 * multiplier, "JTM", `Isolator Tarik 20 kV Tiang #${i + 1}`);
-          } else if (kCode.includes("B3")) {
+          } else if (jtmCode.includes("B3")) {
             const b3Row = layerMaterial === "Beton" ? 645 : (layerHeight >= 14 ? 646 : layerHeight === 13 ? 647 : 648);
             addVolume(b3Row, 1, "JTM", `Cross Arm Type B3 Tiang #${i + 1}`);
             addVolume(isoTarikRow, 6, "JTM", `Isolator Tarik 20 kV Tiang #${i + 1}`);
           }
 
-          // Jika ada cut out atau arrester tambahan pada tiang line JTM
-          if (!hasGardu && (i === 0 || i === layer.poles.length - 1)) {
-            // Tiang ujung biasanya ada Arrester & Cut Out JTM
-            addVolume(37, 3, "JTM", `Lightning Arrester 24 kV Tiang Ujung #${i + 1}`);
-            addVolume(layerMaterial === "Beton" ? 600 : 603, 1, "JTM", `Cross Arm Dudukan Arrester di JTM Tiang #${i + 1}`);
-            addVolume(layerMaterial === "Beton" ? 937 : 941, 1, "JTM", `Arde Arrester JTM Tiang #${i + 1}`);
+          if (!hasGardu && isGrounded) {
+            addVolume(37, 3, "JTM", `Lightning Arrester 24 kV JTM Tiang #${i + 1}`);
+            addVolume(layerMaterial === "Beton" ? 600 : 603, 1, "JTM", `Cross Arm Dudukan Arrester JTM Tiang #${i + 1}`);
+            const ardeJtmRow = layerMaterial === "Beton"
+              ? (layerHeight >= 14 ? 935 : layerHeight === 13 ? 936 : layerDaN >= 350 ? 937 : 938)
+              : (layerHeight >= 14 ? 939 : layerHeight === 13 ? 940 : 941);
+            addVolume(ardeJtmRow, 1, "JTM", `Arde Arrester JTM Tiang #${i + 1}`);
+          }
+        } else if (layer.jenisJaringan === "SKUTM") {
+          const skutCode = kCode || "S";
+          if (skutCode === "2xTrm") {
+            addVolume(getSkutmAssemblyRow("deadend", konduktorSize, layerMaterial, layerHeight, layerDaN), 2, "JTM", `Dead End Assembly MVTIC (2x) Tiang #${i + 1}`);
+            addVolume(konduktorSize <= 120 ? 992 : 993, 2, "JTM", `Terminating Outdoor MVTIC (2x) Tiang #${i + 1}`);
+          } else if (skutCode === "Trm") {
+            addVolume(getSkutmAssemblyRow("deadend", konduktorSize, layerMaterial, layerHeight, layerDaN), 1, "JTM", `Dead End Assembly MVTIC Tiang #${i + 1}`);
+            addVolume(konduktorSize <= 120 ? 992 : 993, 1, "JTM", `Terminating Outdoor MVTIC Tiang #${i + 1}`);
+          } else if (skutCode === "LA") {
+            addVolume(getSkutmAssemblyRow("la", konduktorSize, layerMaterial, layerHeight, layerDaN), 1, "JTM", `Large Angle Assembly MVTIC Tiang #${i + 1}`);
+          } else {
+            addVolume(getSkutmAssemblyRow("suspension", konduktorSize, layerMaterial, layerHeight, layerDaN), 1, "JTM", `Suspension Assembly MVTIC Tiang #${i + 1}`);
+          }
+
+          if (!hasGardu && isGrounded) {
+            addVolume(37, 3, "JTM", `Lightning Arrester 24 kV SKUTM Tiang #${i + 1}`);
+            addVolume(layerMaterial === "Beton" ? 600 : 603, 1, "JTM", `Cross Arm Arrester SKUTM Tiang #${i + 1}`);
+            addVolume(layerMaterial === "Beton" ? 937 : 941, 1, "JTM", `Arde Arrester SKUTM Tiang #${i + 1}`);
+          }
+        } else if (layer.jenisJaringan === "SKTM") {
+          if (kCode === "TRM" || i === 0 || i === layer.poles.length - 1) {
+            addVolume(konduktorSize <= 120 ? 992 : 993, 1, "JTM", `Terminating Outdoor 3 Core SKTM Titik #${i + 1}`);
+            addVolume(767, 1, "JTM", `Patok Beton Tanda Kabel SKTM Titik #${i + 1}`);
+          } else {
+            const jntRow = konduktorSize <= 95 ? 997 : konduktorSize <= 185 ? 998 : 999;
+            addVolume(jntRow, 1, "JTM", `Jointing Cold Shrink 3 Core SKTM Titik #${i + 1}`);
+          }
+        } else if (layer.jenisJaringan === "SKTR") {
+          if (i === 0 || i === layer.poles.length - 1) {
+            addVolume(904, 1, "JTR", `Pelindung Kabel Tanah TR Titik #${i + 1}`);
+            addVolume(905, 1, "JTR", `Patok Beton Tanda Kabel SKTR Titik #${i + 1}`);
           }
         }
 
-        // Jika SKUTR (JTR)
-        if (isJtrBase && !isJtmBase) {
-          const isEndpoint = i === 0 || i === layer.poles.length - 1;
-          if (isEndpoint) {
-            addVolume(887, 1, "JTR", `Fixed Dead End Assembly JTR Tiang #${i + 1}`);
+        // Aksesoris SKUTR / JTR (termasuk jalur gabungan SUTM+SKUTR & Underbuild)
+        if (isJtrBase && isOverhead) {
+          const jtrCode = layer.jenisJaringan.includes("SUTM")
+            ? (layer.konstruksiOverrides?.[i] || computePoleTypes(layer.poles, "SKUTR", {}, suppressedSet, hostSet)[i]?.short || "S")
+            : (kCode || ((i === 0 || i === layer.poles.length - 1) ? "FDE" : "S"));
+
+          if (jtrCode === "BDL+DE") {
+            addVolume(887, jtrCircuitMult, "JTR", `Fixed Dead End Assembly JTR Tiang #${i + 1}`);
+            addVolume(889, jtrCircuitMult, "JTR", `Bundle End Protection Assembly JTR Tiang #${i + 1}`);
+          } else if (jtrCode === "FDE") {
+            addVolume(887, jtrCircuitMult, "JTR", `Fixed Dead End Assembly JTR Tiang #${i + 1}`);
+          } else if (jtrCode === "LA") {
+            addVolume(886, jtrCircuitMult, "JTR", `Large Angle Assembly JTR Tiang #${i + 1}`);
           } else {
-            addVolume(885, 1, "JTR", `Suspension Assembly JTR LVTC Tiang #${i + 1}`);
+            addVolume(885, jtrCircuitMult, "JTR", `Suspension Assembly JTR LVTC Tiang #${i + 1}`);
           }
-          // Arde JTR setiap tiang ujung atau berkala
-          if (isEndpoint) {
-            addVolume(layerMaterial === "Beton" ? 973 : 974, 1, "JTR", `Arde JTR dengan BC Tiang #${i + 1}`);
+
+          if (!isJtmBase && isGrounded) {
+            const ardeJtrRow = layerMaterial === "Beton"
+              ? 973
+              : (layerHeight <= 7 ? 977 : layerDaN <= 100 ? 975 : layerHeight >= 11 ? 976 : 974);
+            addVolume(ardeJtrRow, 1, "JTR", `Arde JTR dengan BC Tiang #${i + 1}`);
           }
         }
       }
