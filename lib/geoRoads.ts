@@ -409,7 +409,7 @@ export function deriveCorridorRoadsFromLayers(
       id: `corridor_layer_${l.id}`,
       kind: "road",
       points: centerPts,
-      widthM: 6,
+      widthM: 4.0,
       source: "corridor",
     };
     synth.push(roadSeg);

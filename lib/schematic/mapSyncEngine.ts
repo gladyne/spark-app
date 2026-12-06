@@ -89,16 +89,22 @@ export const DRAWING_FRAME = {
 };
 
 /**
- * Membuat fungsi proyeksi 1:1 (Equirectangular North=UP) dari daftar koordinat GPS referensi ke kanvas.
+ * Membuat fungsi proyeksi 1:1 (Equirectangular North=UP) beserta skala px-per-derajat dari daftar koordinat GPS.
  */
-export function createGeoToCanvasProjector(
+export function createGeoToCanvasProjectorInfo(
   coords: { lat: number; lng: number }[],
   canvasWidth = DRAWING_FRAME.WIDTH,
   canvasHeight = DRAWING_FRAME.HEIGHT,
   margin = DRAWING_FRAME.MARGIN
-): (lat: number, lng: number) => { x: number; y: number } {
+): {
+  project: (lat: number, lng: number) => { x: number; y: number };
+  pxPerMeter: number;
+} {
   if (coords.length <= 1) {
-    return () => ({ x: Math.round(canvasWidth / 2), y: Math.round(canvasHeight / 2) });
+    return {
+      project: () => ({ x: Math.round(canvasWidth / 2), y: Math.round(canvasHeight / 2) }),
+      pxPerMeter: 2,
+    };
   }
 
   let minLat = Infinity,
@@ -131,11 +137,26 @@ export function createGeoToCanvasProjector(
   const offsetX = margin + (availW - renderedW) / 2;
   const offsetY = margin + (availH - renderedH) / 2;
 
-  return (lat: number, lng: number) => ({
-    x: Math.round(offsetX + (lng - minLng) * cosMid * scale),
-    // North is UP: semakin besar lat, semakin kecil y (ke arah atas kanvas)
-    y: Math.round(offsetY + (maxLat - lat) * scale),
-  });
+  return {
+    project: (lat: number, lng: number) => ({
+      x: Math.round(offsetX + (lng - minLng) * cosMid * scale),
+      // North is UP: semakin besar lat, semakin kecil y (ke arah atas kanvas)
+      y: Math.round(offsetY + (maxLat - lat) * scale),
+    }),
+    pxPerMeter: scale / 111320,
+  };
+}
+
+/**
+ * Membuat fungsi proyeksi 1:1 (Equirectangular North=UP) dari daftar koordinat GPS referensi ke kanvas.
+ */
+export function createGeoToCanvasProjector(
+  coords: { lat: number; lng: number }[],
+  canvasWidth = DRAWING_FRAME.WIDTH,
+  canvasHeight = DRAWING_FRAME.HEIGHT,
+  margin = DRAWING_FRAME.MARGIN
+): (lat: number, lng: number) => { x: number; y: number } {
+  return createGeoToCanvasProjectorInfo(coords, canvasWidth, canvasHeight, margin).project;
 }
 
 /**
@@ -493,7 +514,7 @@ export function buildMapSyncPlan(
     lat: p.lat,
     lng: p.lng,
   }));
-  const canvasProjector = createGeoToCanvasProjector(coordsToProject);
+  const { project: canvasProjector, pxPerMeter } = createGeoToCanvasProjectorInfo(coordsToProject);
   const projectedPositions = projectCoordinatesToCanvas(coordsToProject);
 
   // 4. Cocokkan dengan node skematik saat ini (Re-sync & Diffing)
@@ -952,6 +973,15 @@ export function buildMapSyncPlan(
 
     const existingRoad = existingMapRoadsBySourceId.get(srcId);
     const midPt = rawPts[Math.floor(rawPts.length / 2)];
+    const physPx = (road.widthM ?? (road.kind === "road" ? 4.0 : 2.4)) * pxPerMeter;
+    const proportionalRoadWidth =
+      road.kind === "road"
+        ? Math.round(Math.max(6, Math.min(12, physPx)))
+        : Math.round(Math.max(4, Math.min(7, physPx)));
+    const hasCustomWidth =
+      existingRoad?.roadWidth !== undefined &&
+      existingRoad.roadWidth !== 22 &&
+      existingRoad.roadWidth !== 11;
     syncedRoadObstacles.push({
       id: existingRoad?.id || `obs_road_${road.id.replace(/[^a-zA-Z0-9_-]/g, "_")}`,
       sourceId: srcId,
@@ -960,7 +990,7 @@ export function buildMapSyncPlan(
       x: midPt.x,
       y: midPt.y,
       points: rawPts,
-      roadWidth: existingRoad?.roadWidth ?? (road.kind === "road" ? 22 : 11),
+      roadWidth: hasCustomWidth ? existingRoad!.roadWidth : proportionalRoadWidth,
       label: existingRoad?.label ?? road.name,
     });
   });

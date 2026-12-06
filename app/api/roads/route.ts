@@ -18,17 +18,15 @@ const HIGHWAY_REGEX =
 function classifyHighway(hw: string): { kind: "road" | "alley"; widthM: number } {
   const lower = (hw || "").toLowerCase();
   if (lower === "service" || lower === "track" || lower === "living_street") {
-    return { kind: "alley", widthM: 3.5 };
+    return { kind: "alley", widthM: 2.4 };
   }
-  if (
-    lower === "motorway" ||
-    lower === "trunk" ||
-    lower === "primary" ||
-    lower === "secondary"
-  ) {
-    return { kind: "road", widthM: 8 };
+  if (lower === "motorway" || lower === "trunk" || lower === "primary") {
+    return { kind: "road", widthM: 6.0 };
   }
-  return { kind: "road", widthM: 6 };
+  if (lower === "secondary" || lower === "tertiary") {
+    return { kind: "road", widthM: 5.0 };
+  }
+  return { kind: "road", widthM: 4.0 };
 }
 
 export async function GET(request: NextRequest) {

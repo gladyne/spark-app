@@ -594,13 +594,18 @@ export default function SchematicWorkspace({ onSwitchToMap, projectId }: Props) 
         syncPositionsFromMap: true,
       });
 
-      const roadsCount = (plan.candidateSchematic.obstacles || []).filter((o) =>
+      const nextRoads = (plan.candidateSchematic.obstacles || []).filter((o) =>
         o.sourceId?.startsWith("map_road_")
-      ).length;
-      const prevRoadsCount = (schematic.obstacles || []).filter((o) =>
+      );
+      const prevRoads = (schematic.obstacles || []).filter((o) =>
         o.sourceId?.startsWith("map_road_")
-      ).length;
-      const roadsChanged = roadsCount !== prevRoadsCount;
+      );
+      const roadSig = (arr: typeof nextRoads) =>
+        arr
+          .map((o) => `${o.sourceId}:${o.roadWidth}:${o.points?.length || 0}:${o.label || ""}`)
+          .join("|");
+      const roadsCount = nextRoads.length;
+      const roadsChanged = roadSig(nextRoads) !== roadSig(prevRoads);
 
       const shouldAutoSync =
         isEmptyCanvas ||

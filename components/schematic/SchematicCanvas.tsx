@@ -1497,7 +1497,8 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
     if (pts.length < 2) return null;
     const pathD = pts.reduce((acc, p, idx) => `${acc} ${idx === 0 ? "M" : "L"} ${p.x} ${p.y}`, "");
     const isHighway = obs.obstacleType === "road";
-    const roadW = obs.roadWidth || (isHighway ? 24 : 10);
+    const isMapRoad = Boolean(obs.sourceId?.startsWith("map_road_"));
+    const roadW = obs.roadWidth || (isMapRoad ? (isHighway ? 10 : 6) : (isHighway ? 24 : 10));
 
     // Titik tengah jalur jalan untuk label
     const midIdx = Math.floor((pts.length - 1) / 2);
@@ -1505,6 +1506,10 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
     const pB = pts[midIdx + 1] || pA;
     const midX = (pA.x + pB.x) / 2;
     const midY = (pA.y + pB.y) / 2;
+
+    const curbColor = isMapRoad ? (isHighway ? "#94a3b8" : "#cbd5e1") : (isHighway ? "#1e293b" : "#94a3b8");
+    const surfaceColor = isMapRoad ? (isHighway ? "#e2e8f0" : "#f1f5f9") : (isHighway ? "#334155" : "#cbd5e1");
+    const curbPad = isMapRoad ? (isHighway ? 2.2 : 1.4) : (isHighway ? 4 : 2);
 
     return (
       <g
@@ -1519,7 +1524,7 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
             d={pathD}
             fill="none"
             stroke="#0284c7"
-            strokeWidth={roadW + 8}
+            strokeWidth={roadW + 6}
             strokeLinecap="round"
             strokeLinejoin="round"
             opacity={0.4}
@@ -1530,30 +1535,30 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
         <path
           d={pathD}
           fill="none"
-          stroke={isHighway ? "#1e293b" : "#94a3b8"}
-          strokeWidth={roadW + (isHighway ? 4 : 2)}
+          stroke={curbColor}
+          strokeWidth={roadW + curbPad}
           strokeLinecap="round"
           strokeLinejoin="round"
         />
 
-        {/* Asphalt Surface */}
+        {/* Road Surface */}
         <path
           d={pathD}
           fill="none"
-          stroke={isHighway ? "#334155" : "#cbd5e1"}
+          stroke={surfaceColor}
           strokeWidth={roadW}
           strokeLinecap="round"
           strokeLinejoin="round"
         />
 
-        {/* Highway Center Marka Jalan Dashed Putih */}
-        {isHighway && (
+        {/* Highway Center Marka Jalan Dashed Putih (hanya jika jalan cukup lebar) */}
+        {isHighway && (!isMapRoad || roadW >= 10) && (
           <path
             d={pathD}
             fill="none"
             stroke="#ffffff"
-            strokeWidth={2.2}
-            strokeDasharray="9 7"
+            strokeWidth={isMapRoad ? 1.1 : 2.2}
+            strokeDasharray={isMapRoad ? "6 5" : "9 7"}
             strokeLinecap="butt"
             strokeLinejoin="round"
             opacity={0.9}
@@ -1563,28 +1568,49 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
         {/* Label Badge */}
         {obs.label && (
           <g transform={`translate(${midX}, ${midY})`}>
-            <rect
-              x={-(obs.label.length * 3.2 + 8)}
-              y={-8}
-              width={obs.label.length * 6.4 + 16}
-              height={16}
-              rx={4}
-              fill="rgba(255, 255, 255, 0.95)"
-              stroke="rgba(0,0,0,0.22)"
-              strokeWidth={0.8}
-            />
-            <text
-              x={0}
-              y={3.5}
-              textAnchor="middle"
-              fontSize={8.5}
-              fontWeight={800}
-              fill="#1e293b"
-              fontFamily="system-ui, -apple-system, sans-serif"
-              className="select-none"
-            >
-              {obs.label}
-            </text>
+            {isMapRoad ? (
+              <text
+                x={0}
+                y={3}
+                textAnchor="middle"
+                fontSize={7.8}
+                fontWeight={700}
+                fill="#475569"
+                stroke="#ffffff"
+                strokeWidth={2.4}
+                strokeLinejoin="round"
+                paintOrder="stroke fill"
+                fontFamily="system-ui, -apple-system, sans-serif"
+                className="select-none"
+              >
+                {obs.label}
+              </text>
+            ) : (
+              <>
+                <rect
+                  x={-(obs.label.length * 3.2 + 8)}
+                  y={-8}
+                  width={obs.label.length * 6.4 + 16}
+                  height={16}
+                  rx={4}
+                  fill="rgba(255, 255, 255, 0.95)"
+                  stroke="rgba(0,0,0,0.22)"
+                  strokeWidth={0.8}
+                />
+                <text
+                  x={0}
+                  y={3.5}
+                  textAnchor="middle"
+                  fontSize={8.5}
+                  fontWeight={800}
+                  fill="#1e293b"
+                  fontFamily="system-ui, -apple-system, sans-serif"
+                  className="select-none"
+                >
+                  {obs.label}
+                </text>
+              </>
+            )}
           </g>
         )}
 
