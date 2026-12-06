@@ -570,7 +570,7 @@ export default function SchematicWorkspace({ onSwitchToMap, projectId }: Props) 
           ...(payload.savedLayers || []),
           ...(payload.draftLayer?.poles?.length ? [payload.draftLayer] : []),
         ];
-        const fetchedRoads = await fetchOsmRoadsForLayers(layersForRoads, 2800);
+        const fetchedRoads = await fetchOsmRoadsForLayers(layersForRoads, 5500);
         if (fetchedRoads.length > 0) {
           payload = { ...payload, roads: fetchedRoads };
         }
@@ -796,7 +796,7 @@ export default function SchematicWorkspace({ onSwitchToMap, projectId }: Props) 
         ...(payload.savedLayers || []),
         ...(payload.draftLayer?.poles?.length ? [payload.draftLayer] : []),
       ];
-      const fetchedRoads = await fetchOsmRoadsForLayers(layersForRoads, 2800);
+      const fetchedRoads = await fetchOsmRoadsForLayers(layersForRoads, 5500);
       if (fetchedRoads.length > 0) {
         payload = { ...payload, roads: fetchedRoads };
       }

@@ -1823,7 +1823,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
 
     let cancelled = false;
     const timer = setTimeout(async () => {
-      const osmRoads = await fetchOsmRoadsForLayers(layersForRoads, 3500);
+      const osmRoads = await fetchOsmRoadsForLayers(layersForRoads, 5500);
       if (!cancelled && osmRoads.length > 0) {
         setFetchedOsmRoads(osmRoads);
       }

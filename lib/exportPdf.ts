@@ -63,7 +63,7 @@ export interface ExportPdfOptions {
 export async function exportToPdf(opts: ExportPdfOptions): Promise<void> {
   let roads = opts.roads;
   if (!roads || roads.length === 0) {
-    roads = await fetchOsmRoadsForLayers(opts.layers, 3200);
+    roads = await fetchOsmRoadsForLayers(opts.layers, 5500);
   }
 
   const scene = buildSceneFromMapExport({

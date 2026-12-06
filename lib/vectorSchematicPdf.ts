@@ -1113,7 +1113,7 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
       if (d > 0.2) minSegPaperMm = Math.min(minSegPaperMm, d);
     }
   });
-  const poleRadiusMm = minSegPaperMm < 8 ? Math.max(1.25, minSegPaperMm * 0.18) : 1.9;
+  const poleRadiusMm = minSegPaperMm < 10 ? Math.max(1.15, Math.min(1.65, minSegPaperMm * 0.16)) : 1.65;
 
   const mmPerMeter = allGeoCoords.length <= 1 ? 0.5 : scale / 111320;
 
@@ -1139,8 +1139,8 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
     const physMm = (road.widthM ?? (road.kind === "road" ? 4.0 : 2.4)) * mmPerMeter;
     const rwMm =
       road.kind === "road"
-        ? Math.max(0.95, Math.min(poleRadiusMm * 1.25, physMm))
-        : Math.max(0.55, Math.min(poleRadiusMm * 0.78, physMm));
+        ? Math.max(0.85, Math.min(poleRadiusMm * 1.15, physMm))
+        : Math.max(0.55, Math.min(poleRadiusMm * 0.72, physMm));
 
     if (road.name) {
       const midIdx = Math.floor((projectedPts.length - 1) / 2);

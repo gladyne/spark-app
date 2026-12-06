@@ -378,13 +378,42 @@ function isLayerCoveredByRoads(
 }
 
 /**
- * Fallback deterministik: sintetiskan jalur jalan paralel di seberang offset tiang (-offsetSide)
- * agar ketika offline atau area belum terpetakan OSM, gambar skematik tetap menampilkan badan jalan.
+ * Memastikan apakah jaringan sudah punya cakupan jalan OSM di sekitarnya (dalam radius thresholdM)
+ * sehingga tidak menyintesis jalan palsu menumpuk di bawah jaringan.
+ */
+function hasNearbyOsmCoverage(
+  layers: RoadLayerLike[],
+  roads: GeoRoadSegment[],
+  thresholdM = 55
+): boolean {
+  if (roads.length === 0) return false;
+  for (const l of layers) {
+    const pts = l.poles || [];
+    for (const pt of pts) {
+      for (const r of roads) {
+        if (r.points.length < 2) continue;
+        if (minDistancePointToPolylineM(pt, r.points) <= thresholdM) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Fallback deterministik HANYA saat benar-benar offline / OSM kosong:
+ * menggambar koridor jalan di SISI jaringan (-offsetSide, tidak pernah 0m tepat di tengah kabel udara).
  */
 export function deriveCorridorRoadsFromLayers(
   layers: RoadLayerLike[],
   existingRoads: GeoRoadSegment[] = []
 ): GeoRoadSegment[] {
+  // Jika sudah ada jalan asli dari peta OSM di area ini, jangan menyintesis jalan tambahan di bawah jaringan
+  if (hasNearbyOsmCoverage(layers, existingRoads, 55)) {
+    return [];
+  }
+
   const synth: GeoRoadSegment[] = [];
   const accumulated = [...existingRoads];
 
@@ -402,8 +431,14 @@ export function deriveCorridorRoadsFromLayers(
         : isKabelTanah
         ? 0
         : 4;
-    // Jika tiang digeser +offsetSide m dari jalan, geser -effOffset m untuk kembali ke sumbu jalan
-    const centerPts = offsetPolylineMeters(rawCoords, effOffset !== 0 ? -effOffset : 0);
+    // Pastikan jalan koridor fallback berada di pinggir (minimal 4.5m dari tiang), tidak pas di tengah kabel udara
+    const reverseShift =
+      effOffset !== 0
+        ? -Math.sign(effOffset) * Math.max(4.5, Math.abs(effOffset))
+        : isKabelTanah
+        ? 0
+        : -4.5;
+    const centerPts = offsetPolylineMeters(rawCoords, reverseShift);
 
     const roadSeg: GeoRoadSegment = {
       id: `corridor_layer_${l.id}`,
@@ -466,7 +501,7 @@ const ROAD_CACHE_TTL_MS = 10 * 60 * 1000;
 
 export async function fetchOsmRoadsForLayers(
   layers: RoadLayerLike[],
-  timeoutMs = 3500
+  timeoutMs = 5500
 ): Promise<GeoRoadSegment[]> {
   if (typeof window === "undefined") return [];
   const bbox = computeNetworkBBox(layers, 90);
@@ -480,7 +515,7 @@ export async function fetchOsmRoadsForLayers(
   ].join(",");
 
   const cached = clientRoadCache.get(key);
-  if (cached && Date.now() - cached.ts < ROAD_CACHE_TTL_MS) {
+  if (cached && cached.roads.length > 0 && Date.now() - cached.ts < ROAD_CACHE_TTL_MS) {
     return cached.roads;
   }
 
@@ -494,7 +529,9 @@ export async function fetchOsmRoadsForLayers(
     if (!res.ok) return [];
     const data = await res.json();
     const roads: GeoRoadSegment[] = Array.isArray(data?.roads) ? data.roads : [];
-    clientRoadCache.set(key, { ts: Date.now(), roads });
+    if (roads.length > 0) {
+      clientRoadCache.set(key, { ts: Date.now(), roads });
+    }
     return roads;
   } catch {
     return [];
