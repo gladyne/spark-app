@@ -23,6 +23,11 @@ export interface SchematicNode {
   label?: string;
   kategori?: "TM" | "TR";
   sourceId?: string; // ID stabil dari peta (misal: "layer_1_pole_0")
+  lat?: number; // Koordinat GPS lintang asli dari peta (jika ada)
+  lng?: number; // Koordinat GPS bujur asli dari peta (jika ada)
+  hasArrester?: boolean;
+  hasGrounding?: boolean;
+  hasCutOut?: boolean;
   geoPlaced?: boolean;
   schematicPlaced?: boolean;
 
@@ -66,6 +71,7 @@ export interface SchematicEdge {
 
   // Atribut Kabel / Konduktor
   jenisJaringan: string; // SUTM, SKUTM, SKTM, SUTR, SKUTR
+  statusJaringan?: string; // Existing, Perluasan, Rencana
   konduktorJenis?: "AAAC" | "AAAC/S" | "MVTIC" | "NA2XSEYBY";
   kondukturUkuran?: number; // 35, 50, 70, 95, 120, 150, 240, 300
   lengthM: number; // Panjang dalam meter (input manual pengguna atau jarak nyata peta)
@@ -221,7 +227,7 @@ export interface SurveyFormData {
   includeDokumentasi?: boolean;
   manualPageFrames?: any[];
   repeatDataBlocksOnAllPages?: boolean;
-  paginationScale?: "auto" | number;
+  paginationScale?: "auto" | "fit" | number;
 }
 
 export function getDefaultSurveyData(kop?: Partial<SchematicKop>): SurveyFormData {

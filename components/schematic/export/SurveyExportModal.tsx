@@ -4,11 +4,16 @@ import React, { useState, useRef, useMemo } from "react";
 import type { SchematicData, SurveyFormData } from "../../../types/schematic";
 import SurveyDrawingSheet from "./SurveyDrawingSheet";
 import SurveyDocumentationSheet from "./SurveyDocumentationSheet";
+import SchematicA4Preview from "./SchematicA4Preview";
 import {
   exportSurveyToPdf,
   exportSurveyToPng,
   type ExportDpiQuality,
 } from "../../../lib/exportSurveySheet";
+import {
+  exportSchematicVectorA4Pdf,
+  exportSchematicVectorA4Png,
+} from "../../../lib/exportSchematicPdf";
 import { calculatePagination } from "../../../lib/schematic/paginationEngine";
 
 interface Props {
@@ -35,7 +40,8 @@ export default function SurveyExportModal({
     surveyData?.includeDokumentasi || false
   );
   const [quality, setQuality] = useState<ExportDpiQuality>("standard");
-  const [scaleMode, setScaleMode] = useState<"auto" | "manual">("auto");
+  const [exportFormat, setExportFormat] = useState<"a4-schematic" | "a2-survey">("a4-schematic");
+  const [scaleMode, setScaleMode] = useState<"auto" | "fit" | "manual">("fit");
   const [customScale, setCustomScale] = useState<number>(1.0);
   const [repeatDataBlocks, setRepeatDataBlocks] = useState<boolean>(
     surveyData?.repeatDataBlocksOnAllPages || false
@@ -58,7 +64,8 @@ export default function SurveyExportModal({
     return calculatePagination({
       schematic,
       orientation,
-      scaleOption: scaleMode === "auto" ? "auto" : customScale,
+      scaleOption:
+        scaleMode === "fit" ? "fit" : scaleMode === "auto" ? "auto" : customScale,
       manualPageFrames: surveyData?.manualPageFrames,
     });
   }, [schematic, orientation, scaleMode, customScale, surveyData?.manualPageFrames]);
@@ -124,6 +131,21 @@ export default function SurveyExportModal({
   };
 
   const handleExportPdf = async () => {
+    if (exportFormat === "a4-schematic") {
+      setIsExportingPdf(true);
+      setExportProgressText("Membuat PDF Vektor Skematik A4...");
+      try {
+        await exportSchematicVectorA4Pdf(schematic, surveyData);
+      } catch (err: any) {
+        console.error("Gagal export PDF Skematik A4:", err);
+        alert("Gagal membuat PDF Skematik A4: " + String(err?.message || err));
+      } finally {
+        setIsExportingPdf(false);
+        setExportProgressText(null);
+      }
+      return;
+    }
+
     const validElements = sheetPrintRefs.current.filter((el): el is HTMLDivElement => el !== null);
     if (validElements.length === 0) return;
 
@@ -158,6 +180,21 @@ export default function SurveyExportModal({
   };
 
   const handleExportPng = async () => {
+    if (exportFormat === "a4-schematic") {
+      setIsExportingPng(true);
+      setExportProgressText("Membuat PNG Skematik A4 (300 DPI)...");
+      try {
+        await exportSchematicVectorA4Png(schematic, surveyData);
+      } catch (err: any) {
+        console.error("Gagal export PNG Skematik A4:", err);
+        alert("Gagal membuat PNG Skematik A4: " + String(err?.message || err));
+      } finally {
+        setIsExportingPng(false);
+        setExportProgressText(null);
+      }
+      return;
+    }
+
     const validElements = sheetPrintRefs.current.filter((el): el is HTMLDivElement => el !== null);
     if (validElements.length === 0) return;
 
@@ -215,33 +252,65 @@ export default function SurveyExportModal({
     <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-3">
       <div className="bg-slate-900 border border-slate-700 w-full max-w-7xl h-[95vh] rounded-2xl shadow-2xl flex flex-col overflow-hidden text-slate-100">
         {/* Header Modal */}
-        <div className="p-3.5 border-b border-slate-800 flex items-center justify-between bg-slate-850">
+        <div className="p-3.5 border-b border-slate-800 flex items-center justify-between gap-3 bg-slate-850 flex-wrap">
           <div className="flex items-center gap-3">
             <span className="text-2xl">📄</span>
             <div>
-              <h3 className="font-black text-base text-white tracking-tight flex items-center gap-2">
-                Export Gambar Survei UP3 Kupang (A2)
+              <h3 className="font-black text-base text-white tracking-tight flex items-center gap-2 flex-wrap">
+                {exportFormat === "a4-schematic"
+                  ? "Export Skematik Jaringan PLN (A4 Vektor)"
+                  : "Export Gambar Survei UP3 Kupang (A2)"}
                 <span className="px-2 py-0.5 rounded bg-blue-600/30 text-blue-400 border border-blue-500/40 text-[10px] font-bold">
-                  Form Resmi ISO A2
+                  {exportFormat === "a4-schematic" ? "Vektor Presisi Standar PLN" : "Form Resmi ISO A2"}
                 </span>
-                {pagination.totalPages > 1 && (
+                {exportFormat === "a2-survey" && pagination.totalPages > 1 && (
                   <span className="px-2 py-0.5 rounded bg-emerald-600/30 text-emerald-400 border border-emerald-500/40 text-[10px] font-bold animate-pulse">
                     Paginasi Otomatis ({pagination.totalPages} Lembar)
                   </span>
                 )}
               </h3>
               <p className="text-xs text-slate-400">
-                Paginasi cerdas dengan skala terbaca tetap, zona overlap referensi, dan penanda sambungan antar halaman
+                {exportFormat === "a4-schematic"
+                  ? "Output PDF/PNG vektor sejajar presisi (Kop PLN + Tabel Simbol/Vol/Sat + bentuk belokan & jarak gawang persis kanvas)"
+                  : "Paginasi cerdas dengan skala terbaca tetap, zona overlap referensi, dan penanda sambungan antar halaman"}
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
+            {/* Format Switcher */}
+            <div className="flex items-center bg-slate-950 p-1 rounded-xl border border-slate-800">
+              <button
+                id="btn-format-a4-schematic"
+                type="button"
+                onClick={() => setExportFormat("a4-schematic")}
+                className={`px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
+                  exportFormat === "a4-schematic"
+                    ? "bg-blue-600 text-white shadow-sm"
+                    : "text-slate-400 hover:text-white"
+                }`}
+              >
+                Skematik A4 (Standar PLN)
+              </button>
+              <button
+                id="btn-format-a2-survey"
+                type="button"
+                onClick={() => setExportFormat("a2-survey")}
+                className={`px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
+                  exportFormat === "a2-survey"
+                    ? "bg-blue-600 text-white shadow-sm"
+                    : "text-slate-400 hover:text-white"
+                }`}
+              >
+                Form Survei Lengkap (A2)
+              </button>
+            </div>
+
             <button
               onClick={onOpenDataModal}
               className="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/40 transition flex items-center gap-1.5 cursor-pointer shadow-xs"
             >
-              <span>✏️</span> Edit Data Survei
+              <span>✏️</span> Edit Data &amp; Kop
             </button>
             <button
               onClick={onClose}
@@ -252,8 +321,8 @@ export default function SurveyExportModal({
           </div>
         </div>
 
-        {/* Paginasi Info Banner jika melebihi 1 halaman */}
-        {pagination.totalPages > 1 && (
+        {/* Paginasi Info Banner jika melebihi 1 halaman pada mode A2 */}
+        {exportFormat === "a2-survey" && pagination.totalPages > 1 && (
           <div className="bg-blue-950/70 border-b border-blue-500/40 px-4 py-2 flex items-center justify-between text-xs text-blue-200">
             <div className="flex items-center gap-2">
               <span className="text-base">ℹ️</span>
@@ -277,7 +346,26 @@ export default function SurveyExportModal({
           {/* ─── Panel Pengaturan Export (Kiri) ─── */}
           <div className="w-88 bg-slate-950/80 border-r border-slate-800 p-3.5 flex flex-col justify-between overflow-y-auto space-y-3.5">
             <div className="space-y-3.5">
-              {/* 1. Pilihan Orientasi A2 */}
+              {exportFormat === "a4-schematic" ? (
+                <div className="bg-blue-950/30 border border-blue-500/30 rounded-xl p-3 space-y-2 text-xs">
+                  <div className="font-bold text-blue-300 flex items-center gap-1.5">
+                    <span>📐</span> Format Skematik Vektor A4
+                  </div>
+                  <p className="text-[11px] text-slate-300 leading-relaxed">
+                    Tata letak otomatis mengikuti gaya gambar teknik PLN (Kop kiri atas + Tabel Simbol/Uraian/Vol/Sat kanan atas).
+                    Seluruh belokan, posisi tiang, gardu, schoor, rintangan jalan/bangunan, dan koordinat GPS dirangkai dalam 1 lembar A4 Landscape vektor tajam.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={onOpenDataModal}
+                    className="w-full py-1.5 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-bold text-amber-300 transition cursor-pointer"
+                  >
+                    Ubah Nama Proyek / Pejabat Kop
+                  </button>
+                </div>
+              ) : (
+                <>
+                  {/* 1. Pilihan Orientasi A2 */}
               <div className="space-y-1.5">
                 <label className="block text-[11px] font-bold text-slate-300 uppercase tracking-wide">
                   Orientasi Kertas A2:
@@ -324,30 +412,42 @@ export default function SurveyExportModal({
                   </span>
                 </div>
 
-                <div className="grid grid-cols-2 gap-1.5 text-xs">
+                <div className="grid grid-cols-3 gap-1 text-[11px]">
+                  <button
+                    id="btn-scale-fit"
+                    type="button"
+                    onClick={() => setScaleMode("fit")}
+                    className={`py-1.5 px-1.5 rounded-lg border text-center transition cursor-pointer font-bold ${
+                      scaleMode === "fit"
+                        ? "bg-blue-600 text-white border-blue-500 shadow-xs"
+                        : "bg-slate-800/80 text-slate-400 border-slate-700 hover:text-white"
+                    }`}
+                  >
+                    Pas 1 Hal
+                  </button>
                   <button
                     id="btn-scale-auto"
                     type="button"
                     onClick={() => setScaleMode("auto")}
-                    className={`py-1.5 px-2 rounded-lg border text-center transition cursor-pointer font-bold ${
+                    className={`py-1.5 px-1.5 rounded-lg border text-center transition cursor-pointer font-bold ${
                       scaleMode === "auto"
                         ? "bg-blue-600 text-white border-blue-500 shadow-xs"
                         : "bg-slate-800/80 text-slate-400 border-slate-700 hover:text-white"
                     }`}
                   >
-                    Auto (Disarankan)
+                    Auto
                   </button>
                   <button
                     id="btn-scale-manual"
                     type="button"
                     onClick={() => setScaleMode("manual")}
-                    className={`py-1.5 px-2 rounded-lg border text-center transition cursor-pointer font-bold ${
+                    className={`py-1.5 px-1.5 rounded-lg border text-center transition cursor-pointer font-bold ${
                       scaleMode === "manual"
                         ? "bg-blue-600 text-white border-blue-500 shadow-xs"
                         : "bg-slate-800/80 text-slate-400 border-slate-700 hover:text-white"
                     }`}
                   >
-                    Manual Skala
+                    Manual
                   </button>
                 </div>
 
@@ -471,6 +571,8 @@ export default function SurveyExportModal({
                   </button>
                 </div>
               </div>
+                </>
+              )}
 
               {/* Ringkasan Metadata Proyek */}
               <div className="bg-slate-900/60 p-2.5 rounded-xl border border-slate-800/80 text-[11px] space-y-1">
@@ -484,9 +586,11 @@ export default function SurveyExportModal({
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-400">Total Halaman:</span>
+                  <span className="text-slate-400">Ukuran / Halaman:</span>
                   <span className="font-bold text-cyan-400">
-                    {totalDisplayPages} Halaman A2
+                    {exportFormat === "a4-schematic"
+                      ? "A4 Landscape (1 Lembar)"
+                      : `${totalDisplayPages} Halaman A2`}
                   </span>
                 </div>
                 <div className="flex justify-between">
@@ -509,7 +613,9 @@ export default function SurveyExportModal({
                 <span>📄</span>
                 <span>
                   {isExportingPdf
-                    ? exportProgressText || "Merender PDF A2..."
+                    ? exportProgressText || "Merender PDF..."
+                    : exportFormat === "a4-schematic"
+                    ? "Unduh PDF Skematik (A4 Vektor)"
                     : `Unduh PDF A2 (${totalDisplayPages} Halaman)`}
                 </span>
               </button>
@@ -524,6 +630,8 @@ export default function SurveyExportModal({
                 <span>
                   {isExportingPng
                     ? exportProgressText || "Merender PNG..."
+                    : exportFormat === "a4-schematic"
+                    ? "Unduh Gambar PNG (300 DPI)"
                     : pagination.totalPages > 1
                     ? `Unduh ZIP Gambar PNG (${totalDrawingPages} Lembar)`
                     : "Unduh Gambar PNG"}
@@ -534,6 +642,14 @@ export default function SurveyExportModal({
 
           {/* ─── Area Pratinjau Terpusat (Kanan) ─── */}
           <div className="flex-1 bg-slate-950 flex flex-col overflow-hidden relative">
+            {exportFormat === "a4-schematic" ? (
+              <div className="flex-1 overflow-auto p-6 flex items-center justify-center bg-slate-950">
+                <div className="w-full max-w-[980px]">
+                  <SchematicA4Preview schematic={schematic} surveyData={surveyData} />
+                </div>
+              </div>
+            ) : (
+              <>
             {/* Top Toolbar Pratinjau: Navigasi Paginasi & Kontrol Zoom */}
             <div className="px-4 py-2 border-b border-slate-800 bg-slate-900/90 flex items-center justify-between flex-wrap gap-2">
               {/* Navigasi Paginasi Halaman */}
@@ -661,6 +777,8 @@ export default function SurveyExportModal({
                 </div>
               </div>
             </div>
+              </>
+            )}
           </div>
         </div>
       </div>

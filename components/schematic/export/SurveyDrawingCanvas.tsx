@@ -13,6 +13,7 @@ import {
   renderSchoorSvg,
   renderBoxAppSvg,
   getCableStyle,
+  getNodeLabelConfig,
 } from "../../../lib/assetStyles";
 
 interface Props {
@@ -58,13 +59,18 @@ export default function SurveyDrawingCanvas({
   const { nodes = [], edges = [], obstacles = [] } = schematic;
 
   // Hitung bounding box agar gambar terpusat, atau gunakan batas halaman jika paginasi
-  const viewBox = useMemo(() => {
+  const viewBounds = useMemo(() => {
     if (pageBoundary) {
-      return `${pageBoundary.x} ${pageBoundary.y} ${pageBoundary.width} ${pageBoundary.height}`;
+      return {
+        minX: pageBoundary.x,
+        minY: pageBoundary.y,
+        w: pageBoundary.width,
+        h: pageBoundary.height,
+      };
     }
 
     if (nodes.length === 0 && obstacles.length === 0) {
-      return "0 0 1000 600";
+      return { minX: 0, minY: 0, w: 1000, h: 600 };
     }
 
     let minX = Infinity;
@@ -97,7 +103,6 @@ export default function SurveyDrawingCanvas({
       }
     });
 
-    // Tambahkan margin padding 50px di sekeliling
     const padding = 50;
     minX -= padding;
     minY -= padding;
@@ -107,8 +112,10 @@ export default function SurveyDrawingCanvas({
     const w = Math.max(300, maxX - minX);
     const h = Math.max(200, maxY - minY);
 
-    return `${minX} ${minY} ${w} ${h}`;
-  }, [nodes, obstacles]);
+    return { minX, minY, w, h };
+  }, [nodes, obstacles, pageBoundary]);
+
+  const viewBox = `${viewBounds.minX} ${viewBounds.minY} ${viewBounds.w} ${viewBounds.h}`;
 
   // Render Obstacle: Building
   const renderBuilding = (obs: SchematicObstacle) => {
@@ -188,12 +195,12 @@ export default function SurveyDrawingCanvas({
           strokeLinecap="round"
           strokeLinejoin="round"
         />
-        {/* Marka Jalan Tengah */}
+        {/* Marka Jalan Tengah (putih seragam dengan kanvas skematik) */}
         {isHighway && (
           <path
             d={pathD}
             fill="none"
-            stroke="#fbbf24"
+            stroke="#ffffff"
             strokeWidth={1.8}
             strokeDasharray="6 4"
             strokeLinecap="round"
@@ -274,7 +281,6 @@ export default function SurveyDrawingCanvas({
   const poleSize = Math.round(17 * visualScale);
   const poleRadius = poleSize / 2;
   const baseFontSize = Math.max(6.5, +(8 * visualScale).toFixed(1));
-  const spanBadgeW = Math.max(26, Math.round(34 * visualScale));
   const spanBadgeH = Math.max(11, Math.round(14 * visualScale));
 
   // Layout label bentang kabel (Task 2: di atas / di bawah kabel, sejajar arah kabel, prioritas tinggi)
@@ -287,7 +293,9 @@ export default function SurveyDrawingCanvas({
         if (!from || !to) return null;
 
         const isExist = edge.type === "kabel-existing";
-        const cableStyle = getCableStyle(edge.jenisJaringan || "SUTM", isExist);
+        const cableStyle = getCableStyle(edge.jenisJaringan || "SUTM", isExist, edge.statusJaringan);
+        const spanText = `${edge.lengthM}m`;
+        const perEdgeBadgeW = Math.max(22, Math.round((spanText.length * 5.2 + 8) * visualScale));
 
         const midX = (from.x + to.x) / 2;
         const midY = (from.y + to.y) / 2;
@@ -314,7 +322,7 @@ export default function SurveyDrawingCanvas({
         const aboveWorldY = midY - Math.cos(rad) * offsetDist;
 
         // Cek apakah posisi "di atas" terlalu dekat ke batas atas halaman atau mengenai tiang lain
-        const isTooCloseToTop = aboveWorldY - spanBadgeH / 2 < 20;
+        const isTooCloseToTop = aboveWorldY - spanBadgeH / 2 < (pageBoundary?.y ?? viewBounds.minY) + 20;
         const hitsNodeAbove = nodes.some(
           (n) => Math.hypot(n.x - aboveWorldX, n.y - aboveWorldY) < poleRadius + 6
         );
@@ -330,12 +338,12 @@ export default function SurveyDrawingCanvas({
           offsetY,
           lengthM: edge.lengthM,
           stroke: cableStyle.stroke,
-          badgeW: spanBadgeW,
+          badgeW: perEdgeBadgeW,
           badgeH: spanBadgeH,
         };
       })
       .filter((item): item is NonNullable<typeof item> => item !== null);
-  }, [visibleEdges, nodes, spanBadgeW, spanBadgeH, visualScale, poleRadius]);
+  }, [visibleEdges, nodes, spanBadgeH, visualScale, poleRadius, pageBoundary, viewBounds.minY]);
 
   // Solver Collision Avoidance & Penempatan Cerdas Label Tiang (Task 2)
   const nodeLabelsLayout = useMemo(() => {
@@ -379,11 +387,26 @@ export default function SurveyDrawingCanvas({
     const sortedNodes = [...visibleNodes].sort((a, b) => a.x - b.x);
 
     sortedNodes.forEach((node) => {
-      const labelText = node.label || "";
+      const labelCfg = getNodeLabelConfig({
+        id: node.id,
+        type: node.type,
+        label: node.label,
+        konstruksi: node.konstruksi,
+        garduJenis: node.garduJenis,
+        trafoKva: node.trafoKva,
+        boxKva: node.boxKva,
+      });
+      const detailParts = [
+        node.label || "",
+        labelCfg.garduText,
+        labelCfg.trafoText,
+        node.type === "box-app" ? labelCfg.secondaryText : undefined,
+      ].filter(Boolean);
+      const labelText = detailParts.join(" · ");
       if (!labelText && !node.konstruksi) return;
 
       const isRefNode = pageBoundary?.referenceNodeIds.includes(node.id);
-      const textToDisplay = labelText + (isRefNode ? " [Ref]" : "");
+      const textToDisplay = (labelText || node.konstruksi || "") + (isRefNode ? " [Ref]" : "");
 
       // Cari kabel yang terhubung ke tiang ini untuk hitung sudut luar (outer angle)
       const connectedEdges = edges.filter(
@@ -518,12 +541,44 @@ export default function SurveyDrawingCanvas({
         };
       }
 
-      // Posisi konstruksi: diletakkan di sisi berlawanan dengan label tiang
-      const konstrDirX = -(chosenX - node.x) / (distFromCenter || 1);
-      const konstrDirY = -(chosenY - node.y) / (distFromCenter || 1);
-      const konstrDist = poleRadius + 10;
-      const kX = +(node.x + konstrDirX * konstrDist).toFixed(1);
-      const kY = +(node.y + konstrDirY * konstrDist + 3).toFixed(1);
+      // Posisi konstruksi: cari kandidat bebas tabrakan (default di sisi berlawanan dengan label tiang)
+      let kX: number | undefined;
+      let kY: number | undefined;
+      if (node.konstruksi && labelText) {
+        const oppX = -(chosenX - node.x) / (distFromCenter || 1);
+        const oppY = -(chosenY - node.y) / (distFromCenter || 1);
+        const oppAng = Math.atan2(oppY, oppX);
+        const kW = Math.max(18, node.konstruksi.length * 5.2 + 4);
+        const kH = 10;
+        const kDists = [poleRadius + 10, poleRadius + 18, poleRadius + 26];
+        const kOffsets = [0, 45, -45, 90, -90];
+        let foundK = false;
+        kLoop: for (const kd of kDists) {
+          for (const ka of kOffsets) {
+            const kr = oppAng + (ka * Math.PI) / 180;
+            const cx = +(node.x + Math.cos(kr) * kd).toFixed(1);
+            const cy = +(node.y + Math.sin(kr) * kd).toFixed(1);
+            const kBox = { x1: cx - kW / 2, y1: cy - kH / 2, x2: cx + kW / 2, y2: cy + kH / 2 };
+            const hitsNode = visibleNodes.some(
+              (other) => Math.hypot(cx - other.x, cy - other.y) < poleRadius + 5
+            );
+            const hitsBox = placedBoxes.some(
+              (p) => !(kBox.x2 < p.x1 || kBox.x1 > p.x2 || kBox.y2 < p.y1 || kBox.y1 > p.y2)
+            );
+            if (!hitsNode && !hitsBox) {
+              kX = cx;
+              kY = cy + 3;
+              placedBoxes.push(kBox);
+              foundK = true;
+              break kLoop;
+            }
+          }
+        }
+        if (!foundK) {
+          kX = +(node.x + oppX * (poleRadius + 10)).toFixed(1);
+          kY = +(node.y + oppY * (poleRadius + 10) + 3).toFixed(1);
+        }
+      }
 
       layoutMap.set(node.id, {
         nodeId: node.id,
@@ -535,7 +590,7 @@ export default function SurveyDrawingCanvas({
         fontSize: curFontSize,
         leaderLine,
         isRefNode,
-        konstruksi: node.konstruksi,
+        konstruksi: labelText ? node.konstruksi : undefined,
         konstruksiX: kX,
         konstruksiY: kY,
       });
@@ -592,7 +647,7 @@ export default function SurveyDrawingCanvas({
             if (!from || !to) return null;
 
             const isExist = edge.type === "kabel-existing";
-            const cableStyle = getCableStyle(edge.jenisJaringan || "SUTM", isExist);
+            const cableStyle = getCableStyle(edge.jenisJaringan || "SUTM", isExist, edge.statusJaringan);
             const edgeStrokeWidth = Math.max(1.5, Math.round((cableStyle.strokeWidth || 3) * visualScale));
 
             return (
@@ -665,34 +720,12 @@ export default function SurveyDrawingCanvas({
                     />
                   )}
 
-                  {/* 1. Tiang */}
-                  {(node.type.startsWith("tiang") || !node.type) &&
-                    renderPoleSvg({
-                      material: node.materialTiang || "Beton",
-                      status: isExist ? "Existing" : "Rencana",
-                      isExisting: isExist,
-                      isLast,
-                      size: poleSize,
-                    })}
-
-                  {/* 2. Gardu */}
-                  {node.type === "gardu" &&
-                    renderGarduSvg({
-                      jenis: node.garduJenis || "Portal",
-                      rotationDeg: node.rotationDeg || 0,
-                      offsetX: node.offsetX || 0,
-                      offsetY: node.offsetY || 0,
-                      trafoKva: node.trafoKva || 100,
-                      renderMainPole: true,
-                      poleSize,
-                    })}
-
-                  {/* 3. Schoor / Penopang */}
+                  {/* 1. Schoor / Penopang & Grounding (di bawah lingkaran tiang) */}
                   {node.schoor &&
                     renderSchoorSvg({
                       jenis: node.schoor.jenis,
                       tipe: node.schoor.tipe,
-                      rot: node.schoor.rotation || 0,
+                      rot: node.schoor.rotation ?? node.rotationDeg ?? 0,
                       poleSize,
                     })}
                   {node.type === "treck-schoor" && (
@@ -704,6 +737,38 @@ export default function SurveyDrawingCanvas({
                   {node.type === "kontramast" && (
                     renderSchoorSvg({ jenis: "Kontramast", rot: node.rotationDeg || 0, poleSize })
                   )}
+                  {(node.hasArrester || node.hasGrounding) && (
+                    <g stroke="#0f172a" strokeWidth={1.2}>
+                      <line x1={0} y1={poleRadius} x2={0} y2={poleRadius + 7} />
+                      <line x1={-4.5} y1={poleRadius + 7} x2={4.5} y2={poleRadius + 7} />
+                      <line x1={-3} y1={poleRadius + 9.5} x2={3} y2={poleRadius + 9.5} />
+                      {node.hasArrester && (
+                        <line x1={-1.5} y1={poleRadius + 12} x2={1.5} y2={poleRadius + 12} />
+                      )}
+                    </g>
+                  )}
+
+                  {/* 2. Tiang */}
+                  {(node.type.startsWith("tiang") || !node.type) &&
+                    renderPoleSvg({
+                      material: node.materialTiang || "Beton",
+                      status: isExist ? "Existing" : "Rencana",
+                      isExisting: isExist,
+                      isLast,
+                      size: poleSize,
+                    })}
+
+                  {/* 3. Gardu */}
+                  {node.type === "gardu" &&
+                    renderGarduSvg({
+                      jenis: node.garduJenis || "Portal",
+                      rotationDeg: node.rotationDeg || 0,
+                      offsetX: node.offsetX || 0,
+                      offsetY: node.offsetY || 0,
+                      trafoKva: node.trafoKva || 100,
+                      renderMainPole: true,
+                      poleSize,
+                    })}
 
                   {/* 4. Box APP */}
                   {node.type === "box-app" && (

@@ -11,6 +11,7 @@ import type {
   JunctionInfo,
   Connection,
 } from "../../types/spark";
+import { computePoleTypes } from "../computePoleData";
 import { haversineMeters } from "../geo";
 import { parseKva } from "../assetStyles";
 import { calculateRabVolumes } from "../rab/rabMapper";
@@ -154,9 +155,15 @@ export function buildMapSyncPlan(
     includeDraft: boolean;
     deleteRemovedNodes?: boolean;
     excludedDeleteNodeIds?: Set<string>;
+    syncPositionsFromMap?: boolean;
   }
 ): MapSyncPlan {
-  const { includeDraft, deleteRemovedNodes = false, excludedDeleteNodeIds = new Set<string>() } = options;
+  const {
+    includeDraft,
+    deleteRemovedNodes = false,
+    excludedDeleteNodeIds = new Set<string>(),
+    syncPositionsFromMap = true,
+  } = options;
 
   // 1. Kumpulkan layer yang akan disinkronkan
   const activeLayers: NetworkLayer[] = [...(mapData.savedLayers || [])];
@@ -175,15 +182,79 @@ export function buildMapSyncPlan(
   const junctions = mapData.junctions || [];
   const unsyncedItems: UnsyncedItem[] = [];
 
-  // Helper canonical key untuk junction topologis
-  const getCanonicalKey = (layerId: number, poleIdx: number): string => {
-    const j = junctions.find(
-      (item) => item.branchLayerId === layerId && item.branchPoleIdx === poleIdx
-    );
-    if (j) {
-      return `canonical_${j.hostLayerId}_pole_${j.hostPoleIdx}`;
+  // Pre-build auto-snap map untuk endpoint antar-layer yang menempel persis (<= 2.5m) tanpa duplikasi jalur sejajar
+  const layerSharedCount = new Map<string, number>();
+  for (let a = 0; a < activeLayers.length; a++) {
+    for (let b = a + 1; b < activeLayers.length; b++) {
+      const la = activeLayers[a];
+      const lb = activeLayers[b];
+      let shared = 0;
+      for (const pa of la.poles) {
+        if (lb.poles.some((pb) => haversineMeters(pa[0], pa[1], pb[0], pb[1]) <= 2.5)) {
+          shared++;
+        }
+      }
+      const key = la.id < lb.id ? `${la.id}|${lb.id}` : `${lb.id}|${la.id}`;
+      layerSharedCount.set(key, shared);
     }
-    return `canonical_${layerId}_pole_${poleIdx}`;
+  }
+
+  // Helper canonical key (mendukung rantai junction bertingkat + endpoint snap antar layer)
+  const resolveJunctionRoot = (layerId: number, poleIdx: number): [number, number] => {
+    let curLayer = layerId;
+    let curIdx = poleIdx;
+    const seen = new Set<string>();
+    while (true) {
+      const k = `${curLayer}_${curIdx}`;
+      if (seen.has(k)) break;
+      seen.add(k);
+      const j = junctions.find(
+        (item) => item.branchLayerId === curLayer && item.branchPoleIdx === curIdx
+      );
+      if (!j) break;
+      curLayer = j.hostLayerId;
+      curIdx = j.hostPoleIdx;
+    }
+    return [curLayer, curIdx];
+  };
+
+  const coLocatedKeyMap = new Map<string, string>();
+  activeLayers.forEach((l) => {
+    l.poles.forEach((p, idx) => {
+      const [rL, rI] = resolveJunctionRoot(l.id, idx);
+      const baseKey = `canonical_${rL}_pole_${rI}`;
+      const rawKey = `${l.id}_${idx}`;
+      if (coLocatedKeyMap.has(rawKey)) return;
+
+      const isEndpoint = idx === 0 || idx === l.poles.length - 1;
+      let matchedKey: string | null = null;
+      if (isEndpoint) {
+        for (const other of activeLayers) {
+          if (other.id === l.id) continue;
+          const pairKey = l.id < other.id ? `${l.id}|${other.id}` : `${other.id}|${l.id}`;
+          // Jangan gabung jalur paralel yang berjalan berhimpitan sepanjang >= 2 tiang
+          if ((layerSharedCount.get(pairKey) || 0) >= 2) continue;
+          for (let oi = 0; oi < other.poles.length; oi++) {
+            const op = other.poles[oi];
+            if (haversineMeters(p[0], p[1], op[0], op[1]) <= 2.5) {
+              const [orL, orI] = resolveJunctionRoot(other.id, oi);
+              const targetBase = `canonical_${orL}_pole_${orI}`;
+              matchedKey = coLocatedKeyMap.get(`${orL}_${orI}`) || targetBase;
+              break;
+            }
+          }
+          if (matchedKey) break;
+        }
+      }
+      coLocatedKeyMap.set(rawKey, matchedKey || baseKey);
+    });
+  });
+
+  const getCanonicalKey = (layerId: number, poleIdx: number): string => {
+    const k = `${layerId}_${poleIdx}`;
+    if (coLocatedKeyMap.has(k)) return coLocatedKeyMap.get(k)!;
+    const [rL, rI] = resolveJunctionRoot(layerId, poleIdx);
+    return `canonical_${rL}_pole_${rI}`;
   };
 
   // 2. Ekstraksi tiang dan gardu dari peta
@@ -235,20 +306,44 @@ export function buildMapSyncPlan(
       l.jenisJaringan.startsWith("SKUTM") ||
       l.jenisJaringan.startsWith("SKTM");
 
+    const branchIdxs = new Set(
+      (mapData.junctions || [])
+        .filter((j) => j.branchLayerId === l.id)
+        .map((j) => j.branchPoleIdx)
+    );
+    const layerPoleTypes = computePoleTypes(
+      l.poles,
+      l.jenisJaringan,
+      l.konstruksiOverrides ?? {},
+      branchIdxs
+    );
+
     l.poles.forEach((p, idx) => {
       const canonicalId = getCanonicalKey(l.id, idx);
-      const isEnd = idx === 0 || idx === l.poles.length - 1;
-      const posisi: "Tumpu" | "Topang-Sudut" | "Ujung" =
-        l.posisiTiang || (isEnd ? "Ujung" : "Tumpu");
+      const isStart = idx === 0;
+      const isEnd = idx === l.poles.length - 1;
       const mat: "Beton" | "Baja" = (l.materialTiang || "")
         .toLowerCase()
         .includes("baja")
         ? "Baja"
         : "Beton";
 
+      const hostJunction = (mapData.junctions || []).find(
+        (j) => j.hostLayerId === l.id && j.hostPoleIdx === idx
+      );
+      const isBranch = branchIdxs.has(idx);
+      const computedKonst = layerPoleTypes[idx]?.short;
       const konstruksi =
         l.konstruksiOverrides?.[idx] ||
-        (isTM ? (posisi === "Ujung" ? "C2" : "C1") : (posisi === "Ujung" ? "S2" : "S1"));
+        (hostJunction && isTM ? "A3 Branch" : computedKonst) ||
+        (isTM ? (isStart || isEnd ? "A3 Pole" : "A1") : isEnd ? "BDL+DE" : isStart ? "FDE" : "S");
+
+      const posisi: "Tumpu" | "Topang-Sudut" | "Ujung" =
+        isEnd && !isBranch && !hostJunction
+          ? "Ujung"
+          : konstruksi === "2xA3" || konstruksi === "A2" || konstruksi === "LA"
+          ? "Topang-Sudut"
+          : "Tumpu";
 
       const garduCfg = l.gardus?.[idx];
       const schoorCfg = l.schoors?.[idx];
@@ -280,6 +375,47 @@ export function buildMapSyncPlan(
         });
       }
 
+      let resolvedSchoor = schoorCfg;
+      if (resolvedSchoor && resolvedSchoor.rotation === undefined && l.poles.length >= 2) {
+        const midLatRad = (p[0] * Math.PI) / 180;
+        const cosLat = Math.cos(midLatRad);
+        const toScreenVec = (from: [number, number], to: [number, number]) => {
+          const dx = (to[1] - from[1]) * cosLat;
+          const dy = -(to[0] - from[0]);
+          const len = Math.hypot(dx, dy) || 1;
+          return { x: dx / len, y: dy / len };
+        };
+        let dirX = 0;
+        let dirY = 0;
+        if (idx === 0) {
+          const vNext = toScreenVec(p, l.poles[1]);
+          dirX = -vNext.x;
+          dirY = -vNext.y;
+        } else if (idx === l.poles.length - 1) {
+          const vPrev = toScreenVec(l.poles[idx - 1], p);
+          dirX = vPrev.x;
+          dirY = vPrev.y;
+        } else {
+          const u1 = toScreenVec(p, l.poles[idx - 1]);
+          const u2 = toScreenVec(p, l.poles[idx + 1]);
+          const sumX = u1.x + u2.x;
+          const sumY = u1.y + u2.y;
+          const sumLen = Math.hypot(sumX, sumY);
+          if (sumLen > 0.08) {
+            // Bisector exterior points opposite the concave interior sum
+            dirX = -sumX / sumLen;
+            dirY = -sumY / sumLen;
+          } else {
+            // Nearly collinear: pick outward perpendicular based on offsetSide
+            const sideSign = (l.offsetSide ?? 4) >= 0 ? 1 : -1;
+            dirX = -u2.y * sideSign;
+            dirY = u2.x * sideSign;
+          }
+        }
+        const autoAngle = Math.round(((Math.atan2(dirX, -dirY) * 180) / Math.PI + 360) % 360);
+        resolvedSchoor = { ...resolvedSchoor, rotation: autoAngle };
+      }
+
       if (!mapPolesMap.has(canonicalId)) {
         mapPolesMap.set(canonicalId, {
           canonicalId,
@@ -297,14 +433,29 @@ export function buildMapSyncPlan(
           posisiTiang: posisi,
           konstruksi,
           gardu: garduCfg,
-          schoor: schoorCfg,
+          schoor: resolvedSchoor,
           poleAttributes: l.poleAttributes,
         });
       } else {
-        // Jika sudah ada (junction host), tambahkan gardu/schoor jika ada di branch
+        // Jika sudah ada (junction host atau endpoint snap), gabungkan atribut terkuat
         const existing = mapPolesMap.get(canonicalId)!;
         if (garduCfg && !existing.gardu) existing.gardu = garduCfg;
-        if (schoorCfg && !existing.schoor) existing.schoor = schoorCfg;
+        if (resolvedSchoor && !existing.schoor) existing.schoor = resolvedSchoor;
+        if (l.konstruksiOverrides?.[idx]) {
+          existing.konstruksi = l.konstruksiOverrides[idx];
+        } else {
+          const replaceableCodes = new Set(["S", "FDE", "A1", "BDL+DE", "A3 Pole", ""]);
+          if (
+            replaceableCodes.has(existing.konstruksi) &&
+            konstruksi &&
+            !replaceableCodes.has(konstruksi)
+          ) {
+            existing.konstruksi = konstruksi;
+          }
+        }
+        if (hostJunction && isTM && existing.konstruksi !== "A3 Branch") {
+          existing.konstruksi = "A3 Branch";
+        }
       }
     });
   });
@@ -361,6 +512,13 @@ export function buildMapSyncPlan(
         }
       : undefined;
 
+    const perPoleAttr = pole.poleAttributes?.[pole.poleIdx];
+    const isArresterNet =
+      pole.jenisJaringan.includes("SUTM") || pole.jenisJaringan === "SKUTM";
+    const hasArrester = perPoleAttr?.hasArrester ?? (isArresterNet && !!pole.gardu);
+    const hasGrounding = perPoleAttr?.hasGrounding ?? false;
+    const hasCutOut = perPoleAttr?.hasCutOut ?? !!pole.gardu;
+
     if (!existing) {
       // 🟢 Node Baru (Add)
       const newNode: SchematicNode = {
@@ -371,6 +529,8 @@ export function buildMapSyncPlan(
         type: nodeType,
         x: proj.x,
         y: proj.y,
+        lat: pole.lat,
+        lng: pole.lng,
         label: pole.label,
         kategori: isTM ? "TM" : "TR",
         materialTiang: pole.materialTiang,
@@ -378,6 +538,9 @@ export function buildMapSyncPlan(
         kekuatanTiang: pole.kekuatanTiang,
         posisiTiang: pole.posisiTiang,
         konstruksi: pole.konstruksi,
+        hasArrester,
+        hasGrounding,
+        hasCutOut,
         garduJenis: pole.gardu?.jenis,
         trafoKva: pole.gardu?.trafo ? parseKva(pole.gardu.trafo) : undefined,
         rotationDeg:
@@ -411,11 +574,23 @@ export function buildMapSyncPlan(
         changes.push(`Schoor: ${existing.schoor?.jenis || "-"} → ${pole.schoor.jenis}`);
       }
 
+      const posDiff = syncPositionsFromMap
+        ? Math.hypot(existing.x - proj.x, existing.y - proj.y)
+        : 0;
+      if (posDiff > 4) {
+        changes.push("Posisi & belokan diselaraskan ke koordinat peta");
+      }
+      if (existing.posisiTiang !== pole.posisiTiang) {
+        changes.push(`Posisi tiang: ${existing.posisiTiang || "-"} → ${pole.posisiTiang}`);
+      }
+
       const updatedNode: SchematicNode = {
         ...existing,
-        // PERTAHANKAN POSISI X/Y DAN OFFSET/ROTASI USER
-        x: existing.x,
-        y: existing.y,
+        // Selaraskan ke posisi Peta (North=UP 1:1) saat syncPositionsFromMap aktif
+        x: syncPositionsFromMap ? proj.x : existing.x,
+        y: syncPositionsFromMap ? proj.y : existing.y,
+        lat: pole.lat,
+        lng: pole.lng,
         offsetX: existing.offsetX ?? (pole.gardu?.offsetX || 0),
         offsetY: existing.offsetY ?? (pole.gardu?.offsetY || 0),
         rotationDeg: existing.rotationDeg ?? (pole.gardu?.rotationDeg || 0),
@@ -427,6 +602,9 @@ export function buildMapSyncPlan(
         kekuatanTiang: pole.kekuatanTiang,
         posisiTiang: pole.posisiTiang,
         konstruksi: pole.konstruksi,
+        hasArrester: hasArrester || existing.hasArrester,
+        hasGrounding: hasGrounding || existing.hasGrounding,
+        hasCutOut: hasCutOut || existing.hasCutOut,
         garduJenis: pole.gardu?.jenis,
         trafoKva: pole.gardu?.trafo ? parseKva(pole.gardu.trafo) : existing.trafoKva,
         schoor: schoorData,
@@ -539,6 +717,70 @@ export function buildMapSyncPlan(
     }
   });
 
+  // Ekstraksi kabel penghubung antar-layer (connections) jika ada
+  const mapConnections = (
+    mapData as { connections?: { id: number; from: [number, number]; to: [number, number] }[] }
+  ).connections || [];
+  if (mapConnections.length > 0) {
+    const allPolesList = Array.from(mapPolesMap.values());
+    const findClosestSourceId = (coord: [number, number]): string | undefined => {
+      let bestId: string | undefined;
+      let bestDist = Infinity;
+      for (const pl of allPolesList) {
+        const d = haversineMeters(coord[0], coord[1], pl.lat, pl.lng);
+        if (d < bestDist) {
+          bestDist = d;
+          bestId = pl.sourceId;
+        }
+      }
+      return bestDist <= 25 ? bestId : undefined;
+    };
+
+    mapConnections.forEach((conn) => {
+      const fromSrc = findClosestSourceId(conn.from);
+      const toSrc = findClosestSourceId(conn.to);
+      if (!fromSrc || !toSrc || fromSrc === toSrc) return;
+      const alreadyExists = mapSpans.some(
+        (s) =>
+          (s.fromSourceId === fromSrc && s.toSourceId === toSrc) ||
+          (s.fromSourceId === toSrc && s.toSourceId === fromSrc)
+      );
+      if (alreadyExists) return;
+      const dist = Math.max(1, Math.round(haversineMeters(conn.from[0], conn.from[1], conn.to[0], conn.to[1])));
+      const fromPoleMeta = allPolesList.find((pl) => pl.sourceId === fromSrc);
+      const firstLayer = activeLayers[0];
+      mapSpans.push({
+        sourceId: `map_conn_${conn.id}`,
+        fromSourceId: fromSrc,
+        toSourceId: toSrc,
+        lengthM: dist,
+        jenisJaringan: fromPoleMeta?.jenisJaringan || firstLayer?.jenisJaringan || "SUTM",
+        konduktorJenis: "AAAC/S",
+        kondukturUkuran: firstLayer?.kondukturUkuran || 70,
+        statusJaringan: fromPoleMeta?.statusJaringan || firstLayer?.statusJaringan || "Perluasan",
+      });
+    });
+  }
+
+  // Normalisasi status "Ujung" / "BDL+DE" pada node sambungan yang punya >= 2 jalur terhubung
+  const spanDegree = new Map<string, number>();
+  mapSpans.forEach((s) => {
+    spanDegree.set(s.fromSourceId, (spanDegree.get(s.fromSourceId) || 0) + 1);
+    spanDegree.set(s.toSourceId, (spanDegree.get(s.toSourceId) || 0) + 1);
+  });
+  candidateNodes.forEach((cn) => {
+    if (!cn.sourceId) return;
+    const deg = spanDegree.get(cn.sourceId) || 0;
+    if (deg >= 2 && cn.posisiTiang === "Ujung") {
+      cn.posisiTiang = cn.konstruksi === "LA" || cn.konstruksi === "2xA3" || cn.konstruksi === "A2"
+        ? "Topang-Sudut"
+        : "Tumpu";
+      if (cn.konstruksi === "BDL+DE") {
+        cn.konstruksi = "LA";
+      }
+    }
+  });
+
   // 6. Cocokkan edges skematik
   const currentEdgesBySourceId = new Map<string, SchematicEdge>();
   const manualEdges: SchematicEdge[] = [];
@@ -588,6 +830,7 @@ export function buildMapSyncPlan(
         toNodeId,
         lengthM: span.lengthM,
         jenisJaringan: span.jenisJaringan,
+        statusJaringan: span.statusJaringan,
         konduktorJenis: span.konduktorJenis,
         kondukturUkuran: span.kondukturUkuran,
       };
@@ -601,6 +844,9 @@ export function buildMapSyncPlan(
       if (existingEdge.jenisJaringan !== span.jenisJaringan) {
         changes.push(`Jenis: ${existingEdge.jenisJaringan} → ${span.jenisJaringan}`);
       }
+      if (existingEdge.statusJaringan !== span.statusJaringan) {
+        changes.push(`Status: ${existingEdge.statusJaringan || "-"} → ${span.statusJaringan}`);
+      }
 
       const updatedEdge: SchematicEdge = {
         ...existingEdge,
@@ -609,6 +855,7 @@ export function buildMapSyncPlan(
         type: edgeType,
         lengthM: span.lengthM,
         jenisJaringan: span.jenisJaringan,
+        statusJaringan: span.statusJaringan,
         konduktorJenis: span.konduktorJenis,
         kondukturUkuran: span.kondukturUkuran,
       };

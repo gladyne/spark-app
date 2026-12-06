@@ -3,7 +3,6 @@
 import React, { useState } from "react";
 import type { MapSyncPlan, SparkMapSyncPayload } from "../../../lib/schematic/mapSyncEngine";
 import { buildMapSyncPlan } from "../../../lib/schematic/mapSyncEngine";
-import { tidySchematicLayout } from "../../../lib/schematic/autoLayoutEngine";
 import type { SchematicData } from "../../../types/schematic";
 import { formatRupiah } from "../../sidebar/RabSummaryPanel";
 
@@ -28,7 +27,7 @@ export default function MapSyncModal({
   const [deleteRemovedNodes, setDeleteRemovedNodes] = useState(false);
   const [excludedDeleteNodeIds, setExcludedDeleteNodeIds] = useState<Set<string>>(new Set());
   const [activeTab, setActiveTab] = useState<TabType>("changes");
-  const [autoTidyLayout, setAutoTidyLayout] = useState(true);
+  const [syncPositionsFromMap, setSyncPositionsFromMap] = useState(true);
 
   if (!open) return null;
 
@@ -37,6 +36,7 @@ export default function MapSyncModal({
     includeDraft,
     deleteRemovedNodes,
     excludedDeleteNodeIds,
+    syncPositionsFromMap,
   });
 
   const totalAdded = plan.toAddNodes.length + plan.toAddEdges.length;
@@ -57,14 +57,8 @@ export default function MapSyncModal({
   };
 
   const handleConfirmApply = () => {
-    let finalSchematic = plan.candidateSchematic;
-    let extraMsg = "";
-    if (autoTidyLayout) {
-      finalSchematic = tidySchematicLayout(finalSchematic);
-      extraMsg = " Layout otomatis dirapikan ke Single Line Diagram.";
-    }
-    const summaryMsg = `Sinkronisasi berhasil: ${plan.toAddNodes.length} tiang baru, ${plan.toAddEdges.length} kabel, ${plan.toUpdateNodes.length} diperbarui.${extraMsg}`;
-    onApply(finalSchematic, summaryMsg);
+    const summaryMsg = `Sinkronisasi berhasil: ${plan.toAddNodes.length} tiang baru, ${plan.toAddEdges.length} kabel, ${plan.toUpdateNodes.length} diperbarui.`;
+    onApply(plan.candidateSchematic, summaryMsg);
     onClose();
   };
 
@@ -528,16 +522,16 @@ export default function MapSyncModal({
             Batal
           </button>
 
-          <div className="flex items-center gap-3">
-            <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-amber-300 select-none bg-amber-950/40 border border-amber-500/40 px-3 py-1.5 rounded-xl hover:bg-amber-950/60 transition">
+          <div className="flex items-center gap-2 flex-wrap">
+            <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-cyan-300 select-none bg-cyan-950/40 border border-cyan-500/40 px-3 py-1.5 rounded-xl hover:bg-cyan-950/60 transition">
               <input
-                id="toggle-auto-tidy-sync"
+                id="toggle-sync-map-positions"
                 type="checkbox"
-                checked={autoTidyLayout}
-                onChange={(e) => setAutoTidyLayout(e.target.checked)}
-                className="w-4 h-4 rounded text-amber-500 focus:ring-amber-400 cursor-pointer"
+                checked={syncPositionsFromMap}
+                onChange={(e) => setSyncPositionsFromMap(e.target.checked)}
+                className="w-4 h-4 rounded text-cyan-500 focus:ring-cyan-400 cursor-pointer"
               />
-              <span>✨ Rapikan layout otomatis (Single Line Diagram)</span>
+              <span>📍 Ikuti bentuk &amp; belokan persis Peta</span>
             </label>
 
             <button

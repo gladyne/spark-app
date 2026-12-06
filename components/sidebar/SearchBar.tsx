@@ -6,6 +6,7 @@ interface Props {
   setSearchInput: (v: string) => void;
   searchResults: any[];
   isSearching: boolean;
+  searchError?: string | null;
   searchFocused: boolean;
   setSearchFocused: (v: boolean) => void;
   activeResultIdx: number;
@@ -20,7 +21,7 @@ interface Props {
 }
 
 export default function SearchBar({
-  searchInput, setSearchInput, searchResults, isSearching,
+  searchInput, setSearchInput, searchResults, isSearching, searchError,
   searchFocused, setSearchFocused, activeResultIdx, setActiveResultIdx,
   onSelectLocation, onKeyDown, onClearSearch,
   canUndo, canRedo, onUndo, onRedo,
@@ -63,12 +64,12 @@ export default function SearchBar({
             <svg className="w-5 h-5 text-gray-400 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
               <circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/>
             </svg>
-            <input type="text" placeholder="Cari lokasi, jalan, atau koordinat..."
+            <input type="text" placeholder="Cari lokasi, jalan, koordinat, atau link Google Maps..."
               className="flex-1 text-sm text-gray-800 placeholder-gray-400 outline-none bg-transparent"
               value={searchInput}
               onChange={e => { setSearchInput(e.target.value); setSearchFocused(true); }}
               onFocus={() => setSearchFocused(true)}
-              onBlur={() => setTimeout(() => setSearchFocused(false), 150)}
+              onBlur={() => setTimeout(() => setSearchFocused(false), 180)}
               onKeyDown={onKeyDown}
             />
             {isSearching && (
@@ -115,8 +116,17 @@ export default function SearchBar({
         )}
 
         {searchFocused && searchInput.trim().length >= 2 && !isSearching && searchResults.length === 0 && (
-          <div className="border-t border-gray-100 px-4 py-4 text-center rounded-b-2xl">
-            <p className="text-sm text-gray-400">Tidak ada hasil ditemukan</p>
+          <div className="border-t border-gray-100 px-4 py-3.5 text-center rounded-b-2xl space-y-1">
+            {searchError ? (
+              <p className="text-xs font-medium text-amber-600">{searchError}</p>
+            ) : (
+              <>
+                <p className="text-sm text-gray-500 font-medium">Tidak ada hasil ditemukan</p>
+                <p className="text-[11px] text-gray-400">
+                  Tip: Coba kata kunci lebih singkat (mis. &quot;Gudang BULOG&quot;), atau tempel koordinat / link Google Maps.
+                </p>
+              </>
+            )}
           </div>
         )}
         </div> {/* end search card */}

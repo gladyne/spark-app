@@ -1,3 +1,10 @@
+import type { SchematicData, SurveyFormData } from "../types/schematic";
+import {
+  buildSceneFromSchematicData,
+  exportVectorSceneToPdf,
+  exportVectorSceneToPng,
+  type VectorKopMeta,
+} from "./vectorSchematicPdf";
 import html2canvas from "html2canvas";
 
 export async function exportSchematicToPdf(
@@ -49,4 +56,48 @@ export async function exportSchematicToPng(
   link.download = `${cleanTitle || "Gambar_Kerja_PLN"}_${Date.now()}.png`;
   link.href = canvas.toDataURL("image/png");
   link.click();
+}
+
+function buildA4ExportFilename(
+  schematic: SchematicData,
+  surveyData: SurveyFormData | undefined,
+  ext: "pdf" | "png"
+): string {
+  const rawTitle =
+    surveyData?.kop?.namaPekerjaan ||
+    schematic?.kop?.namaPekerjaan ||
+    "Skematik_PLN";
+  const safe = rawTitle
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 60) || "Skematik_PLN";
+  const dateStr = new Date().toISOString().slice(0, 10);
+  return `SKEMATIK_A4_${safe}_${dateStr}.${ext}`;
+}
+
+/**
+ * Ekspor skematik A4 Landscape murni berbasis vektor PDF (standar PLN).
+ * Menggambar persis sesuai posisi/belokan di kanvas skematik tanpa kehilangan resolusi.
+ */
+export async function exportSchematicVectorA4Pdf(
+  schematic: SchematicData,
+  surveyData?: SurveyFormData,
+  kopOverrides?: Partial<VectorKopMeta>
+): Promise<void> {
+  const scene = buildSceneFromSchematicData(schematic, surveyData, kopOverrides);
+  await exportVectorSceneToPdf(scene, buildA4ExportFilename(schematic, surveyData, "pdf"));
+}
+
+/**
+ * Ekspor skematik A4 Landscape PNG beresolusi tinggi (300 DPI / 3508×2480 px)
+ * dari scene vektor yang identik dengan hasil PDF.
+ */
+export async function exportSchematicVectorA4Png(
+  schematic: SchematicData,
+  surveyData?: SurveyFormData,
+  kopOverrides?: Partial<VectorKopMeta>
+): Promise<void> {
+  const scene = buildSceneFromSchematicData(schematic, surveyData, kopOverrides);
+  await exportVectorSceneToPng(scene, buildA4ExportFilename(schematic, surveyData, "png"));
 }

@@ -178,23 +178,31 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
           Boolean(data.connections && data.connections.length > 0) || 
           Boolean(data.junctions && data.junctions.length > 0);
 
-        if (hasSavedAssets || proj.mapCenter) {
+        // API project baru memberi mapCenter default Kalimantan [-0.7893, 113.9213].
+        // Jangan anggap koordinat default itu sebagai posisi kustom yang memblokir GPS lokasi user.
+        const isDefaultIndoCenter =
+          Array.isArray(proj.mapCenter) &&
+          proj.mapCenter.length >= 2 &&
+          Math.abs(Number(proj.mapCenter[0]) - (-0.7893)) < 0.02 &&
+          Math.abs(Number(proj.mapCenter[1]) - 113.9213) < 0.02;
+        const hasCustomMapCenter = Boolean(proj.mapCenter && !isDefaultIndoCenter);
+
+        if (hasSavedAssets || hasCustomMapCenter) {
           hasExistingAssetsRef.current = true;
           hasLoadedProjectDataRef.current = true;
 
           // Jika ada tiang dan mapRef siap, auto-fit ke bounds data aset
           if (allPoles.length > 0 && mapRef.current) {
             mapRef.current.fitBounds(L.latLngBounds(allPoles), { padding: [50, 50], maxZoom: 18 });
-          } else if (proj.mapCenter) {
+          } else if (hasCustomMapCenter) {
             if (proj.mapZoom) setFlyZoom(proj.mapZoom);
             setFlyTarget(proj.mapCenter);
           }
         } else {
-          // Project kosong/baru yang tersimpan di DB
+          // Project kosong/baru: arahkan ke lokasi GPS user saat ini
           hasExistingAssetsRef.current = false;
           hasLoadedProjectDataRef.current = true;
 
-          // Jika GPS user sudah didapat sebelumnya, arahkan ke posisi GPS
           if (userLocationRef.current) {
             const p = userLocationRef.current;
             mapCenterRef.current = p;
@@ -506,7 +514,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
 
   // ─── Search hook ──────────────────────────────────────────────────────────
   const mapCenterRef = useRef<[number, number]>([-0.7893, 113.9213]);
-  const { searchInput, setSearchInput, searchResults, isSearching, searchFocused, setSearchFocused,
+  const { searchInput, setSearchInput, searchResults, isSearching, searchError, searchFocused, setSearchFocused,
     activeResultIdx, setActiveResultIdx, flyTarget, setFlyTarget, flyZoom, setFlyZoom,
     handleSelectLocation, handleSearchKeyDown, searchPin, clearSearchPin } = useSearch(mapCenterRef);
 
@@ -711,47 +719,69 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     if (selectedSchoorIdx !== null) setTempSchoor(schoors[selectedSchoorIdx] || effectiveSchoors[selectedSchoorIdx] || { jenis: "Treck" });
   }, [selectedSchoorIdx, schoors]);
 
-  // ─── Auto-locate GPS saat mount (hanya untuk project baru/kosong) ──────────
-  useEffect(() => {
-    if (typeof window === "undefined" || !("geolocation" in navigator)) return;
+  const [isLocatingUser, setIsLocatingUser] = useState(false);
+
+  const locateCurrentUser = useCallback((forceFly: boolean) => {
+    if (typeof window === "undefined" || !("geolocation" in navigator)) {
+      if (forceFly) alert("Browser Anda tidak mendukung fitur geolokasi/GPS.");
+      return;
+    }
+
+    if (forceFly) setIsLocatingUser(true);
 
     const handleSuccess = (pos: GeolocationPosition) => {
       const coords: [number, number] = [pos.coords.latitude, pos.coords.longitude];
       setUserLocation(coords);
+      if (forceFly) setIsLocatingUser(false);
 
-      // Auto-pan/zoom HANYA jika project baru/kosong (tanpa data aset yang ada)
       const hasAssets = hasExistingAssetsRef.current ||
         savedLayersRef.current.length > 0 ||
         polesRef.current.length > 0;
 
-      if (!hasAssets && hasLoadedProjectDataRef.current) {
+      if (forceFly || (!hasAssets && hasLoadedProjectDataRef.current)) {
         mapCenterRef.current = coords;
-        setFlyZoom(16);
+        const targetZoom = forceFly ? 17 : 16;
+        setFlyZoom(targetZoom);
         setFlyTarget(coords);
         if (mapRef.current) {
-          mapRef.current.flyTo(coords, 16, { duration: 1.5 });
+          mapRef.current.flyTo(coords, targetZoom, { duration: 1.2 });
         }
       }
     };
 
-    // Panggil navigator.geolocation.getCurrentPosition()
-    // Coba enableHighAccuracy: true (timeout 5s); jika gagal timeout/unavailable, fallback ke low accuracy
+    const handleFinalError = (err: GeolocationPositionError) => {
+      if (forceFly) {
+        setIsLocatingUser(false);
+        const msg = err.code === err.PERMISSION_DENIED
+          ? "Izin lokasi/GPS ditolak oleh browser. Aktifkan izin lokasi di ikon gembok/alamat browser."
+          : "Gagal mendapatkan lokasi GPS saat ini. Pastikan layanan lokasi aktif.";
+        alert(msg);
+      } else {
+        console.warn("GPS Geolocation notice:", err.message);
+      }
+    };
+
     navigator.geolocation.getCurrentPosition(
       handleSuccess,
       (err) => {
         if (err.code === err.TIMEOUT || err.code === err.POSITION_UNAVAILABLE) {
           navigator.geolocation.getCurrentPosition(
             handleSuccess,
-            (err2) => console.warn("GPS Geolocation fallback notice:", err2.message),
-            { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 }
+            handleFinalError,
+            { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 }
           );
         } else {
-          console.warn("User menolak akses lokasi atau error:", err.message);
+          handleFinalError(err);
         }
       },
-      { enableHighAccuracy: true, timeout: 5000, maximumAge: 60000 }
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 }
     );
   }, []);
+
+  // ─── Auto-locate GPS saat mount (hanya untuk project baru/kosong) ──────────
+  useEffect(() => {
+    locateCurrentUser(false);
+  }, [locateCurrentUser]);
 
   // ─── Keyboard shortcuts: Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z ─────────────────
   const undoRef = useRef(handleUndo);
@@ -1782,7 +1812,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
 
         <SearchBar
           searchInput={searchInput} setSearchInput={setSearchInput}
-          searchResults={searchResults} isSearching={isSearching}
+          searchResults={searchResults} isSearching={isSearching} searchError={searchError}
           searchFocused={searchFocused} setSearchFocused={setSearchFocused}
           activeResultIdx={activeResultIdx} setActiveResultIdx={setActiveResultIdx}
           onSelectLocation={handleSelectLocation} onKeyDown={handleSearchKeyDown}
@@ -1790,6 +1820,25 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
           canUndo={history.length > 0} canRedo={redoStack.length > 0}
           onUndo={handleUndo} onRedo={handleRedo}
         />
+
+        {/* Tombol Fokus ke Lokasi GPS User Saat Ini */}
+        <button
+          type="button"
+          onClick={() => locateCurrentUser(true)}
+          disabled={isLocatingUser}
+          title="Arahkan peta ke lokasi saya saat ini (GPS)"
+          className="absolute top-[94px] left-[10px] z-[500] w-[30px] h-[30px] bg-white hover:bg-blue-50 text-slate-700 hover:text-blue-600 border-2 border-black/20 rounded shadow-sm flex items-center justify-center transition-colors cursor-pointer disabled:opacity-60"
+        >
+          {isLocatingUser ? (
+            <span className="w-3.5 h-3.5 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
+          ) : (
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.2}>
+              <circle cx="12" cy="12" r="3" />
+              <path strokeLinecap="round" d="M12 2v3m0 14v3M2 12h3m14 0h3" />
+              <circle cx="12" cy="12" r="7" strokeOpacity={0.6} />
+            </svg>
+          )}
+        </button>
 
         <MapContainer center={[-0.7893, 113.9213]} zoom={5} maxZoom={22} className="h-full w-full" ref={mapRef}>
           <LayersControl position="topright">
@@ -2279,7 +2328,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
             <div className="flex items-center gap-1.5">
               {/* Mode Skematik Link */}
               <button 
-                onClick={() => window.location.href = projectId ? `/schematic?project=${projectId}` : "/schematic"}
+                onClick={() => window.location.href = projectId ? `/schematic?project=${projectId}&from=map` : "/schematic?from=map"}
                 className="px-2.5 py-1.5 bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 rounded-lg text-xs font-bold transition-colors flex items-center gap-1 cursor-pointer shadow-xs"
                 title="Buka Mode Gambar Skematik (Canvas SLD & Kop PLN)"
               >
@@ -2392,9 +2441,14 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
               if (poles.length === 0 && savedLayers.length === 0) return;
               setIsPdfLoading(true);
               try {
-                const projectTitle = savedLayers.length > 0
+                const cleanProjectName =
+                  projectName && projectName !== "Memuat Project..."
+                    ? projectName.trim()
+                    : "";
+                const fallbackTitle = savedLayers.length > 0
                   ? savedLayers.map(l => l.label).join(" + ")
                   : `${statusJaringan} ${jenisJaringan}`;
+                const projectTitle = cleanProjectName || fallbackTitle;
 
                 // Build LayerDrawData for each layer (active draft + saved)
                 const layers = [
@@ -2403,6 +2457,13 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                     poles, line,
                     poleTypes: computePoleTypes(poles, jenisJaringan, konstruksiOverrides, activeBranchIdxs),
                     jenisJaringan, statusJaringan,
+                    materialTiang,
+                    tinggiTiang,
+                    kondukturUkuran,
+                    offsetSide,
+                    gardus,
+                    schoors: effectiveSchoors,
+                    poleData,
                   }] : []),
                   ...savedLayers.map(l => {
                     const branchIdxs = new Set(
@@ -2413,6 +2474,12 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                       poles: l.poles, line: l.line,
                       poleTypes: computePoleTypes(l.poles, l.jenisJaringan, l.konstruksiOverrides ?? {}, branchIdxs),
                       jenisJaringan: l.jenisJaringan, statusJaringan: l.statusJaringan,
+                      materialTiang: l.materialTiang,
+                      tinggiTiang: l.tinggiTiang,
+                      kondukturUkuran: l.kondukturUkuran,
+                      offsetSide: l.offsetSide,
+                      gardus: l.gardus,
+                      schoors: l.schoors,
                     };
                   }),
                 ];
@@ -2424,6 +2491,8 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                   tinggiTiang, materialTiang, jarakGawang, kondukturUkuran,
                   activeBranchCount: activeBranchIdxs.size,
                   savedLayerStats,
+                  connections,
+                  junctions,
                 });
               } catch (err) {
                 console.error("[exportPdf] error:", err);

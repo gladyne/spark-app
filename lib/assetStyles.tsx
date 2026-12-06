@@ -124,7 +124,11 @@ export const ASSET_COLORS = {
 /**
  * Mendapatkan style garis kabel persis SparkMap.tsx & layerColors.ts
  */
-export function getCableStyle(jenisJaringan: string = "SUTM", isExisting: boolean = false) {
+export function getCableStyle(
+  jenisJaringan: string = "SUTM",
+  isExisting: boolean = false,
+  statusJaringan?: string
+) {
   const jj = jenisJaringan.toUpperCase();
 
   if (isExisting) {
@@ -145,12 +149,19 @@ export function getCableStyle(jenisJaringan: string = "SUTM", isExisting: boolea
   if (jj === "SKTR") {
     return { stroke: "#15803d", strokeDasharray: undefined, strokeWidth: 3.5 };
   }
+  if (jj.includes("SKUTR") && statusJaringan === "Perluasan") {
+    return {
+      stroke: SPARK_ASSET_COLORS.CABLE.sutmRencana,
+      strokeDasharray: "8, 8",
+      strokeWidth: 3.2,
+    };
+  }
   if (jj.includes("TR") || jj.includes("SKUTR") || jj.includes("SUTR")) {
     return { stroke: "#15803d", strokeDasharray: "8, 8", strokeWidth: 3.2 };
   }
 
-  // SUTM Rencana (Merah atau Biru TM)
-  return { stroke: "#dc2626", strokeDasharray: undefined, strokeWidth: 3.2 };
+  // SUTM Rencana (Biru TM - konsisten dengan toolbar, legenda, dan peta)
+  return { stroke: SPARK_ASSET_COLORS.CABLE.sutmRencana, strokeDasharray: undefined, strokeWidth: 3.2 };
 }
 
 /**

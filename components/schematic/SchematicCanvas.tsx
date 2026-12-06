@@ -37,7 +37,6 @@ import {
   type PageBoundary,
   DRAWING_BOX_DIMS,
 } from "../../lib/schematic/paginationEngine";
-import { tidySchematicLayout } from "../../lib/schematic/autoLayoutEngine";
 
 /**
  * Geometry Helpers untuk Mode Seleksi Multi (Rectangle, Polygon, Lasso, Circle)
@@ -110,42 +109,99 @@ function getRoofColors(baseColor: string) {
  * Collision Detection & Dynamic Stagger Layout untuk Label Node
  * Mencegah label saling bertumpuk ketika jarak komponen berdekatan (< 75px)
  */
-function computeNodeLabelOffsets(nodes: SchematicNode[]): Record<string, { dx: number; dy: number }> {
+function computeNodeLabelOffsets(
+  nodes: SchematicNode[],
+  edges: SchematicEdge[] = []
+): Record<string, { dx: number; dy: number }> {
   const result: Record<string, { dx: number; dy: number }> = {};
 
-  // Posisi dasar label tepat di bawah simbol
+  const nodeMap = new Map<string, SchematicNode>();
+  nodes.forEach((n) => nodeMap.set(n.id, n));
+  const neighborsMap = new Map<string, SchematicNode[]>();
+  edges.forEach((e) => {
+    const fn = nodeMap.get(e.fromNodeId);
+    const tn = nodeMap.get(e.toNodeId);
+    if (fn && tn) {
+      if (!neighborsMap.has(fn.id)) neighborsMap.set(fn.id, []);
+      if (!neighborsMap.has(tn.id)) neighborsMap.set(tn.id, []);
+      neighborsMap.get(fn.id)!.push(tn);
+      neighborsMap.get(tn.id)!.push(fn);
+    }
+  });
+
+  // Posisi dasar mempertimbangkan arah garis/belokan agar tidak menabrak kabel vertikal/diagonal
   for (const n of nodes) {
     const isPortal = n.type === "gardu" && (n.garduJenis === "Portal" || !n.garduJenis);
-    result[n.id] = {
-      dx: isPortal ? -10 : 0,
-      dy: 16,
-    };
+    const nbs = neighborsMap.get(n.id) || [];
+    let dx = isPortal ? -10 : 0;
+    let dy = 16;
+
+    if (nbs.length === 1) {
+      const ux = nbs[0].x - n.x;
+      const uy = nbs[0].y - n.y;
+      const len = Math.hypot(ux, uy) || 1;
+      const nx = ux / len;
+      const ny = uy / len;
+      if (Math.abs(ny) > Math.abs(nx) * 1.15) {
+        // Jalur vertikal ke atas/bawah: tempatkan di sisi ujung berlawanan arah kabel
+        dx = isPortal ? -10 : 0;
+        dy = ny > 0 ? -24 : 18;
+      }
+    } else if (nbs.length >= 2) {
+      let sx = 0;
+      let sy = 0;
+      let verticalCount = 0;
+      nbs.forEach((nb) => {
+        const vx = nb.x - n.x;
+        const vy = nb.y - n.y;
+        const len = Math.hypot(vx, vy) || 1;
+        sx += vx / len;
+        sy += vy / len;
+        if (Math.abs(vy) > Math.abs(vx) * 1.15) verticalCount++;
+      });
+      const sLen = Math.hypot(sx, sy);
+      if (sLen > 0.18) {
+        // Titik belokan/cabang: arahkan keluar sisi cembung (anti-sudut)
+        const outX = -sx / sLen;
+        const outY = -sy / sLen;
+        dx = Math.round(outX * 26) + (isPortal ? -6 : 0);
+        dy = Math.round(outY * 20) + (outY > 0.35 ? 6 : outY < -0.35 ? -6 : 2);
+      } else if (verticalCount >= 2) {
+        // Segmen vertikal lurus: geser ke kiri tiang agar tidak menutup kabel vertikal
+        dx = -28;
+        dy = 2;
+      }
+    }
+
+    result[n.id] = { dx, dy };
   }
 
-  // Sort nodes kiri ke kanan untuk urutan stagger teratur
-  const sorted = [...nodes].sort((a, b) => a.x - b.x);
+  // Sort nodes kiri ke kanan untuk urutan stagger teratur bila berdekatan
+  const sorted = [...nodes].sort((a, b) => a.x - b.x || a.y - b.y);
 
   for (let i = 0; i < sorted.length; i++) {
     const curr = sorted[i];
 
     for (let j = 0; j < i; j++) {
       const prev = sorted[j];
-      const distX = Math.abs(curr.x - prev.x);
-      const distY = Math.abs(curr.y - prev.y);
+      const distX = Math.abs(curr.x + result[curr.id].dx - (prev.x + result[prev.id].dx));
+      const distY = Math.abs(curr.y + result[curr.id].dy - (prev.y + result[prev.id].dy));
 
-      // Jika jarak X < 75px dan Y < 45px (berdekatan pada rantai horizontal yang sama)
-      if (distX < 75 && distY < 45) {
-        // Stagger vertikal bergantian: jika prev di 16, curr turun ke 36
-        if (result[prev.id].dy <= 18) {
-          result[curr.id].dy = 36;
-        } else if (result[prev.id].dy >= 34) {
-          result[curr.id].dy = 16;
-        }
-
-        // Jika jarak horizontal sangat sempit (< 50px), beri dorongan ke kiri/kanan
-        if (distX < 50) {
-          result[prev.id].dx -= 8;
-          result[curr.id].dx += 8;
+      if (distX < 62 && distY < 32) {
+        if (Math.abs(curr.y - prev.y) > Math.abs(curr.x - prev.x)) {
+          // Berdekatan vertikal -> selang-seling kanan/kiri
+          result[curr.id].dx = result[prev.id].dx <= 0 ? 28 : -28;
+          result[curr.id].dy = 2;
+        } else {
+          if (result[prev.id].dy <= 18) {
+            result[curr.id].dy = 36;
+          } else if (result[prev.id].dy >= 34) {
+            result[curr.id].dy = 16;
+          }
+          if (Math.abs(curr.x - prev.x) < 48) {
+            result[prev.id].dx -= 8;
+            result[curr.id].dx += 8;
+          }
         }
       }
     }
@@ -201,7 +257,7 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
 ) {
   const { nodes, edges } = schematic;
   const obstacles = useMemo(() => schematic.obstacles || [], [schematic.obstacles]);
-  const labelOffsets = useMemo(() => computeNodeLabelOffsets(nodes), [nodes]);
+  const labelOffsets = useMemo(() => computeNodeLabelOffsets(nodes, edges), [nodes, edges]);
 
   const [activeTool, setActiveTool] = useState<ActiveTool>("select");
   const [selectedNodeIds, setSelectedNodeIds] = useState<Set<string>>(new Set());
@@ -2715,21 +2771,6 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
               <span className="hidden sm:inline">Redo</span>
             </button>
 
-            {/* Tombol Rapikan Layout (Task 3 & 4) */}
-            <button
-              id="btn-canvas-tidy-layout"
-              onClick={() => {
-                if (schematic.nodes && schematic.nodes.length > 0) {
-                  pushState(tidySchematicLayout(schematic));
-                }
-              }}
-              className="px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 bg-amber-600 hover:bg-amber-500 text-white transition cursor-pointer shadow-xs"
-              title="Rapikan tata letak rantai tiang menjadi Single Line Diagram NTS berjarak seragam & rapi (Task 3 & 4)"
-            >
-              <span>✨</span>
-              <span className="hidden lg:inline">Rapikan Layout</span>
-            </button>
-
             <div className="h-5 w-px bg-slate-700 mx-0.5" />
 
             {/* Grid Snap Toggle & Size */}
@@ -2965,19 +3006,19 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
             </div>
           )}
 
-          {/* Floating Warning: Aset di luar frame gambar (Mode 1 Lembar) */}
+          {/* Info opsional: aset di luar area panduan 1200x500 (tetap ikut export otomatis) */}
           {pagination.totalPages <= 1 && hasOutsideNodes && !isPrinting && (
-            <div className="absolute top-12 left-1/2 -translate-x-1/2 z-30 bg-red-950/95 text-red-200 border border-red-500/80 px-4 py-2 rounded-xl text-xs font-bold shadow-2xl flex items-center gap-3 backdrop-blur-sm animate-in fade-in slide-in-from-top-2">
-              <span className="text-base animate-pulse">⚠️</span>
+            <div className="absolute top-12 left-1/2 -translate-x-1/2 z-30 bg-slate-900/90 text-slate-200 border border-sky-500/50 px-3.5 py-1.5 rounded-xl text-xs font-medium shadow-xl flex items-center gap-3 backdrop-blur-sm animate-in fade-in slide-in-from-top-2">
+              <span className="text-sky-400">ℹ️</span>
               <span>
-                {nodesOutsideFrame.length} aset berada di luar frame gambar (tidak akan masuk hasil export).
+                {nodesOutsideFrame.length} aset di luar panduan awal (akan otomatis di-fit saat export PDF).
               </span>
               <button
                 onClick={handleFitNodesIntoFrame}
-                className="px-2.5 py-1 bg-red-600 hover:bg-red-500 text-white rounded-lg text-xs font-bold transition cursor-pointer shadow-sm"
-                title="Menskalakan dan memusatkan seluruh aset agar pas di dalam frame gambar 1200x500"
+                className="px-2.5 py-1 bg-sky-600 hover:bg-sky-500 text-white rounded-lg text-xs font-bold transition cursor-pointer shadow-sm"
+                title="Menskalakan dan memusatkan seluruh aset agar pas di dalam frame panduan 1200x500"
               >
-                Rapikan ke Dalam Frame
+                Pusatkan ke Panduan
               </button>
             </div>
           )}
@@ -3209,8 +3250,8 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
                         height={DRAWING_FRAME.HEIGHT}
                         fill="#FFFFFF"
                         fillOpacity={0.6}
-                        stroke={hasOutsideNodes ? "#EF4444" : "#94A3B8"}
-                        strokeWidth={hasOutsideNodes ? 2.5 : 1.5}
+                        stroke={hasOutsideNodes ? "#38BDF8" : "#94A3B8"}
+                        strokeWidth={1.5}
                         strokeDasharray={hasOutsideNodes ? "8 5" : "none"}
                       />
                       <text
@@ -3220,10 +3261,10 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
                         fontSize="10"
                         fontFamily="sans-serif"
                         fontWeight="bold"
-                        fill={hasOutsideNodes ? "#EF4444" : "#94A3B8"}
+                        fill={hasOutsideNodes ? "#0284C7" : "#94A3B8"}
                       >
                         {hasOutsideNodes
-                          ? `⚠️ ${nodesOutsideFrame.length} ASET DI LUAR FRAME GAMBAR`
+                          ? `PANDUAN KANVAS (OTOMATIS FIT SAAT EXPORT • ${nodesOutsideFrame.length} ASET DI LUAR PANDUAN)`
                           : "BATAS AREA GAMBAR CETAK (1200 × 500) — 1 HALAMAN"}
                       </text>
                     </g>
@@ -3257,7 +3298,11 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
 
                 const isSelected = selectedEdgeIds.has(edge.id);
                 const isExist = edge.type === "kabel-existing";
-                const cableStyle = getCableStyle(edge.jenisJaringan || "SUTM", isExist);
+                const cableStyle = getCableStyle(
+                  edge.jenisJaringan || "SUTM",
+                  isExist,
+                  edge.statusJaringan
+                );
 
                 const strokeColor = isSelected ? "#0284c7" : cableStyle.stroke;
                 const strokeWidth = isSelected ? 4.5 : cableStyle.strokeWidth;
@@ -3418,28 +3463,7 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
                       </>
                     )}
 
-                    {/* Visual Warning jika node di luar frame gambar */}
-                    {(node.x < 0 || node.x > DRAWING_FRAME.WIDTH || node.y < 0 || node.y > DRAWING_FRAME.HEIGHT) && !isSelected && (
-                      <g pointerEvents="none">
-                        <circle
-                          r={22}
-                          fill="rgba(239, 68, 68, 0.12)"
-                          stroke="#EF4444"
-                          strokeWidth={1.8}
-                          strokeDasharray="4 3"
-                          className="animate-pulse"
-                        />
-                        <text
-                          x={14}
-                          y={-14}
-                          fontSize="11"
-                          fontWeight="bold"
-                          fill="#EF4444"
-                        >
-                          ⚠️
-                        </text>
-                      </g>
-                    )}
+                    {/* Penanda node di luar frame dihapus karena export otomatis melakukan fit seluruh kanvas */}
 
                     {/* Render Schoor jika terpasang pada tiang ini */}
                     {node.schoor && (

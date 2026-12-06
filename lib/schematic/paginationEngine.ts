@@ -256,7 +256,7 @@ export function calculatePagination({
 }: {
   schematic: SchematicData;
   orientation: "portrait" | "landscape";
-  scaleOption?: "auto" | number;
+  scaleOption?: "auto" | "fit" | number;
   manualPageFrames?: PageBoundary[];
 }): PaginationResult {
   const boxDims = DRAWING_BOX_DIMS[orientation];
@@ -274,19 +274,28 @@ export function calculatePagination({
   // Hitung skala yang dibutuhkan agar seluruh gambar muat dalam 1 halaman
   const scaleFit = Math.min(boxDims.width / contentW, boxDims.height / contentH);
 
-  // Aturan Task 1: Jarak minimum antar-tiang di kertas >= 1.3 x lebar kotak label tiang terbesar
-  const maxLabelWidth = getMaxPoleLabelWidth(nodes);
-  const minInterPoleDist = getMinInterPoleDistance(nodes, edges);
-  const minRequiredDistanceOnPaper = Math.max(55, 1.3 * maxLabelWidth);
+  // Hitung jarak minimum antar-tiang utama (abaikan simbol schoor/box lepas)
+  const structuralNodes = nodes.filter(
+    (n) => !["treck-schoor", "druck-schoor", "kontramast", "box-app"].includes(n.type)
+  );
+  const maxLabelWidth = getMaxPoleLabelWidth(structuralNodes.length > 0 ? structuralNodes : nodes);
+  const minInterPoleDist = getMinInterPoleDistance(
+    structuralNodes.length >= 2 ? structuralNodes : nodes,
+    edges
+  );
+  const minRequiredDistanceOnPaper = Math.max(40, 1.15 * maxLabelWidth);
   const distanceOnPaperAtFit = minInterPoleDist * scaleFit;
 
   let effectiveScale: number;
   let isSinglePage = false;
 
-  if (scaleOption === "auto") {
-    // Jika pada skala "fit" jarak terkecil kurang dari 1.3 x lebar label terbesar,
-    // JANGAN dikecilkan lagi, tetapi pertahankan skala terbaca dan pecah ke beberapa halaman!
-    if (distanceOnPaperAtFit < minRequiredDistanceOnPaper && nodes.length > 1) {
+  if (scaleOption === "fit") {
+    effectiveScale = Math.min(1.5, Math.max(0.15, +scaleFit.toFixed(3)));
+    isSinglePage = true;
+  } else if (scaleOption === "auto") {
+    // Jika jaringan cukup besar & jarak terkecil di kertas fit terlampau rapat,
+    // pecah ke beberapa halaman agar label tetap terbaca
+    if (distanceOnPaperAtFit < minRequiredDistanceOnPaper && structuralNodes.length > 6) {
       const readableScale = +(minRequiredDistanceOnPaper / Math.max(1, minInterPoleDist)).toFixed(3);
       effectiveScale = Math.max(MIN_READABLE_SCALE, readableScale);
       isSinglePage = false;
@@ -303,8 +312,7 @@ export function calculatePagination({
     effectiveScale = scaleOption;
     isSinglePage =
       contentW * effectiveScale <= boxDims.width &&
-      contentH * effectiveScale <= boxDims.height &&
-      minInterPoleDist * effectiveScale >= minRequiredDistanceOnPaper;
+      contentH * effectiveScale <= boxDims.height;
   }
 
   // Jika manual page frames disediakan oleh user di editor, gunakan langsung

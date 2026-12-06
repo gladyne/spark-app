@@ -15,10 +15,9 @@ import SurveyExportModal from "./export/SurveyExportModal";
 import SchematicErrorBoundary from "./SchematicErrorBoundary";
 import MapSyncModal from "./sync/MapSyncModal";
 import type { SparkMapSyncPayload } from "../../lib/schematic/mapSyncEngine";
-import { DRAWING_FRAME } from "../../lib/schematic/mapSyncEngine";
+import { DRAWING_FRAME, buildMapSyncPlan } from "../../lib/schematic/mapSyncEngine";
 import { getDefaultSurveyData, type SurveyFormData } from "../../types/schematic";
 import { calculatePagination } from "../../lib/schematic/paginationEngine";
-import { tidySchematicLayout } from "../../lib/schematic/autoLayoutEngine";
 
 interface Props {
   onSwitchToMap?: () => void;
@@ -426,11 +425,14 @@ const PRESET_29_TIANG_DIAGONAL: SchematicData = {
 const STORAGE_KEY = "spark_schematic_v1";
 
 export default function SchematicWorkspace({ onSwitchToMap, projectId }: Props) {
-  // Inisialisasi schematic state dengan deep merge & migrasi data legacy
+  const storageKey = projectId ? `${STORAGE_KEY}_${projectId}` : STORAGE_KEY;
+  const syncTsKey = `${storageKey}_last_map_sync`;
+
+  // Inisialisasi schematic state terisolasi per proyek (dengan migrasi data aman)
   const [schematic, setSchematic] = useState<SchematicData>(() => {
     if (typeof window !== "undefined") {
       try {
-        const saved = localStorage.getItem(STORAGE_KEY);
+        const saved = localStorage.getItem(storageKey);
         if (saved) {
           const parsed = JSON.parse(saved);
           if (parsed && Array.isArray(parsed.nodes) && Array.isArray(parsed.edges)) {
@@ -492,7 +494,6 @@ export default function SchematicWorkspace({ onSwitchToMap, projectId }: Props) 
   const [isSyncModalOpen, setIsSyncModalOpen] = useState(false);
   const [mapSyncData, setMapSyncData] = useState<SparkMapSyncPayload | null>(null);
   const [syncToast, setSyncToast] = useState<string | null>(null);
-  const [undoCandidate, setUndoCandidate] = useState<SchematicData | null>(null);
 
   const canvasRef = useRef<SchematicCanvasRef>(null);
 
@@ -502,14 +503,117 @@ export default function SchematicWorkspace({ onSwitchToMap, projectId }: Props) 
 
   const printAreaRef = useRef<HTMLDivElement>(null);
 
-  // Simpan ke localStorage saat berubah
+  // Simpan ke localStorage per proyek saat berubah
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(schematic));
+      localStorage.setItem(storageKey, JSON.stringify(schematic));
     } catch (e) {
       console.warn("Gagal menyimpan ke localStorage:", e);
     }
-  }, [schematic]);
+  }, [schematic, storageKey]);
+
+  // Auto-sinkronkan dengan data Peta terbaru bila:
+  // 1) kanvas proyek ini masih kosong, atau
+  // 2) dibuka langsung dari tombol Peta (?from=map) dan peta diperbarui, atau
+  // 3) kanvas masih memakai data sinkron lama (belum memiliki koordinat lat/lng)
+  const autoSyncedOnMountRef = useRef(false);
+  useEffect(() => {
+    if (autoSyncedOnMountRef.current || typeof window === "undefined") return;
+    autoSyncedOnMountRef.current = true;
+
+    const runAutoSync = async () => {
+      let payload: SparkMapSyncPayload | null = null;
+      try {
+        const raw = localStorage.getItem("spark_map_sync_state");
+        if (raw) {
+          const parsed = JSON.parse(raw) as SparkMapSyncPayload;
+          if (!projectId || !parsed.projectId || parsed.projectId === projectId) {
+            payload = parsed;
+          }
+        }
+      } catch (e) {
+        console.warn("Gagal membaca spark_map_sync_state:", e);
+      }
+
+      if ((!payload || (!payload.savedLayers?.length && !payload.draftLayer?.poles?.length)) && projectId) {
+        try {
+          const res = await fetch(`/api/projects/${projectId}`);
+          if (res.ok) {
+            const proj = await res.json();
+            if (proj.data?.savedLayers) {
+              payload = {
+                projectId,
+                projectName: proj.name || "Project Peta",
+                savedLayers: proj.data.savedLayers || [],
+                junctions: proj.data.junctions || [],
+                connections: proj.data.connections || [],
+                draftLayer: null,
+                updatedAt: Date.now(),
+              };
+            }
+          }
+        } catch (e) {
+          console.warn("Gagal memuat project dari API untuk auto-sync:", e);
+        }
+      }
+
+      if (!payload) return;
+      const hasMapAssets = Boolean(
+        (payload.savedLayers && payload.savedLayers.length > 0) ||
+          (payload.draftLayer && payload.draftLayer.poles && payload.draftLayer.poles.length > 0)
+      );
+      if (!hasMapAssets) return;
+
+      const params = new URLSearchParams(window.location.search);
+      const fromMap = params.get("from") === "map";
+      const lastSyncTs = Number(localStorage.getItem(syncTsKey) || "0");
+      const mapUpdatedNewer = Boolean(payload.updatedAt && payload.updatedAt > lastSyncTs);
+
+      const curNodes = schematic.nodes || [];
+      const isEmptyCanvas = curNodes.length === 0;
+      const hasLegacyMapNodes = curNodes.some(
+        (n) => Boolean(n.sourceId?.startsWith("map_pole_")) && (n.lat === undefined || n.lng === undefined)
+      );
+      const allMapNodes = curNodes.length > 0 && curNodes.every((n) => Boolean(n.sourceId?.startsWith("map_pole_")));
+
+      const shouldAutoSync =
+        isEmptyCanvas ||
+        hasLegacyMapNodes ||
+        (fromMap && (allMapNodes || mapUpdatedNewer));
+
+      if (!shouldAutoSync) return;
+
+      const plan = buildMapSyncPlan(payload, schematic, {
+        includeDraft: true,
+        deleteRemovedNodes: allMapNodes || isEmptyCanvas || hasLegacyMapNodes,
+        syncPositionsFromMap: true,
+      });
+
+      const changedCount =
+        plan.toAddNodes.length +
+        plan.toUpdateNodes.length +
+        plan.toDeleteNodes.length +
+        plan.toAddEdges.length +
+        plan.toUpdateEdges.length +
+        plan.toDeleteEdges.length;
+
+      if (changedCount > 0 || hasLegacyMapNodes || isEmptyCanvas) {
+        setSchematic(plan.candidateSchematic);
+        try {
+          localStorage.setItem(syncTsKey, String(payload.updatedAt || Date.now()));
+        } catch {
+          // ignore storage quota
+        }
+        setSyncToast(
+          `🔄 Skematik diselaraskan otomatis dengan bentuk & belokan Peta (${plan.candidateSchematic.nodes.length} tiang).`
+        );
+        setTimeout(() => setSyncToast(null), 5000);
+      }
+    };
+
+    runAutoSync();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectId]);
 
   // Perhitungan RAB otomatis via mapper yang sudah ada
   const rabLayers = useMemo(() => {
@@ -599,42 +703,6 @@ export default function SchematicWorkspace({ onSwitchToMap, projectId }: Props) 
     setSurveyData(defaultSurvey);
   };
 
-  // Handler Rapikan Layout (Single Line Diagram) - Task 3 & 4
-  const handleTidyLayout = () => {
-    if (!schematic.nodes || schematic.nodes.length === 0) {
-      alert("Tidak ada tiang di kanvas untuk dirapikan.");
-      return;
-    }
-
-    // Catat ke history Undo kanvas
-    if (canvasRef.current) {
-      canvasRef.current.pushHistoryState(schematic);
-    }
-    const previousSnapshot = schematic;
-    const tidied = tidySchematicLayout(schematic);
-    setSchematic(tidied);
-    setUndoCandidate(previousSnapshot);
-    setSyncToast(`✨ Layout berhasil dirapikan ke Single Line Diagram (${tidied.nodes.length} tiang).`);
-    setTimeout(() => {
-      setSyncToast(null);
-    }, 7000);
-  };
-
-  // Handler Batalkan Rapikan Layout (Opsi Batalkan - Task 3)
-  const handleCancelTidy = () => {
-    if (undoCandidate) {
-      if (canvasRef.current) {
-        canvasRef.current.pushHistoryState(schematic);
-      }
-      setSchematic(undoCandidate);
-      setUndoCandidate(null);
-      setSyncToast("Layout skematik dikembalikan ke susunan sebelumnya.");
-      setTimeout(() => {
-        setSyncToast(null);
-      }, 3500);
-    }
-  };
-
   // Reset kanvas
   const handleResetCanvas = () => {
     if (confirm("Kosongkan kanvas skematik? Tindakan ini tidak dapat dibatalkan.")) {
@@ -707,34 +775,19 @@ export default function SchematicWorkspace({ onSwitchToMap, projectId }: Props) 
       canvasRef.current.pushHistoryState(schematic);
     }
     setSchematic(newSchematic);
+    try {
+      localStorage.setItem(syncTsKey, String(Date.now()));
+    } catch {
+      // ignore storage quota
+    }
     setSyncToast(summaryMsg);
     setTimeout(() => {
       setSyncToast(null);
     }, 4500);
   };
 
-  // Export Survey Modal Handler with Out-of-Frame Warning
+  // Export Survey & Schematic Modal Handler (Export otomatis menyesuaikan bounding seluruh gambar)
   const handleOpenExportSurvey = () => {
-    const pagination = calculatePagination({
-      schematic,
-      orientation: schematic.surveyForm?.orientation || "landscape",
-      scaleOption: schematic.surveyForm?.paginationScale || "auto",
-      manualPageFrames: schematic.surveyForm?.manualPageFrames,
-    });
-
-    if (pagination.totalPages <= 1) {
-      const outsideCount = schematic.nodes.filter(
-        (n) => n.x < 0 || n.x > DRAWING_FRAME.WIDTH || n.y < 0 || n.y > DRAWING_FRAME.HEIGHT
-      ).length;
-
-      if (outsideCount > 0) {
-        const proceed = confirm(
-          `⚠️ Peringatan Sebelum Export:\n\nTerdapat ${outsideCount} aset yang berada di luar batas frame gambar (${DRAWING_FRAME.WIDTH} × ${DRAWING_FRAME.HEIGHT} px).\n\nObjek di luar frame ini TIDAK AKAN masuk ke dalam lembar cetak hasil export.\n\nTetap lanjutkan export?`
-        );
-        if (!proceed) return;
-      }
-    }
-
     setIsSurveyExportModalOpen(true);
   };
 
@@ -806,7 +859,7 @@ export default function SchematicWorkspace({ onSwitchToMap, projectId }: Props) 
               id="btn-preset-29-tiang"
               onClick={handleLoadPreset29Tiang}
               className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-cyan-300 hover:text-white bg-cyan-950/40 hover:bg-cyan-900/60 border border-cyan-500/50 transition flex items-center gap-1.5 cursor-pointer shadow-xs"
-              title="Muat contoh skematik 29 Tiang Diagonal Rapat (Uji Kasus Bug & Auto-Rapikan Layout)"
+              title="Muat contoh skematik 29 Tiang Diagonal Rapat"
             >
               <span>⚡</span>
               <span className="hidden md:inline">29 Tiang (Bug Ref)</span>
@@ -819,17 +872,6 @@ export default function SchematicWorkspace({ onSwitchToMap, projectId }: Props) 
               🗑️
             </button>
           </div>
-
-          {/* Tombol Rapikan Layout (Task 3 & 4) */}
-          <button
-            id="btn-tidy-layout"
-            onClick={handleTidyLayout}
-            className="px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-600 hover:bg-amber-500 text-white transition flex items-center gap-1.5 cursor-pointer shadow-sm"
-            title="Rapikan tata letak rantai tiang menjadi Single Line Diagram NTS berjarak seragam & rapi (Task 3 & 4)"
-          >
-            <span>✨</span>
-            <span>Rapikan Layout</span>
-          </button>
 
           {/* Tombol Sinkron dari Peta */}
           <button
@@ -887,7 +929,7 @@ export default function SchematicWorkspace({ onSwitchToMap, projectId }: Props) 
             title="Export Form Resmi Gambar Survei UP3 Kupang (A2 PDF/PNG)"
           >
             <span>📄</span>
-            <span>Export Gambar Survei (A2)</span>
+            <span>Export Gambar / PDF</span>
           </button>
 
           {/* Switch back to GIS Map Mode */}
@@ -1020,20 +1062,11 @@ export default function SchematicWorkspace({ onSwitchToMap, projectId }: Props) 
         />
       )}
 
-      {/* ─── Toast Notifikasi Sinkronisasi & Auto-Tidy ─── */}
+      {/* ─── Toast Notifikasi Sinkronisasi Peta ─── */}
       {syncToast && (
         <div className="fixed top-16 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white px-4 py-2.5 rounded-xl shadow-2xl font-bold text-xs flex items-center gap-3 animate-in fade-in slide-in-from-top-2 border border-amber-500/80">
-          <span>✨</span>
+          <span>🔄</span>
           <span>{syncToast}</span>
-          {undoCandidate && (
-            <button
-              id="btn-cancel-tidy-layout"
-              onClick={handleCancelTidy}
-              className="px-2.5 py-1 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-lg text-xs font-black transition cursor-pointer shadow-xs ml-2"
-            >
-              Batalkan
-            </button>
-          )}
         </div>
       )}
     </div>

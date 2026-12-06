@@ -212,7 +212,7 @@ export default function SurveyLegend({ schematic, columns = 3, compact = false }
     if (hasDruckSchoor) {
       list.push({
         id: "druck-schoor",
-        label: "Durck Schoor",
+        label: "Druck Schoor",
         renderIcon: () => (
           <svg width="18" height="18" viewBox="-15 -22 30 30" className="inline-block flex-shrink-0">
             <circle cx="0" cy="0" r="3.5" fill="#ffffff" stroke={SPARK_ASSET_COLORS.POLE.borderBeton} strokeWidth="1.5" />
