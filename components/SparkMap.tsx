@@ -48,6 +48,40 @@ L.Marker.prototype.options.icon = DefaultIcon;
 const ACTIVE_LAYER_ID = -1;
 const ACTIVE_LAYER_LABEL = "Layer Aktif (Draft)";
 
+function cleanLineCoordsLngLat(rawCoords: number[][]): [number, number][] {
+  const out: [number, number][] = [];
+  for (const pt of rawCoords) {
+    if (!Array.isArray(pt) || pt.length < 2) continue;
+    const lng = Number(pt[0]);
+    const lat = Number(pt[1]);
+    if (!Number.isFinite(lng) || !Number.isFinite(lat)) continue;
+    if (out.length > 0) {
+      const prev = out[out.length - 1];
+      if (haversineMeters(prev[1], prev[0], lat, lng) < 0.5) continue;
+    }
+    out.push([lng, lat]);
+  }
+  return out;
+}
+
+function safeOffsetLineString(lineFeature: any, offsetMeters: number) {
+  const cleanedCoords = cleanLineCoordsLngLat(lineFeature?.geometry?.coordinates || []);
+  if (cleanedCoords.length < 2) return lineFeature;
+  const cleaned = turf.lineString(cleanedCoords);
+  if (!offsetMeters) return cleaned;
+  try {
+    const offsetRes = turf.lineOffset(cleaned, offsetMeters, { units: "meters" });
+    const offCoords = cleanLineCoordsLngLat(offsetRes?.geometry?.coordinates || []);
+    const offLen = offCoords.length >= 2 ? turf.length(turf.lineString(offCoords), { units: "kilometers" }) : 0;
+    if (offCoords.length >= 2 && Number.isFinite(offLen) && offLen > 0) {
+      return turf.lineString(offCoords);
+    }
+  } catch (err) {
+    console.warn("TurfJS offset fallback ke garis asli:", err);
+  }
+  return cleaned;
+}
+
 // Helper universal untuk hitung konstruksi JTM
 function getJtmConstruction(poles: [number, number][], idx: number): string {
   if (poles.length < 2) return "A1";
@@ -586,28 +620,49 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
   useEffect(() => {
     if (!rawRoute || isEdited) return;
     try {
-      let finalRoute = rawRoute;
-      if (offsetSide !== 0) {
-        try { finalRoute = turf.lineOffset(rawRoute, offsetSide, { units: "meters" }); }
-        catch (err) { console.warn("TurfJS offset gagal:", err); alert("Peringatan: Rute terlalu tajam, digambar di tengah as jalan."); finalRoute = rawRoute; }
+      const cleanedRawCoords = cleanLineCoordsLngLat(rawRoute?.geometry?.coordinates || []);
+      if (cleanedRawCoords.length < 2) return;
+      const cleanedRaw = turf.lineString(cleanedRawCoords);
+      let finalRoute = offsetSide !== 0 ? safeOffsetLineString(cleanedRaw, offsetSide) : cleanedRaw;
+      let distanceKm = turf.length(finalRoute, { units: "kilometers" });
+      if (!Number.isFinite(distanceKm) || distanceKm <= 0.0001) {
+        finalRoute = cleanedRaw;
+        distanceKm = turf.length(finalRoute, { units: "kilometers" });
       }
-      const distanceKm = turf.length(finalRoute, { units: "kilometers" });
+      if (!Number.isFinite(distanceKm) || distanceKm <= 0) return;
+
       const generatedPoles: [number, number][] = [];
-      const poleDistance = jarakGawang / 1000;
-      const minDistance = (jarakGawang * 0.4) / 1000;
+      const poleDistance = Math.max(1, jarakGawang) / 1000;
+      const minDistance = (Math.max(1, jarakGawang) * 0.4) / 1000;
       let lastPoleDistance = 0;
       for (let i = 0; i <= distanceKm; i += poleDistance) {
         const seg = turf.along(finalRoute, i, { units: "kilometers" });
-        generatedPoles.push([seg.geometry.coordinates[1], seg.geometry.coordinates[0]] as [number, number]);
-        lastPoleDistance = i;
+        const lng = Number(seg.geometry.coordinates[0]);
+        const lat = Number(seg.geometry.coordinates[1]);
+        if (Number.isFinite(lat) && Number.isFinite(lng)) {
+          generatedPoles.push([lat, lng]);
+          lastPoleDistance = i;
+        }
       }
       const sisaJarak = distanceKm - lastPoleDistance;
       if (sisaJarak > 0.001) {
         if (sisaJarak < minDistance && generatedPoles.length > 1) generatedPoles.pop();
         const endSeg = turf.along(finalRoute, distanceKm, { units: "kilometers" });
-        generatedPoles.push([endSeg.geometry.coordinates[1], endSeg.geometry.coordinates[0]] as [number, number]);
+        const endLng = Number(endSeg.geometry.coordinates[0]);
+        const endLat = Number(endSeg.geometry.coordinates[1]);
+        if (Number.isFinite(endLat) && Number.isFinite(endLng)) {
+          generatedPoles.push([endLat, endLng]);
+        }
       }
-      setPoles(generatedPoles); setLine(generatedPoles);
+      if (generatedPoles.length < 2 && cleanedRawCoords.length >= 2) {
+        const first = cleanedRawCoords[0];
+        const last = cleanedRawCoords[cleanedRawCoords.length - 1];
+        generatedPoles.splice(0, generatedPoles.length, [first[1], first[0]], [last[1], last[0]]);
+      }
+      if (generatedPoles.length >= 2) {
+        setPoles(generatedPoles);
+        setLine(generatedPoles);
+      }
     } catch (e) { console.error("Gagal memperbarui rute reaktif", e); }
   }, [rawRoute, offsetSide, jarakGawang, isEdited]);
 
@@ -1085,6 +1140,10 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
   // ─── Generate & clear ─────────────────────────────────────────────────────
   const handleGenerate = async () => {
     if (!startPos || !endPos) { alert("Pilih titik awal dan akhir dulu di peta!"); return; }
+    if (haversineMeters(startPos[0], startPos[1], endPos[0], endPos[1]) < 1) {
+      alert("Titik awal dan titik akhir terlalu dekat (< 1 meter). Geser salah satu titik terlebih dahulu.");
+      return;
+    }
     setIsLoading(true); setEditMode(null); setIsEdited(false); setGardus({}); setSchoors({});
     try {
       if (routingMode === "lurus") {
@@ -1092,13 +1151,30 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
         setFlyTarget(startPos);
       } else {
         const res = await fetch(`/api/route?start=${startPos[1]},${startPos[0]}&end=${endPos[1]},${endPos[0]}`);
-        const data = await res.json();
-        if (!data.features?.[0]) { alert("Gagal menemukan rute. Pastikan titik dekat jalan."); setIsLoading(false); return; }
-        setRawRoute(turf.lineString(data.features[0].geometry.coordinates));
+        const data = res.ok ? await res.json() : null;
+        const rawCoords = cleanLineCoordsLngLat(data?.features?.[0]?.geometry?.coordinates || []);
+        if (rawCoords.length >= 2) {
+          setRawRoute(turf.lineString(rawCoords));
+          if (data?.fallbackDirect) {
+            setConnectNotif("⚠️ Rute jalan tidak ditemukan di titik ini — dibuat garis lurus (bisa disesuaikan).");
+            setTimeout(() => setConnectNotif(null), 4000);
+          }
+        } else {
+          // Fallback aman jika OSRM mengembalikan koordinat kosong
+          setRawRoute(turf.lineString([[startPos[1], startPos[0]], [endPos[1], endPos[0]]]));
+          setConnectNotif("⚠️ Rute jalan gagal dimuat — dibuat jalur lurus otomatis.");
+          setTimeout(() => setConnectNotif(null), 4000);
+        }
         setFlyTarget(startPos);
       }
-    } catch (e) { console.error("ERROR SAAT FETCH RUTE:", e); alert("Gagal memproses rute."); }
-    finally { setIsLoading(false); }
+    } catch (e) {
+      console.error("ERROR SAAT FETCH RUTE:", e);
+      setRawRoute(turf.lineString([[startPos[1], startPos[0]], [endPos[1], endPos[0]]]));
+      setConnectNotif("⚠️ Koneksi rute jalan bermasalah — dibuat jalur lurus otomatis.");
+      setTimeout(() => setConnectNotif(null), 4000);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   const handleClear = () => {
@@ -1697,15 +1773,17 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
   let line3Coords: [number, number][] | null = null;
   if (line.length > 1) {
     try {
-      const lineGeo = turf.lineString(line.map(p => [p[1], p[0]]));
-      if (lineColor2) {
-        if (jenisJaringan === "SUTM + SKUTR") {
-          line2Coords = turf.lineOffset(lineGeo, -0.8, { units: "meters" }).geometry.coordinates.map((p: number[]) => [p[1], p[0]] as [number, number]);
-        } else {
-          line2Coords = turf.lineOffset(lineGeo, 3.5, { units: "meters" }).geometry.coordinates.map((p: number[]) => [p[1], p[0]] as [number, number]);
+      const cleanedPts = cleanLineCoordsLngLat(line.map(p => [p[1], p[0]]));
+      if (cleanedPts.length >= 2) {
+        const lineGeo = turf.lineString(cleanedPts);
+        if (lineColor2) {
+          const offsetVal = jenisJaringan === "SUTM + SKUTR" ? -0.8 : 3.5;
+          line2Coords = safeOffsetLineString(lineGeo, offsetVal).geometry.coordinates.map((p: number[]) => [p[1], p[0]] as [number, number]);
+        }
+        if (lineColor3) {
+          line3Coords = safeOffsetLineString(lineGeo, -3.5).geometry.coordinates.map((p: number[]) => [p[1], p[0]] as [number, number]);
         }
       }
-      if (lineColor3) line3Coords = turf.lineOffset(lineGeo, -3.5, { units: "meters" }).geometry.coordinates.map((p: number[]) => [p[1], p[0]] as [number, number]);
     } catch (e) { console.error("Gagal membuat garis paralel", e); }
   }
 
@@ -1970,8 +2048,8 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                 <>
                   {jenisJaringan === "SUTM + SKUTR" && line.length > 1 ? (() => {
                     try {
-                      const lg = turf.lineString(line.map(p => [p[1], p[0]]));
-                      const l1 = turf.lineOffset(lg, 0.8, { units: "meters" }).geometry.coordinates.map((p: number[]) => [p[1], p[0]] as [number, number]);
+                      const lg = turf.lineString(cleanLineCoordsLngLat(line.map(p => [p[1], p[0]])));
+                      const l1 = safeOffsetLineString(lg, 0.8).geometry.coordinates.map((p: number[]) => [p[1], p[0]] as [number, number]);
                       return <Polyline positions={l1} pathOptions={{ color: lineColor, weight: 4, opacity: 0.9 }} />;
                     } catch { return <Polyline positions={line} pathOptions={{ color: lineColor, weight: 4, opacity: 0.9 }} />; }
                   })() : (
