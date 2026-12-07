@@ -815,11 +815,15 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
     revisi: input.kopOverrides?.revisi || sKop?.revisi || "-",
     halaman: input.kopOverrides?.halaman || sKop?.halaman || "1 / 1",
     tanggal: input.kopOverrides?.tanggal || formatKupangDate(sKop?.tanggal),
-    persetujuan: input.kopOverrides?.persetujuan || [
-      { roleTitle: pers[0]?.roleTitle || "DISETUJUI", staffTitle: pers[0]?.staffTitle || "STAFF TEKNIK", nama: pers[0]?.nama || cachedKop.disurveyOleh || "" },
-      { roleTitle: pers[1]?.roleTitle || "DISETUJUI", staffTitle: pers[1]?.staffTitle || "TL TEKNIK", nama: pers[1]?.nama || cachedKop.diperiksaOleh || "" },
-      { roleTitle: pers[2]?.roleTitle || "DISETUJUI", staffTitle: pers[2]?.staffTitle || "MULP KUPANG", nama: pers[2]?.nama || cachedKop.disetujuiOleh || "" },
-    ],
+    persetujuan: input.kopOverrides?.persetujuan || (() => {
+      const legacyUniform =
+        pers.length === 3 && pers.every((c) => !c.staffTitle || c.staffTitle === "STAFF TEKNIK");
+      return [
+        { roleTitle: pers[0]?.roleTitle || "DISETUJUI", staffTitle: pers[0]?.staffTitle || "STAFF TEKNIK", nama: pers[0]?.nama || cachedKop.disurveyOleh || "" },
+        { roleTitle: pers[1]?.roleTitle || "DISETUJUI", staffTitle: legacyUniform ? "TL TEKNIK" : (pers[1]?.staffTitle || "TL TEKNIK"), nama: pers[1]?.nama || cachedKop.diperiksaOleh || "" },
+        { roleTitle: pers[2]?.roleTitle || "DISETUJUI", staffTitle: legacyUniform ? "MULP" : (pers[2]?.staffTitle || "MULP"), nama: pers[2]?.nama || cachedKop.disetujuiOleh || "" },
+      ];
+    })(),
     networkSummary: {
       jtm: {
         namaPenyulang: sJtm?.namaPenyulang || "-",
@@ -1722,11 +1726,15 @@ export function buildSceneFromSchematicData(
     revisi: kopOverrides?.revisi || sKop?.revisi || "-",
     halaman: kopOverrides?.halaman || sKop?.halaman || "1 / 1",
     tanggal: kopOverrides?.tanggal || formatKupangDate(sKop?.tanggal || kop?.tglSurvey),
-    persetujuan: kopOverrides?.persetujuan || [
-      { roleTitle: pers[0]?.roleTitle || "DISETUJUI", staffTitle: pers[0]?.staffTitle || "STAFF TEKNIK", nama: pers[0]?.nama || kop?.disurveyOleh || "" },
-      { roleTitle: pers[1]?.roleTitle || "DISETUJUI", staffTitle: pers[1]?.staffTitle || "TL TEKNIK", nama: pers[1]?.nama || kop?.diperiksaOleh || "" },
-      { roleTitle: pers[2]?.roleTitle || "DISETUJUI", staffTitle: pers[2]?.staffTitle || "MULP KUPANG", nama: pers[2]?.nama || kop?.disetujuiOleh || "" },
-    ],
+    persetujuan: kopOverrides?.persetujuan || (() => {
+      const legacyUniform =
+        pers.length === 3 && pers.every((c) => !c.staffTitle || c.staffTitle === "STAFF TEKNIK");
+      return [
+        { roleTitle: pers[0]?.roleTitle || "DISETUJUI", staffTitle: pers[0]?.staffTitle || "STAFF TEKNIK", nama: pers[0]?.nama || kop?.disurveyOleh || "" },
+        { roleTitle: pers[1]?.roleTitle || "DISETUJUI", staffTitle: legacyUniform ? "TL TEKNIK" : (pers[1]?.staffTitle || "TL TEKNIK"), nama: pers[1]?.nama || kop?.diperiksaOleh || "" },
+        { roleTitle: pers[2]?.roleTitle || "DISETUJUI", staffTitle: legacyUniform ? "MULP" : (pers[2]?.staffTitle || "MULP"), nama: pers[2]?.nama || kop?.disetujuiOleh || "" },
+      ];
+    })(),
     networkSummary: {
       jtm: {
         namaPenyulang: sJtm?.namaPenyulang || "-",

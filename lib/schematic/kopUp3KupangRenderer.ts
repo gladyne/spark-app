@@ -430,17 +430,18 @@ export function renderKupangSheetChrome(
     });
   });
 
-  // Row 3: 3 Approval Columns (DISETUJUI / STAFF TEKNIK / TL TEKNIK / MULP KUPANG)
+  // Row 3: 3 Approval Columns (DISETUJUI / STAFF TEKNIK / TL TEKNIK / MULP)
   const r3Y = r2Y + r2H;
   const r3H = ky + kh - r3Y;
   const appColW = kw / 3;
   cv.line(kx + appColW, r3Y, kx + appColW, r3Y + r3H, ink, 0.3);
   cv.line(kx + appColW * 2, r3Y, kx + appColW * 2, r3Y + r3H, ink, 0.3);
 
+  const defaultStaffTitles = ["STAFF TEKNIK", "TL TEKNIK", "MULP"];
   const pers = scene.kop.persetujuan || [
     { roleTitle: "DISETUJUI", staffTitle: "STAFF TEKNIK", nama: scene.kop.disurveyOleh || "" },
     { roleTitle: "DISETUJUI", staffTitle: "TL TEKNIK", nama: scene.kop.diperiksaOleh || "" },
-    { roleTitle: "DISETUJUI", staffTitle: "MULP KUPANG", nama: scene.kop.disetujuiOleh || "" },
+    { roleTitle: "DISETUJUI", staffTitle: "MULP", nama: scene.kop.disetujuiOleh || "" },
   ];
 
   pers.forEach((col, ci) => {
@@ -451,7 +452,7 @@ export function renderKupangSheetChrome(
       color: ink,
       align: "center",
     });
-    cv.text(col.staffTitle || "STAFF TEKNIK", colCenterX, r3Y + r3H - 6.0, {
+    cv.text(col.staffTitle || defaultStaffTitles[ci] || "STAFF TEKNIK", colCenterX, r3Y + r3H - 6.0, {
       sizePt: 4.3,
       bold: true,
       color: "#334155",

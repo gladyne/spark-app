@@ -249,8 +249,8 @@ export function getDefaultSurveyData(kop?: Partial<SchematicKop>): SurveyFormDat
       tanggal: new Date().toLocaleDateString("id-ID"),
       persetujuan: [
         { roleTitle: "DISETUJUI", staffTitle: "STAFF TEKNIK", nama: "" },
-        { roleTitle: "DISETUJUI", staffTitle: "STAFF TEKNIK", nama: "" },
-        { roleTitle: "DISETUJUI", staffTitle: "STAFF TEKNIK", nama: "" },
+        { roleTitle: "DISETUJUI", staffTitle: "TL TEKNIK", nama: "" },
+        { roleTitle: "DISETUJUI", staffTitle: "MULP", nama: "" },
       ],
     },
     jtm: {

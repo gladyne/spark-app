@@ -81,8 +81,8 @@ export default function SurveyDataModal({
   const updatePersetujuan = (index: 0 | 1 | 2, field: string, val: string) => {
     const defaultPersetujuan = [
       { roleTitle: "DISETUJUI", staffTitle: "STAFF TEKNIK", nama: "" },
-      { roleTitle: "DISETUJUI", staffTitle: "STAFF TEKNIK", nama: "" },
-      { roleTitle: "DISETUJUI", staffTitle: "STAFF TEKNIK", nama: "" },
+      { roleTitle: "DISETUJUI", staffTitle: "TL TEKNIK", nama: "" },
+      { roleTitle: "DISETUJUI", staffTitle: "MULP", nama: "" },
     ];
     const sourceCols = surveyData?.kop?.persetujuan || defaultPersetujuan;
     const nextCols = [...sourceCols] as [
@@ -998,7 +998,7 @@ export default function SurveyDataModal({
                             type="text"
                             value={col.staffTitle}
                             onChange={e => updatePersetujuan(idx as 0 | 1 | 2, "staffTitle", e.target.value)}
-                            placeholder="STAFF TEKNIK"
+                            placeholder={idx === 0 ? "STAFF TEKNIK" : idx === 1 ? "TL TEKNIK" : "MULP"}
                             className="w-full px-2.5 py-1.5 bg-slate-800 border border-slate-650 rounded-lg text-xs text-white font-semibold"
                           />
                         </div>

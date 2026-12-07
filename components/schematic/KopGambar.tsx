@@ -123,7 +123,7 @@ export default function KopGambar({ kop, onChange, isPrinting = false }: Props) 
         {[
           { role: "DISETUJUI", staff: "STAFF TEKNIK", field: "disurveyOleh" as const, val: kop.disurveyOleh },
           { role: "DISETUJUI", staff: "TL TEKNIK", field: "diperiksaOleh" as const, val: kop.diperiksaOleh },
-          { role: "DISETUJUI", staff: "MULP KUPANG", field: "disetujuiOleh" as const, val: kop.disetujuiOleh },
+          { role: "DISETUJUI", staff: "MULP", field: "disetujuiOleh" as const, val: kop.disetujuiOleh },
         ].map((item) => (
           <div key={item.staff} className="p-1.5 flex flex-col justify-between min-h-[58px]">
             <span className="font-bold text-[8.5px] uppercase text-slate-900">{item.role}</span>

@@ -27,9 +27,22 @@ export default function SurveyKop({ kop, className = "", pageIndex, totalPages }
   const dayaBaruStr = k?.dayaBaru ? `${k.dayaBaru} kVA (Daya Baru)` : "000 kVA (Daya Baru)";
   const dayaDisplay = `${dayaLamaStr} / ${dayaBaruStr}`;
 
-  const col1 = k?.persetujuan?.[0] || { roleTitle: "DISETUJUI", staffTitle: "STAFF TEKNIK", nama: "" };
-  const col2 = k?.persetujuan?.[1] || { roleTitle: "DISETUJUI", staffTitle: "STAFF TEKNIK", nama: "" };
-  const col3 = k?.persetujuan?.[2] || { roleTitle: "DISETUJUI", staffTitle: "STAFF TEKNIK", nama: "" };
+  const defaultCols = [
+    { roleTitle: "DISETUJUI", staffTitle: "STAFF TEKNIK", nama: "" },
+    { roleTitle: "DISETUJUI", staffTitle: "TL TEKNIK", nama: "" },
+    { roleTitle: "DISETUJUI", staffTitle: "MULP", nama: "" },
+  ];
+  const rawPers = k?.persetujuan;
+  const isLegacyUniform =
+    rawPers?.length === 3 &&
+    rawPers.every((c) => !c.staffTitle || c.staffTitle === "STAFF TEKNIK");
+  const col1 = rawPers?.[0] || defaultCols[0];
+  const col2 = isLegacyUniform
+    ? { ...rawPers![1], staffTitle: "TL TEKNIK" }
+    : rawPers?.[1] || defaultCols[1];
+  const col3 = isLegacyUniform
+    ? { ...rawPers![2], staffTitle: "MULP" }
+    : rawPers?.[2] || defaultCols[2];
 
   return (
     <div className={`border border-slate-900 bg-white text-slate-900 font-sans select-none flex flex-col justify-between text-[10px] leading-tight ${className}`}>
@@ -153,7 +166,7 @@ export default function SurveyKop({ kop, className = "", pageIndex, totalPages }
           </div>
           <div className="flex flex-col">
             <span className="text-[8.5px] font-semibold text-slate-700 uppercase">
-              {col2.staffTitle || "STAFF TEKNIK"}
+              {col2.staffTitle || "TL TEKNIK"}
             </span>
             <span className="font-bold text-[9.5px] uppercase tracking-tight text-slate-950 truncate">
               {col2.nama || "-"}
@@ -171,7 +184,7 @@ export default function SurveyKop({ kop, className = "", pageIndex, totalPages }
           </div>
           <div className="flex flex-col">
             <span className="text-[8.5px] font-semibold text-slate-700 uppercase">
-              {col3.staffTitle || "STAFF TEKNIK"}
+              {col3.staffTitle || "MULP"}
             </span>
             <span className="font-bold text-[9.5px] uppercase tracking-tight text-slate-950 truncate">
               {col3.nama || "-"}
