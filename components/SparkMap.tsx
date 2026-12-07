@@ -2714,6 +2714,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                     gardus,
                     schoors: effectiveSchoors,
                     poleData,
+                    konstruksiOverrides,
                   }] : []),
                   ...savedLayers.map(l => {
                     const { branchIdxs, hostIdxs } = getLayerJunctionSets(l.id, junctions);
@@ -2728,6 +2729,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                       offsetSide: l.offsetSide,
                       gardus: l.gardus,
                       schoors: l.schoors,
+                      konstruksiOverrides: l.konstruksiOverrides,
                     };
                   }),
                 ];

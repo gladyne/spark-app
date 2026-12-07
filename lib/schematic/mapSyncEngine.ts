@@ -12,7 +12,7 @@ import type {
   JunctionInfo,
   Connection,
 } from "../../types/spark";
-import { computePoleTypes } from "../computePoleData";
+import { computePoleTypes, resolveHostJunctionDisplayCode } from "../computePoleData";
 import { getLayerJunctionSets } from "../networkGrouping";
 import { haversineMeters } from "../geo";
 import { parseKva } from "../assetStyles";
@@ -377,15 +377,22 @@ export function buildMapSyncPlan(
       );
       const isBranch = branchIdxs.has(idx);
       const computedKonst = layerPoleTypes[idx]?.short;
-      const konstruksi =
+      const baseKonst =
         l.konstruksiOverrides?.[idx] ||
-        (hostJunction && isTM ? "A3 Branch" : computedKonst) ||
+        computedKonst ||
         (isTM ? (isStart || isEnd ? "A3 Pole" : "A1") : isEnd ? "BDL+DE" : isStart ? "FDE" : "S");
+      const konstruksi = resolveHostJunctionDisplayCode(
+        l,
+        idx,
+        baseKonst,
+        activeLayers,
+        junctions
+      );
 
       const posisi: "Tumpu" | "Topang-Sudut" | "Ujung" =
         isEnd && !isBranch && !hostJunction
           ? "Ujung"
-          : konstruksi === "2xA3" || konstruksi === "A2" || konstruksi === "LA"
+          : konstruksi === "2xA3" || konstruksi === "A2" || konstruksi === "LA" || konstruksi.startsWith("LA+")
           ? "Topang-Sudut"
           : "Tumpu";
 
@@ -491,8 +498,16 @@ export function buildMapSyncPlan(
         if (resolvedSchoor && !existing.schoor) existing.schoor = resolvedSchoor;
         if (l.konstruksiOverrides?.[idx]) {
           existing.konstruksi = l.konstruksiOverrides[idx];
+        } else if (hostJunction) {
+          existing.konstruksi = resolveHostJunctionDisplayCode(
+            l,
+            idx,
+            computedKonst || (isTM ? "A1" : "S"),
+            activeLayers,
+            junctions
+          );
         } else {
-          const replaceableCodes = new Set(["S", "FDE", "A1", "BDL+DE", "A3 Pole", ""]);
+          const replaceableCodes = new Set(["S", "FDE", "A1", "BDL+DE", "A3 Pole", "A3 Branch", ""]);
           if (
             replaceableCodes.has(existing.konstruksi) &&
             konstruksi &&
@@ -500,9 +515,6 @@ export function buildMapSyncPlan(
           ) {
             existing.konstruksi = konstruksi;
           }
-        }
-        if (hostJunction && isTM && existing.konstruksi !== "A3 Branch") {
-          existing.konstruksi = "A3 Branch";
         }
       }
     });

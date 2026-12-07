@@ -14,7 +14,7 @@ import type {
   JunctionInfo,
   PoleData,
 } from "../types/spark";
-import type { PoleTypeResult } from "./computePoleData";
+import { resolveHostJunctionDisplayCode, type PoleTypeResult } from "./computePoleData";
 import type { LayerStat } from "../components/modals/RekapModal";
 import { haversineMeters } from "./geo";
 import {
@@ -245,6 +245,7 @@ export interface MapLayerInput {
   gardus?: Record<number, GarduConfig>;
   schoors?: Record<number, SchoorConfig>;
   poleData?: PoleData[];
+  konstruksiOverrides?: Record<number, string>;
 }
 
 export interface MapVectorExportInput {
@@ -683,6 +684,9 @@ const KONSTRUKSI_LEGEND_ORDER = [
   "S",
   "LA",
   "FDE",
+  "S+FDE",
+  "LA+FDE",
+  "FDE+FDE",
   "BDL+DE",
   "Trm",
   "2xTrm",
@@ -701,6 +705,9 @@ const KONSTRUKSI_DESC: Record<string, string> = {
   S: "Suspension Assembly (S)",
   LA: "Large Angle Assembly (LA)",
   FDE: "Fix Dead End (FDE)",
+  "S+FDE": "Suspension + Fix Dead End (S+FDE)",
+  "LA+FDE": "Large Angle + Fix Dead End (LA+FDE)",
+  "FDE+FDE": "Double Fix Dead End (FDE+FDE)",
   "BDL+DE": "Bundle End + Dead End",
   Trm: "Terminasi SKUTM",
   "2xTrm": "2x Terminasi SKUTM",
@@ -961,7 +968,8 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
     l.poles.forEach((_, idx) => {
       if (suppressedKeys.has(`${l.id}-${idx}`)) return;
       const pt = l.poleTypes[idx];
-      const code = pt?.short || "A1";
+      const rawCode = pt?.short || "A1";
+      const code = resolveHostJunctionDisplayCode(l, idx, rawCode, input.layers, junctions);
       if (code && code !== "—") {
         konstrCounts[code] = (konstrCounts[code] || 0) + 1;
       }
@@ -1319,9 +1327,9 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
 
       const pt = projectedPoles[idx];
       const isLast = idx === l.poles.length - 1;
-      const isHost = hostJunctionKeys.has(`${l.id}-${idx}`);
       const isStartPoint = titikPengambilanKeys.has(`${l.id}-${idx}`);
-      const kShort = l.poleTypes[idx]?.short || (isLast || idx === 0 ? "A3 Pole" : "A1");
+      const rawShort = l.poleTypes[idx]?.short || (isLast || idx === 0 ? "A3 Pole" : "A1");
+      const kShort = resolveHostJunctionDisplayCode(l, idx, rawShort, input.layers, junctions);
 
       const grd = l.gardus?.[idx] ?? (l.id === -1 ? input.gardus?.[idx] : undefined);
       const sch = l.schoors?.[idx] ?? (l.id === -1 ? input.effectiveSchoors?.[idx] : undefined);
@@ -1424,7 +1432,7 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
       }
       if (kShort) {
         labelLines.push({
-          text: isHost && !kShort.includes("Branch") ? "A3 Branch" : kShort,
+          text: kShort,
           color: isExist ? "#0f172a" : "#c2410c",
           fontSizePt: 6.2,
           bold: true,

@@ -30,6 +30,7 @@ export interface LayerDrawData {
   gardus?: Record<number, GarduConfig>;
   schoors?: Record<number, SchoorConfig>;
   poleData?: PoleData[];
+  konstruksiOverrides?: Record<number, string>;
 }
 
 export interface ExportPdfOptions {

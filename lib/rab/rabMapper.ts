@@ -614,9 +614,9 @@ export function calculateRabVolumes(
           if (jtrCode === "BDL+DE") {
             addVolume(887, jtrCircuitMult, "JTR", `Fixed Dead End Assembly JTR Tiang #${i + 1}`);
             addVolume(889, jtrCircuitMult, "JTR", `Bundle End Protection Assembly JTR Tiang #${i + 1}`);
-          } else if (jtrCode === "FDE") {
+          } else if (jtrCode === "FDE" || jtrCode === "FDE+FDE") {
             addVolume(887, jtrCircuitMult, "JTR", `Fixed Dead End Assembly JTR Tiang #${i + 1}`);
-          } else if (jtrCode === "LA") {
+          } else if (jtrCode === "LA" || jtrCode.startsWith("LA+")) {
             addVolume(886, jtrCircuitMult, "JTR", `Large Angle Assembly JTR Tiang #${i + 1}`);
           } else {
             addVolume(885, jtrCircuitMult, "JTR", `Suspension Assembly JTR LVTC Tiang #${i + 1}`);

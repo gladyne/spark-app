@@ -131,3 +131,54 @@ export function countPoleTypes(
   });
   return map;
 }
+
+export interface JunctionLayerLike {
+  id: number;
+  poles: [number, number][];
+  jenisJaringan: string;
+  konstruksiOverrides?: Record<number, string>;
+}
+
+/**
+ * Menghitung konstruksi gabungan pada tiang host junction agar konsisten di Peta, Skematik, dan Export PDF:
+ * - SUTM -> "A3 Branch" (sesuai override bila ada)
+ * - SKUTR / Underbuild / lainnya -> menggabungkan konstruksi host + konstruksi cabang (misal "S+FDE", "LA+FDE")
+ */
+export function resolveHostJunctionDisplayCode(
+  layer: JunctionLayerLike,
+  idx: number,
+  baseCode: string,
+  allLayers: JunctionLayerLike[],
+  junctions: { hostLayerId: number; hostPoleIdx: number; branchLayerId: number; branchPoleIdx: number }[]
+): string {
+  const manualOverride = layer.konstruksiOverrides?.[idx];
+  if (manualOverride) return manualOverride;
+
+  const hostJunctions = junctions.filter(
+    (j) => j.hostLayerId === layer.id && j.hostPoleIdx === idx
+  );
+  if (hostJunctions.length === 0) return baseCode;
+
+  if (layer.jenisJaringan.includes("SUTM")) {
+    return "A3 Branch";
+  }
+
+  const branchParts = hostJunctions
+    .map((j) => {
+      const bLayer = allLayers.find((l) => l.id === j.branchLayerId);
+      if (!bLayer || bLayer.poles.length === 0) return "";
+      const bTypes = computePoleTypes(
+        bLayer.poles,
+        bLayer.jenisJaringan,
+        bLayer.konstruksiOverrides ?? {},
+        new Set(),
+        new Set()
+      );
+      return bTypes[j.branchPoleIdx]?.short || "";
+    })
+    .filter(Boolean);
+
+  if (branchParts.length === 0) return baseCode;
+  if (!baseCode) return branchParts.join("+");
+  return `${baseCode}+${branchParts.join("+")}`;
+}
