@@ -14,6 +14,158 @@ export interface DerivedJunctionGroup {
   internalJunctions: JunctionInfo[];
 }
 
+export interface JunctionLayerBoundsLike {
+  id: number;
+  poles: [number, number][];
+}
+
+export interface ResolvedJunctionSets {
+  /** Junction valid (endpoint in-bounds, bebas cycle, jarak fisik host-branch wajar). */
+  validJunctions: JunctionInfo[];
+  /** Junction yang sudah di-flatten agar host menunjuk ke root yang tampil. */
+  resolvedJunctions: JunctionInfo[];
+  /** Key `${layerId}-${poleIdx}` cabang yang disuppress karena menumpang ke root host. */
+  suppressedKeys: Set<string>;
+  /** Key `${layerId}-${poleIdx}` tiang root host yang wajib tampil & memakai penanda host junction. */
+  hostKeys: Set<string>;
+  /** Key `${layerId}-${poleIdx}` -> `[rootLayerId, rootPoleIdx]`. */
+  rootByKey: Map<string, [number, number]>;
+}
+
+const MAX_JUNCTION_COLOCATION_M = 25;
+
+/**
+ * Validasi, deduplikasi, pecah cycle, dan resolusi root untuk daftar junction terhadap daftar layer aktual.
+ * Menjamin di setiap titik pertemuan selalu ada minimal satu tiang root host yang tampil (tidak ikut disuppress).
+ */
+export function resolveJunctionSets(
+  layers: JunctionLayerBoundsLike[],
+  junctions: JunctionInfo[],
+  options?: { maxColocationM?: number }
+): ResolvedJunctionSets {
+  const maxDistM = options?.maxColocationM ?? MAX_JUNCTION_COLOCATION_M;
+  const layerOrder = new Map<number, number>();
+  const layerMap = new Map<number, JunctionLayerBoundsLike>();
+  layers.forEach((l, orderIdx) => {
+    layerOrder.set(l.id, orderIdx);
+    layerMap.set(l.id, l);
+  });
+
+  // 1. Saring junction yang endpoint-nya valid, bukan self-pole, dan jarak fisiknya masih berhimpitan
+  const candidates: JunctionInfo[] = [];
+  for (const j of junctions) {
+    if (j.hostLayerId === j.branchLayerId && j.hostPoleIdx === j.branchPoleIdx) continue;
+    const hLayer = layerMap.get(j.hostLayerId);
+    const bLayer = layerMap.get(j.branchLayerId);
+    if (!hLayer || !bLayer) continue;
+    if (j.hostPoleIdx < 0 || j.hostPoleIdx >= hLayer.poles.length) continue;
+    if (j.branchPoleIdx < 0 || j.branchPoleIdx >= bLayer.poles.length) continue;
+    const hp = hLayer.poles[j.hostPoleIdx];
+    const bp = bLayer.poles[j.branchPoleIdx];
+    if (!hp || !bp) continue;
+    if (haversineMeters(hp[0], hp[1], bp[0], bp[1]) > maxDistM) continue;
+    candidates.push(j);
+  }
+
+  // 2. Maksimum satu induk langsung per branch pole (entry terakhir menang, konsisten dengan handleCreateJunction)
+  const parentByBranchKey = new Map<string, JunctionInfo>();
+  for (const j of candidates) {
+    parentByBranchKey.set(`${j.branchLayerId}-${j.branchPoleIdx}`, j);
+  }
+
+  // 3. Deteksi & pecah cycle (misal A->B dan B->A) dengan mempertahankan tiang berurutan terawal sebagai root
+  const compareKeyOrder = (aKey: string, bKey: string): number => {
+    const [aLStr, aIStr] = aKey.split("-");
+    const [bLStr, bIStr] = bKey.split("-");
+    const aOrder = layerOrder.get(Number(aLStr)) ?? Number.MAX_SAFE_INTEGER;
+    const bOrder = layerOrder.get(Number(bLStr)) ?? Number.MAX_SAFE_INTEGER;
+    if (aOrder !== bOrder) return aOrder - bOrder;
+    return Number(aIStr) - Number(bIStr);
+  };
+
+  for (const startKey of Array.from(parentByBranchKey.keys())) {
+    if (!parentByBranchKey.has(startKey)) continue;
+    const path: string[] = [];
+    const indexInPath = new Map<string, number>();
+    let cur: string | undefined = startKey;
+
+    while (cur && parentByBranchKey.has(cur)) {
+      if (indexInPath.has(cur)) {
+        // Cycle ditemukan dari cycleStart..path.length-1; pertahankan simpul paling awal sebagai root (hapus parent-nya)
+        const cycleStart = indexInPath.get(cur)!;
+        const cycleNodes = path.slice(cycleStart);
+        let rootCandidate = cycleNodes[0];
+        for (const k of cycleNodes) {
+          if (compareKeyOrder(k, rootCandidate) < 0) rootCandidate = k;
+        }
+        parentByBranchKey.delete(rootCandidate);
+        break;
+      }
+      indexInPath.set(cur, path.length);
+      path.push(cur);
+      const pj: JunctionInfo | undefined = parentByBranchKey.get(cur);
+      if (!pj) break;
+      cur = `${pj.hostLayerId}-${pj.hostPoleIdx}`;
+    }
+  }
+
+  const validJunctions = Array.from(parentByBranchKey.values());
+  const suppressedKeys = new Set<string>(parentByBranchKey.keys());
+  const rootByKey = new Map<string, [number, number]>();
+
+  const findRoot = (layerId: number, poleIdx: number): [number, number] => {
+    let curL = layerId;
+    let curI = poleIdx;
+    const seen = new Set<string>();
+    while (true) {
+      const k = `${curL}-${curI}`;
+      if (seen.has(k)) break;
+      seen.add(k);
+      const pj = parentByBranchKey.get(k);
+      if (!pj) break;
+      curL = pj.hostLayerId;
+      curI = pj.hostPoleIdx;
+    }
+    return [curL, curI];
+  };
+
+  const resolvedJunctions: JunctionInfo[] = [];
+  const hostKeys = new Set<string>();
+
+  for (const j of validJunctions) {
+    const [rootL, rootI] = findRoot(j.branchLayerId, j.branchPoleIdx);
+    const branchKey = `${j.branchLayerId}-${j.branchPoleIdx}`;
+    const rootKey = `${rootL}-${rootI}`;
+    if (rootKey === branchKey || suppressedKeys.has(rootKey)) continue;
+    rootByKey.set(branchKey, [rootL, rootI]);
+    hostKeys.add(rootKey);
+    const rootCoord = layerMap.get(rootL)?.poles[rootI] ?? j.hostCoord;
+    resolvedJunctions.push({
+      ...j,
+      hostLayerId: rootL,
+      hostPoleIdx: rootI,
+      hostCoord: rootCoord ? [rootCoord[0], rootCoord[1]] : j.hostCoord,
+    });
+  }
+
+  return {
+    validJunctions,
+    resolvedJunctions,
+    suppressedKeys,
+    hostKeys,
+    rootByKey,
+  };
+}
+
+/** Kembalikan daftar junctions yang aman & bersih dari cycle, out-of-bounds, atau drift koordinat. */
+export function sanitizeJunctions(
+  layers: JunctionLayerBoundsLike[],
+  junctions: JunctionInfo[],
+  options?: { maxColocationM?: number }
+): JunctionInfo[] {
+  return resolveJunctionSets(layers, junctions, options).validJunctions;
+}
+
 export function calcPolylineLengthM(poles: [number, number][], line?: [number, number][]): number {
   const pts = line && line.length > 1 ? line : poles;
   if (!pts || pts.length < 2) return 0;
@@ -25,12 +177,28 @@ export function calcPolylineLengthM(poles: [number, number][], line?: [number, n
 }
 
 /** Index sets per layer from junction topology (branch poles are suppressed because they physically sit on host pole). */
-export function getLayerJunctionSets(layerId: number, junctions: JunctionInfo[]): {
+export function getLayerJunctionSets(
+  layerId: number,
+  junctions: JunctionInfo[],
+  allLayers?: JunctionLayerBoundsLike[]
+): {
   branchIdxs: Set<number>;
   hostIdxs: Set<number>;
 } {
   const branchIdxs = new Set<number>();
   const hostIdxs = new Set<number>();
+  if (allLayers && allLayers.length > 0) {
+    const resolved = resolveJunctionSets(allLayers, junctions);
+    for (const key of resolved.suppressedKeys) {
+      const [lid, pidx] = key.split("-").map(Number);
+      if (lid === layerId) branchIdxs.add(pidx);
+    }
+    for (const key of resolved.hostKeys) {
+      const [lid, pidx] = key.split("-").map(Number);
+      if (lid === layerId) hostIdxs.add(pidx);
+    }
+    return { branchIdxs, hostIdxs };
+  }
   for (const j of junctions) {
     if (j.branchLayerId === layerId) branchIdxs.add(j.branchPoleIdx);
     if (j.hostLayerId === layerId) hostIdxs.add(j.hostPoleIdx);
@@ -46,6 +214,7 @@ export function deriveJunctionGroups(
 ): DerivedJunctionGroup[] {
   const layerMap = new Map(layers.map(l => [l.id, l]));
   const adj = new Map<number, Set<number>>();
+  const resolved = resolveJunctionSets(layers, junctions);
 
   for (const j of junctions) {
     if (!layerMap.has(j.hostLayerId) || !layerMap.has(j.branchLayerId)) continue;
@@ -65,7 +234,7 @@ export function deriveJunctionGroups(
 
     if (!adj.has(layer.id)) {
       visited.add(layer.id);
-      const { branchIdxs } = getLayerJunctionSets(layer.id, junctions);
+      const { branchIdxs } = getLayerJunctionSets(layer.id, resolved.resolvedJunctions, layers);
       results.push({
         groupKey: String(layer.id),
         isUnified: false,
@@ -100,7 +269,7 @@ export function deriveJunctionGroups(
     let totalPoles = 0;
     let totalLengthM = 0;
     for (const cl of compLayers) {
-      const { branchIdxs } = getLayerJunctionSets(cl.id, junctions);
+      const { branchIdxs } = getLayerJunctionSets(cl.id, resolved.resolvedJunctions, layers);
       totalPoles += Math.max(0, cl.poles.length - branchIdxs.size);
       totalLengthM += calcPolylineLengthM(cl.poles, cl.line);
     }
@@ -130,6 +299,7 @@ export function buildUnifiedSavedLayerStats(
   groupNames: Record<string, string> = {}
 ): LayerStat[] {
   const groups = deriveJunctionGroups(savedLayers, junctions, groupNames);
+  const resolved = resolveJunctionSets(savedLayers, junctions);
 
   return groups.map((group) => {
     const konstruksiTypes: Record<string, { long: string; count: number }> = {};
@@ -151,7 +321,7 @@ export function buildUnifiedSavedLayerStats(
       jenisSet.add(l.jenisJaringan);
       statusSet.add(l.statusJaringan);
 
-      const { branchIdxs, hostIdxs } = getLayerJunctionSets(l.id, junctions);
+      const { branchIdxs, hostIdxs } = getLayerJunctionSets(l.id, resolved.resolvedJunctions, savedLayers);
       const layerLenM = calcPolylineLengthM(l.poles, l.line);
       const visiblePolesCount = Math.max(0, l.poles.length - branchIdxs.size);
 

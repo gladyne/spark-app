@@ -5,6 +5,7 @@ import L from "leaflet";
 import * as turf from "@turf/turf";
 import type { NetworkLayer, Connection, ConnectFirstState, JunctionInfo, DragSource, DragTarget, GarduConfig } from "../../types/spark";
 import { getLayerColor } from "../../lib/layerColors";
+import { resolveJunctionSets } from "../../lib/networkGrouping";
 import { buildSchoorSvg, buildGarduSvg } from "../../lib/svgUtils";
 import { getPoleStyle } from "../../lib/assetStyles";
 
@@ -19,6 +20,13 @@ interface Props {
   startPos: [number, number] | null;
   endPos: [number, number] | null;
   poles: [number, number][];
+  activeEditLayerId?: number | null;
+  activeDraftLayer?: {
+    id: number;
+    poles: [number, number][];
+    jenisJaringan: string;
+    konstruksiOverrides?: Record<number, string>;
+  } | null;
   snapStart: { layerId: number; label: string; isMidLine?: boolean } | null;
   snapEnd: { layerId: number; label: string; isMidLine?: boolean } | null;
   onLoadLayerForEdit: (layer: NetworkLayer) => void;
@@ -81,6 +89,7 @@ export default function SavedLayersRenderer({
   setConnectFirst, setConnectMode,
   startPos, endPos, snapStart, snapEnd, onLoadLayerForEdit,
   onConnected, onUpdateSchoorRotation, onUpdateSavedPole, onCreateJunction, poles,
+  activeEditLayerId, activeDraftLayer,
   dragSource, dragSnapTarget, startDragConn, didDragRef,
   highlightedLayerIds, editMode, onPoleEdit, onEditKonstruksi, onUpdateGarduConfig
 }: Props) {
@@ -266,13 +275,19 @@ export default function SavedLayersRenderer({
     };
   }, [isOffsettingGardu, onUpdateGarduConfig, map]);
 
-  // Pre-compute junction sets
-  const suppressedPoles = new Set<string>();
-  const a3HostPoles = new Set<string>();
-  for (const j of junctions) {
-    suppressedPoles.add(`${j.branchLayerId}-${j.branchPoleIdx}`);
-    a3HostPoles.add(`${j.hostLayerId}-${j.hostPoleIdx}`);
-  }
+  // Pre-compute junction sets (cycle-free, in-bounds, proximity-verified)
+  const activeCandidate =
+    activeDraftLayer && activeDraftLayer.poles.length > 0
+      ? activeDraftLayer
+      : poles.length > 0
+      ? { id: activeEditLayerId ?? -1, poles, jenisJaringan: "", konstruksiOverrides: {} }
+      : null;
+  const allLayersForJunctions = activeCandidate ? [...savedLayers, activeCandidate] : savedLayers;
+  const {
+    suppressedKeys: suppressedPoles,
+    hostKeys: a3HostPoles,
+    resolvedJunctions,
+  } = resolveJunctionSets(allLayersForJunctions, junctions);
 
   // Pole dragging is allowed only when NOT in connect mode and NOT rotating
   const isDraggablePole = !connectMode && !isRotating && !isRotatingGardu && !isOffsettingGardu;
@@ -378,9 +393,10 @@ export default function SavedLayersRenderer({
               const isJunctionHost = a3HostPoles.has(`${layer.id}-${idx}`);
               const isTerminasi = isKT && (idx === 0 || isLastP);
               // Deteksi dini: SUTM host yang tersambung ke SKTM → tampil sebagai terminasi
-              const overrideToTerminasi = isJunctionHost && !isKT && junctions.some(j => {
+              const overrideToTerminasi = isJunctionHost && !isKT && resolvedJunctions.some(j => {
                 if (j.hostLayerId !== layer.id || j.hostPoleIdx !== idx) return false;
-                const bj = savedLayers.find(l => l.id === j.branchLayerId)?.jenisJaringan;
+                const bLayer = allLayersForJunctions.find(l => l.id === j.branchLayerId) as NetworkLayer | undefined;
+                const bj = bLayer?.jenisJaringan;
                 return bj === "SKTM" || bj === "SKTR";
               });
               const poleStyle = getPoleStyle({
@@ -482,11 +498,13 @@ export default function SavedLayersRenderer({
               // Hitung konstruksi gabungan untuk junction host (semua jenis jaringan)
               let combinedSuffix = "";
               if (isJunctionHost && !overrideToTerminasi) {
-                const hostJunctions = junctions.filter(j => j.hostLayerId === layer.id && j.hostPoleIdx === idx);
+                const hostJunctions = resolvedJunctions.filter(j => j.hostLayerId === layer.id && j.hostPoleIdx === idx);
                 const branchParts = hostJunctions.map(j => {
-                  const bLayer = savedLayers.find(l => l.id === j.branchLayerId);
-                  if (!bLayer || bLayer.poles.length < 1) return "";
+                  const bLayer = allLayersForJunctions.find(l => l.id === j.branchLayerId) as
+                    | { poles: [number, number][]; jenisJaringan: string; konstruksiOverrides?: Record<number, string> }
+                    | undefined;
                   const bIdx = j.branchPoleIdx;
+                  if (!bLayer || bLayer.poles.length < 1 || bIdx < 0 || bIdx >= bLayer.poles.length) return "";
                   const bPoles = bLayer.poles;
                   const bIsEnd = bIdx === 0 || bIdx === bPoles.length - 1;
 

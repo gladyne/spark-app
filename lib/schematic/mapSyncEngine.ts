@@ -13,7 +13,7 @@ import type {
   Connection,
 } from "../../types/spark";
 import { computePoleTypes, resolveHostJunctionDisplayCode } from "../computePoleData";
-import { getLayerJunctionSets } from "../networkGrouping";
+import { getLayerJunctionSets, resolveJunctionSets } from "../networkGrouping";
 import { haversineMeters } from "../geo";
 import { parseKva } from "../assetStyles";
 import { calculateRabVolumes } from "../rab/rabMapper";
@@ -216,7 +216,8 @@ export function buildMapSyncPlan(
     }
   }
 
-  const junctions = mapData.junctions || [];
+  const resolvedJunctionData = resolveJunctionSets(activeLayers, mapData.junctions || []);
+  const junctions = resolvedJunctionData.resolvedJunctions;
   const rawConnections = mapData.connections || [];
   const titikPengambilanKeys = resolveTitikPengambilanKeys(
     activeLayers,
@@ -242,23 +243,11 @@ export function buildMapSyncPlan(
     }
   }
 
-  // Helper canonical key (mendukung rantai junction bertingkat + endpoint snap antar layer)
+  // Helper canonical key (mendukung rantai junction bertingkat + bebas cycle + endpoint snap antar layer)
   const resolveJunctionRoot = (layerId: number, poleIdx: number): [number, number] => {
-    let curLayer = layerId;
-    let curIdx = poleIdx;
-    const seen = new Set<string>();
-    while (true) {
-      const k = `${curLayer}_${curIdx}`;
-      if (seen.has(k)) break;
-      seen.add(k);
-      const j = junctions.find(
-        (item) => item.branchLayerId === curLayer && item.branchPoleIdx === curIdx
-      );
-      if (!j) break;
-      curLayer = j.hostLayerId;
-      curIdx = j.hostPoleIdx;
-    }
-    return [curLayer, curIdx];
+    const root = resolvedJunctionData.rootByKey.get(`${layerId}-${poleIdx}`);
+    if (root) return root;
+    return [layerId, poleIdx];
   };
 
   const coLocatedKeyMap = new Map<string, string>();
@@ -350,11 +339,7 @@ export function buildMapSyncPlan(
       l.jenisJaringan.startsWith("SKUTM") ||
       l.jenisJaringan.startsWith("SKTM");
 
-    const branchIdxs = new Set(
-      (mapData.junctions || [])
-        .filter((j) => j.branchLayerId === l.id)
-        .map((j) => j.branchPoleIdx)
-    );
+    const { branchIdxs } = getLayerJunctionSets(l.id, junctions, activeLayers);
     const layerPoleTypes = computePoleTypes(
       l.poles,
       l.jenisJaringan,
@@ -372,7 +357,7 @@ export function buildMapSyncPlan(
         ? "Baja"
         : "Beton";
 
-      const hostJunction = (mapData.junctions || []).find(
+      const hostJunction = junctions.find(
         (j) => j.hostLayerId === l.id && j.hostPoleIdx === idx
       );
       const isBranch = branchIdxs.has(idx);

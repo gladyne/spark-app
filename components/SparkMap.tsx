@@ -11,7 +11,7 @@ import { useSearch } from "../hooks/useSearch";
 import type { GarduConfig, SchoorConfig, NetworkLayer, Connection, SnapInfo, ConnectFirstState, JunctionInfo, DragSource, DragTarget } from "../types/spark";
 import { haversineMeters } from "../lib/geo";
 import { countPoleTypes, computePoleTypes, computeGroundedIndices } from "../lib/computePoleData";
-import { buildUnifiedSavedLayerStats, getLayerJunctionSets } from "../lib/networkGrouping";
+import { buildUnifiedSavedLayerStats, getLayerJunctionSets, resolveJunctionSets, sanitizeJunctions } from "../lib/networkGrouping";
 import { buildGarduSvg, buildSchoorSvg } from "../lib/svgUtils";
 import { getValidTiangCombo, getPoleStyle } from "../lib/assetStyles";
 
@@ -53,6 +53,106 @@ L.Marker.prototype.options.icon = DefaultIcon;
 // Konstanta untuk drag-to-connect
 const ACTIVE_LAYER_ID = -1;
 const ACTIVE_LAYER_LABEL = "Layer Aktif (Draft)";
+
+function shiftRecordAfterDelete<T>(rec: Record<number, T> | undefined, deletedIdx: number): Record<number, T> {
+  const out: Record<number, T> = {};
+  if (!rec) return out;
+  for (const [k, v] of Object.entries(rec)) {
+    const ki = Number(k);
+    if (ki === deletedIdx) continue;
+    out[ki > deletedIdx ? ki - 1 : ki] = v;
+  }
+  return out;
+}
+
+function shiftRecordAfterInsert<T>(rec: Record<number, T> | undefined, insertIdx: number): Record<number, T> {
+  const out: Record<number, T> = {};
+  if (!rec) return out;
+  for (const [k, v] of Object.entries(rec)) {
+    const ki = Number(k);
+    out[ki >= insertIdx ? ki + 1 : ki] = v;
+  }
+  return out;
+}
+
+/**
+ * Sesuaikan index & keterhubungan junctions secara atomik setelah sebuah tiang dihapus.
+ * Jika tiang yang dihapus merupakan host bagi >= 2 cabang, cabang-cabang tersebut dipromosikan agar tetap tersambung
+ * dan minimal satu tiang tetap tampil di peta.
+ */
+function adjustJunctionsAfterPoleDelete(
+  prevJ: JunctionInfo[],
+  targetLayerId: number,
+  deletedIdx: number
+): JunctionInfo[] {
+  const parentOfDeleted = prevJ.find(
+    j => j.branchLayerId === targetLayerId && j.branchPoleIdx === deletedIdx
+  );
+  const orphans = prevJ.filter(
+    j =>
+      j.hostLayerId === targetLayerId &&
+      j.hostPoleIdx === deletedIdx &&
+      !(j.branchLayerId === targetLayerId && j.branchPoleIdx === deletedIdx)
+  );
+
+  const shiftIdx = (lid: number, pidx: number) =>
+    lid === targetLayerId && pidx > deletedIdx ? pidx - 1 : pidx;
+
+  const base = prevJ
+    .filter(
+      j =>
+        !(j.hostLayerId === targetLayerId && j.hostPoleIdx === deletedIdx) &&
+        !(j.branchLayerId === targetLayerId && j.branchPoleIdx === deletedIdx)
+    )
+    .map(j => ({
+      ...j,
+      hostPoleIdx: shiftIdx(j.hostLayerId, j.hostPoleIdx),
+      branchPoleIdx: shiftIdx(j.branchLayerId, j.branchPoleIdx),
+    }));
+
+  if (orphans.length > 0 && parentOfDeleted) {
+    const pHostIdx = shiftIdx(parentOfDeleted.hostLayerId, parentOfDeleted.hostPoleIdx);
+    for (const o of orphans) {
+      const bIdx = shiftIdx(o.branchLayerId, o.branchPoleIdx);
+      if (o.branchLayerId === parentOfDeleted.hostLayerId && bIdx === pHostIdx) continue;
+      base.push({
+        ...o,
+        hostLayerId: parentOfDeleted.hostLayerId,
+        hostPoleIdx: pHostIdx,
+        branchPoleIdx: bIdx,
+        hostCoord: parentOfDeleted.hostCoord,
+      });
+    }
+  } else if (orphans.length >= 2) {
+    const root = orphans[0];
+    const rBranchIdx = shiftIdx(root.branchLayerId, root.branchPoleIdx);
+    for (let i = 1; i < orphans.length; i++) {
+      const o = orphans[i];
+      const oBranchIdx = shiftIdx(o.branchLayerId, o.branchPoleIdx);
+      if (o.branchLayerId === root.branchLayerId && oBranchIdx === rBranchIdx) continue;
+      base.push({
+        ...o,
+        hostLayerId: root.branchLayerId,
+        hostPoleIdx: rBranchIdx,
+        branchPoleIdx: oBranchIdx,
+      });
+    }
+  }
+
+  return base;
+}
+
+function adjustJunctionsAfterPoleInsert(
+  prevJ: JunctionInfo[],
+  targetLayerId: number,
+  insertIdx: number
+): JunctionInfo[] {
+  return prevJ.map(j => ({
+    ...j,
+    hostPoleIdx: j.hostLayerId === targetLayerId && j.hostPoleIdx >= insertIdx ? j.hostPoleIdx + 1 : j.hostPoleIdx,
+    branchPoleIdx: j.branchLayerId === targetLayerId && j.branchPoleIdx >= insertIdx ? j.branchPoleIdx + 1 : j.branchPoleIdx,
+  }));
+}
 
 function cleanLineCoordsLngLat(rawCoords: number[][]): [number, number][] {
   const out: [number, number][] = [];
@@ -198,12 +298,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
         const loadedLayers: NetworkLayer[] = Array.isArray(data.savedLayers) ? data.savedLayers : [];
         if (data.savedLayers) setSavedLayers(loadedLayers);
         if (data.junctions) {
-          const validIds = new Set(loadedLayers.map(l => l.id));
-          setJunctions(
-            (data.junctions as JunctionInfo[]).filter(
-              j => validIds.has(j.hostLayerId) && validIds.has(j.branchLayerId)
-            )
-          );
+          setJunctions(sanitizeJunctions(loadedLayers, data.junctions as JunctionInfo[]));
         }
         if (data.connections) setConnections(data.connections);
         if (data.groupNames) setGroupNames(data.groupNames);
@@ -485,6 +580,8 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     hostLayerId: number, hostPoleIdx: number,
     branchLayerId: number, branchPoleIdx: number,
   ): void => {
+    if (hostLayerId === branchLayerId && hostPoleIdx === branchPoleIdx) return;
+
     let hostCoord: [number, number] | undefined;
     let hostIsA2 = false;
     
@@ -521,11 +618,31 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
         return { ...l, poles: newPoles, line: newPoles };
       }));
     }
-    // Hapus junction lama untuk branch pole yang sama, lalu tambahkan yang baru
-    setJunctions(prev => [
-      ...prev.filter(j => !(j.branchLayerId === branchLayerId && j.branchPoleIdx === branchPoleIdx)),
-      { id: Date.now(), hostLayerId, hostPoleIdx, branchLayerId, branchPoleIdx, hostCoord: [hostCoord![0], hostCoord![1]] },
-    ]);
+    // Hapus junction lama untuk branch pole yang sama + cegah cycle jika host merupakan turunan branch
+    setJunctions(prev => {
+      const byBranch = new Map<string, JunctionInfo>();
+      for (const j of prev) {
+        if (j.branchLayerId === branchLayerId && j.branchPoleIdx === branchPoleIdx) continue;
+        byBranch.set(`${j.branchLayerId}-${j.branchPoleIdx}`, j);
+      }
+      const newBranchKey = `${branchLayerId}-${branchPoleIdx}`;
+      let curKey = `${hostLayerId}-${hostPoleIdx}`;
+      const seen = new Set<string>();
+      while (byBranch.has(curKey) && !seen.has(curKey)) {
+        seen.add(curKey);
+        const pj = byBranch.get(curKey)!;
+        const parentKey = `${pj.hostLayerId}-${pj.hostPoleIdx}`;
+        if (parentKey === newBranchKey) {
+          byBranch.delete(curKey);
+          break;
+        }
+        curKey = parentKey;
+      }
+      return [
+        ...Array.from(byBranch.values()),
+        { id: Date.now(), hostLayerId, hostPoleIdx, branchLayerId, branchPoleIdx, hostCoord: [hostCoord![0], hostCoord![1]] },
+      ];
+    });
   }, [savedLayers, poles, jenisJaringan]);
 
   // ─── Search hook ──────────────────────────────────────────────────────────
@@ -1028,19 +1145,28 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
   };
 
   const handleDeletePole = (idx: number) => {
+    if (activeEditLayerId !== null && poles.length <= 2) {
+      alert("Minimal 2 tiang dalam satu jaringan!");
+      return;
+    }
     commitHistory(`Hapus tiang #${idx + 1}`); setIsEdited(true);
     const np = [...poles]; np.splice(idx, 1); setPoles(np); setLine(np);
-    const ng = { ...gardus }; delete ng[idx];
-    for (let i = idx + 1; i <= poles.length; i++) { if (ng[i]) { ng[i - 1] = ng[i]; delete ng[i]; } }
-    setGardus(ng);
-    const ns = { ...schoors }; delete ns[idx];
-    for (let i = idx + 1; i <= poles.length; i++) { if (ns[i]) { ns[i - 1] = ns[i]; delete ns[i]; } }
-    setSchoors(ns);
+    setGardus(prev => shiftRecordAfterDelete(prev, idx));
+    setSchoors(prev => shiftRecordAfterDelete(prev, idx));
+    setKonstruksiOverrides(prev => shiftRecordAfterDelete(prev, idx));
+    const activeTargetId = activeEditLayerId ?? ACTIVE_LAYER_ID;
+    setJunctions(prevJ => adjustJunctionsAfterPoleDelete(prevJ, activeTargetId, idx));
   };
   const handleSavedPoleEdit = (layerId: number, poleIdx: number, mode: string) => {
     if (!highlightedLayerIds.has(layerId)) return;
     if (mode === "konstruksi") {
       setSelectedKonstruksiSaved({ layerId, poleIdx });
+      return;
+    }
+    const targetLayer = savedLayers.find(l => l.id === layerId);
+    if (!targetLayer) return;
+    if (mode === "delete" && targetLayer.poles.length <= 2) {
+      alert("Minimal 2 tiang dalam satu jaringan!");
       return;
     }
     const modeLabel: Record<string, string> = { delete: "Hapus tiang tersimpan", gardu: "Edit gardu tersimpan", schoor: "Edit schoor tersimpan" };
@@ -1049,27 +1175,16 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
       if (l.id !== layerId) return l;
       let newL = { ...l };
       if (mode === "delete") {
-        if (l.poles.length <= 2) {
-          alert("Minimal 2 tiang dalam satu jaringan!");
-          return l;
-        }
+        if (l.poles.length <= 2) return l;
         const np = [...l.poles]; np.splice(poleIdx, 1);
-        const ng = { ...l.gardus }; delete ng[poleIdx];
-        for (let i = poleIdx + 1; i <= l.poles.length; i++) { if (ng[i]) { ng[i - 1] = ng[i]; delete ng[i]; } }
-        const ns = { ...l.schoors }; delete ns[poleIdx];
-        for (let i = poleIdx + 1; i <= l.poles.length; i++) { if (ns[i]) { ns[i - 1] = ns[i]; delete ns[i]; } }
-        newL = { ...l, poles: np, line: np, gardus: ng, schoors: ns };
-
-        // Propagasi junction index setelah delete
-        setJunctions(prevJ => {
-          let nextJ = prevJ.filter(j => !(j.hostLayerId === l.id && j.hostPoleIdx === poleIdx) && !(j.branchLayerId === l.id && j.branchPoleIdx === poleIdx));
-          return nextJ.map(j => {
-            if (j.hostLayerId === l.id && j.hostPoleIdx > poleIdx) return { ...j, hostPoleIdx: j.hostPoleIdx - 1 };
-            if (j.branchLayerId === l.id && j.branchPoleIdx > poleIdx) return { ...j, branchPoleIdx: j.branchPoleIdx - 1 };
-            return j;
-          });
-        });
-
+        newL = {
+          ...l,
+          poles: np,
+          line: np,
+          gardus: shiftRecordAfterDelete(l.gardus, poleIdx),
+          schoors: shiftRecordAfterDelete(l.schoors, poleIdx),
+          konstruksiOverrides: shiftRecordAfterDelete(l.konstruksiOverrides, poleIdx),
+        };
       } else if (mode === "gardu") {
         const current = l.gardus[poleIdx];
         if (current && current.jenis === paletteGarduJenis && current.trafo === paletteGarduTrafo) {
@@ -1087,6 +1202,9 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
       }
       return newL;
     }));
+    if (mode === "delete") {
+      setJunctions(prevJ => adjustJunctionsAfterPoleDelete(prevJ, layerId, poleIdx));
+    }
   };
 
   const handleMapClickForInsert = (latlng: any) => {
@@ -1113,30 +1231,26 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
         commitHistory("Sisip tiang");
         setIsEdited(true);
         const np = [...poles]; np.splice(targetIdx, 0, [latlng.lat, latlng.lng]); setPoles(np); setLine(np);
-        const ng = { ...gardus };
-        for (let i = poles.length - 1; i >= targetIdx; i--) { if (ng[i]) { ng[i + 1] = ng[i]; delete ng[i]; } }
-        setGardus(ng);
-        const ns = { ...schoors };
-        for (let i = poles.length - 1; i >= targetIdx; i--) { if (ns[i]) { ns[i + 1] = ns[i]; delete ns[i]; } }
-        setSchoors(ns);
+        setGardus(prev => shiftRecordAfterInsert(prev, targetIdx));
+        setSchoors(prev => shiftRecordAfterInsert(prev, targetIdx));
+        setKonstruksiOverrides(prev => shiftRecordAfterInsert(prev, targetIdx));
+        const activeTargetId = activeEditLayerId ?? ACTIVE_LAYER_ID;
+        setJunctions(prevJ => adjustJunctionsAfterPoleInsert(prevJ, activeTargetId, targetIdx));
       } else if (targetType === "saved") {
         commitHistory("Sisip tiang tersimpan");
         setSavedLayers(prev => prev.map(l => {
           if (l.id !== targetLayerId) return l;
           const np = [...l.poles]; np.splice(targetIdx, 0, [latlng.lat, latlng.lng]);
-          const ng = { ...l.gardus };
-          for (let i = l.poles.length - 1; i >= targetIdx; i--) { if (ng[i]) { ng[i + 1] = ng[i]; delete ng[i]; } }
-          const ns = { ...l.schoors };
-          for (let i = l.poles.length - 1; i >= targetIdx; i--) { if (ns[i]) { ns[i + 1] = ns[i]; delete ns[i]; } }
-          
-          setJunctions(prevJ => prevJ.map(j => {
-            if (j.hostLayerId === l.id && j.hostPoleIdx >= targetIdx) return { ...j, hostPoleIdx: j.hostPoleIdx + 1 };
-            if (j.branchLayerId === l.id && j.branchPoleIdx >= targetIdx) return { ...j, branchPoleIdx: j.branchPoleIdx + 1 };
-            return j;
-          }));
-
-          return { ...l, poles: np, line: np, gardus: ng, schoors: ns };
+          return {
+            ...l,
+            poles: np,
+            line: np,
+            gardus: shiftRecordAfterInsert(l.gardus, targetIdx),
+            schoors: shiftRecordAfterInsert(l.schoors, targetIdx),
+            konstruksiOverrides: shiftRecordAfterInsert(l.konstruksiOverrides, targetIdx),
+          };
         }));
+        setJunctions(prevJ => adjustJunctionsAfterPoleInsert(prevJ, targetLayerId, targetIdx));
       }
     }
   };
@@ -1302,34 +1416,46 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
   // Saat host pole digeser → branch poles di layer lain ikut berpindah.
   // Saat branch pole digeser → junction dihapus (user sengaja memisahkan).
   const handleUpdateSavedPole = useCallback((layerId: number, poleIdx: number, newLatLng: [number, number]) => {
-    setSavedLayers(prev => {
-      // 1. Pindahkan pole yang di-drag
-      let updated = prev.map(l => {
-        if (l.id !== layerId) return l;
-        const np = [...l.poles];
-        np[poleIdx] = newLatLng;
-        return { ...l, poles: np, line: np };
-      });
-
-      // 2. Cari semua junction di mana pole ini adalah HOST → pindahkan branch poles juga
+    const affectedBranches: { layerId: number; poleIdx: number }[] = [];
+    const queue: { layerId: number; poleIdx: number }[] = [{ layerId, poleIdx }];
+    const visited = new Set<string>([`${layerId}-${poleIdx}`]);
+    while (queue.length > 0) {
+      const cur = queue.shift()!;
       for (const j of junctions) {
-        if (j.hostLayerId === layerId && j.hostPoleIdx === poleIdx) {
-          updated = updated.map(l => {
-            if (l.id !== j.branchLayerId) return l;
-            const np = [...l.poles];
-            np[j.branchPoleIdx] = [newLatLng[0], newLatLng[1]];
-            return { ...l, poles: np, line: np };
-          });
+        if (j.hostLayerId === cur.layerId && j.hostPoleIdx === cur.poleIdx) {
+          const bk = `${j.branchLayerId}-${j.branchPoleIdx}`;
+          if (!visited.has(bk)) {
+            visited.add(bk);
+            const node = { layerId: j.branchLayerId, poleIdx: j.branchPoleIdx };
+            affectedBranches.push(node);
+            queue.push(node);
+          }
         }
       }
+    }
 
-      return updated;
-    });
+    const updatesByLayer = new Map<number, number[]>();
+    updatesByLayer.set(layerId, [poleIdx]);
+    for (const b of affectedBranches) {
+      const arr = updatesByLayer.get(b.layerId) ?? [];
+      arr.push(b.poleIdx);
+      updatesByLayer.set(b.layerId, arr);
+    }
 
-    // 3. Update hostCoord pada semua junction yang host-nya adalah pole ini
+    setSavedLayers(prev => prev.map(l => {
+      const idxs = updatesByLayer.get(l.id);
+      if (!idxs || idxs.length === 0) return l;
+      const np = [...l.poles];
+      for (const i of idxs) {
+        if (i >= 0 && i < np.length) np[i] = [newLatLng[0], newLatLng[1]];
+      }
+      return { ...l, poles: np, line: np };
+    }));
+
     setJunctions(prev => prev.map(j => {
-      if (j.hostLayerId === layerId && j.hostPoleIdx === poleIdx)
-        return { ...j, hostCoord: newLatLng };
+      if (visited.has(`${j.hostLayerId}-${j.hostPoleIdx}`)) {
+        return { ...j, hostCoord: [newLatLng[0], newLatLng[1]] };
+      }
       return j;
     }));
   }, [junctions]);
@@ -1436,6 +1562,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
       nextJunctions = res.nextJunctions;
     }
 
+    nextJunctions = sanitizeJunctions(nextLayers, nextJunctions);
     const finalSaved = nextLayers.find(l => l.id === id);
     const lastPole = finalSaved ? finalSaved.poles[finalSaved.poles.length - 1] : poles[poles.length - 1];
     return { nextLayers, nextJunctions, savedId: id, savedLabel: label, lastPole };
@@ -1533,6 +1660,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     setKonstruksiOverrides(layer.konstruksiOverrides ?? {});
     setAutoSchoor(layer.autoSchoor); setAutoSchoorThreshold(layer.autoSchoorThreshold);
     setSaveName(layer.label);
+    setSnapStart(null); setSnapEnd(null);
     setIsEdited(true); setRawRoute(null);
     setActiveEditLayerId(layer.id);
     setSavedLayers(prev => prev.filter(l => l.id !== layer.id));
@@ -1701,16 +1829,21 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
   }
 
   // Tiang di layer aktif yang merupakan titik sambung (branch/host) ke layer lain
-  const activeBranchIdxs = new Set(
-    junctions
-      .filter(j => j.branchLayerId === ACTIVE_LAYER_ID || (activeEditLayerId !== null && j.branchLayerId === activeEditLayerId))
-      .map(j => j.branchPoleIdx)
-  );
-  const activeHostIdxs = new Set(
-    junctions
-      .filter(j => j.hostLayerId === ACTIVE_LAYER_ID || (activeEditLayerId !== null && j.hostLayerId === activeEditLayerId))
-      .map(j => j.hostPoleIdx)
-  );
+  const activeTargetLayerId = activeEditLayerId ?? ACTIVE_LAYER_ID;
+  const activeResolvedJunctions = useMemo(() => {
+    const allForCheck = poles.length > 0 ? [...savedLayers, { id: activeTargetLayerId, poles }] : savedLayers;
+    return resolveJunctionSets(allForCheck, junctions);
+  }, [savedLayers, poles, activeTargetLayerId, junctions]);
+  const activeBranchIdxs = new Set<number>();
+  const activeHostIdxs = new Set<number>();
+  for (const key of activeResolvedJunctions.suppressedKeys) {
+    const [lid, pidx] = key.split("-").map(Number);
+    if (lid === activeTargetLayerId) activeBranchIdxs.add(pidx);
+  }
+  for (const key of activeResolvedJunctions.hostKeys) {
+    const [lid, pidx] = key.split("-").map(Number);
+    if (lid === activeTargetLayerId) activeHostIdxs.add(pidx);
+  }
 
   const poleData = poles.map((pos, idx) => {
     const isLast = idx === poles.length - 1;
@@ -1991,7 +2124,8 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
         junctionHostIdxs: activeHostIdxs,
       }] : []),
       ...savedLayers.map(l => {
-        const { branchIdxs, hostIdxs } = getLayerJunctionSets(l.id, junctions);
+        const rabBoundsLayers = poles.length > 0 ? [...savedLayers, { id: activeTargetLayerId, poles }] : savedLayers;
+        const { branchIdxs, hostIdxs } = getLayerJunctionSets(l.id, junctions, rabBoundsLayers);
         return {
           id: l.id,
           label: l.label,
@@ -2181,6 +2315,8 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
 
           <SavedLayersRenderer
             savedLayers={savedLayers} connections={connections} junctions={junctions} poles={poles}
+            activeEditLayerId={activeEditLayerId}
+            activeDraftLayer={poles.length > 0 ? { id: activeTargetLayerId, poles, jenisJaringan, konstruksiOverrides } : null}
             connectMode={connectMode} connectFirst={connectFirst}
             setConnectFirst={setConnectFirst} setConnectMode={setConnectMode}
             startPos={startPos} endPos={endPos}

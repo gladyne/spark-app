@@ -15,6 +15,7 @@ import type {
   PoleData,
 } from "../types/spark";
 import { resolveHostJunctionDisplayCode, type PoleTypeResult } from "./computePoleData";
+import { resolveJunctionSets } from "./networkGrouping";
 import type { LayerStat } from "../components/modals/RekapModal";
 import { haversineMeters } from "./geo";
 import {
@@ -856,13 +857,11 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
     pengukuran: buildPengukuranFromSurvey(cachedSurvey),
   };
 
-  // Suppressed branch poles at junctions (identical to SavedLayersRenderer)
-  const suppressedKeys = new Set<string>();
-  const hostJunctionKeys = new Set<string>();
-  for (const j of junctions) {
-    suppressedKeys.add(`${j.branchLayerId}-${j.branchPoleIdx}`);
-    hostJunctionKeys.add(`${j.hostLayerId}-${j.hostPoleIdx}`);
-  }
+  // Suppressed branch poles at junctions (cycle-free, in-bounds, proximity-verified)
+  const resolvedJunctionData = resolveJunctionSets(input.layers, junctions);
+  const suppressedKeys = resolvedJunctionData.suppressedKeys;
+  const hostJunctionKeys = resolvedJunctionData.hostKeys;
+  const resolvedJunctions = resolvedJunctionData.resolvedJunctions;
 
   // Build Legend / BOM Rows accurately from layers + stats
   const legendRows: VectorLegendRow[] = [];
@@ -969,7 +968,7 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
       if (suppressedKeys.has(`${l.id}-${idx}`)) return;
       const pt = l.poleTypes[idx];
       const rawCode = pt?.short || "A1";
-      const code = resolveHostJunctionDisplayCode(l, idx, rawCode, input.layers, junctions);
+      const code = resolveHostJunctionDisplayCode(l, idx, rawCode, input.layers, resolvedJunctions);
       if (code && code !== "—") {
         konstrCounts[code] = (konstrCounts[code] || 0) + 1;
       }
@@ -1329,7 +1328,7 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
       const isLast = idx === l.poles.length - 1;
       const isStartPoint = titikPengambilanKeys.has(`${l.id}-${idx}`);
       const rawShort = l.poleTypes[idx]?.short || (isLast || idx === 0 ? "A3 Pole" : "A1");
-      const kShort = resolveHostJunctionDisplayCode(l, idx, rawShort, input.layers, junctions);
+      const kShort = resolveHostJunctionDisplayCode(l, idx, rawShort, input.layers, resolvedJunctions);
 
       const grd = l.gardus?.[idx] ?? (l.id === -1 ? input.gardus?.[idx] : undefined);
       const sch = l.schoors?.[idx] ?? (l.id === -1 ? input.effectiveSchoors?.[idx] : undefined);
