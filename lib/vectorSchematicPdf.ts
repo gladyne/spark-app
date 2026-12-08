@@ -13,7 +13,9 @@ import type {
   Connection,
   JunctionInfo,
   PoleData,
+  MapNote,
 } from "../types/spark";
+import { DEFAULT_NOTE_OFFSET, getMapNoteStyle } from "./mapNoteStyles";
 import { resolveHostJunctionDisplayCode, type PoleTypeResult } from "./computePoleData";
 import { resolveJunctionSets } from "./networkGrouping";
 import type { LayerStat } from "../components/modals/RekapModal";
@@ -213,6 +215,20 @@ export interface VectorPlacedLabel {
   box: RectBox;
 }
 
+export interface VectorNoteCallout {
+  anchorX: number;
+  anchorY: number;
+  box: RectBox;
+  badgeText: string;
+  targetLabel?: string;
+  lines: string[];
+  fontSizePt: number;
+  bgHex: string;
+  borderHex: string;
+  textHex: string;
+  badgeBgHex: string;
+}
+
 export interface VectorSchematicScene {
   pageWidthMm: number;  // 297
   pageHeightMm: number; // 210
@@ -228,6 +244,7 @@ export interface VectorSchematicScene {
   nodes: VectorNodeItem[];
   nodeLabels: VectorPlacedLabel[];
   gpsLabels: VectorPlacedLabel[];
+  noteCallouts?: VectorNoteCallout[];
 }
 
 export interface MapLayerInput {
@@ -268,6 +285,7 @@ export interface MapVectorExportInput {
   activeBranchCount?: number;
   kopOverrides?: Partial<VectorKopMeta>;
   roads?: GeoRoadSegment[];
+  mapNotes?: MapNote[];
 }
 
 // ─── Color & Geometry Utilities ───────────────────────────────────────────────
@@ -1043,6 +1061,10 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
   connections.forEach((c) => {
     allGeoCoords.push(c.from, c.to);
   });
+  const mapNotes = input.mapNotes || [];
+  mapNotes.forEach((n) => {
+    allGeoCoords.push([n.lat, n.lng]);
+  });
 
   if (allGeoCoords.length === 0) {
     return {
@@ -1652,6 +1674,83 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
     });
   }
 
+  // ── Place Note Callout Boxes ──
+  const noteCallouts: VectorNoteCallout[] = [];
+  for (const note of mapNotes) {
+    const anchor = project(note.lat, note.lng);
+    const style = getMapNoteStyle(note.color);
+    const fontSizePt = 5.4;
+    const rawParas = (note.text || "").split(/\r?\n/);
+    const wrappedLines: string[] = [];
+    for (const para of rawParas) {
+      const sub = wrapTextByWidthMm(para, 38, fontSizePt, true);
+      for (const s of sub) {
+        if (s.trim()) wrappedLines.push(s);
+      }
+    }
+    if (wrappedLines.length === 0) wrappedLines.push(note.text || "-");
+
+    const lineH = fontSizePt * 0.44;
+    const badgeH = 2.6;
+    const targetH = note.targetLabel ? 2.1 : 0;
+    const maxLineW = Math.max(
+      estimateTextWidthMm(style.shortLabel, 4.4, true) + 3,
+      note.targetLabel ? Math.min(40, estimateTextWidthMm(note.targetLabel, 4.3, true)) : 0,
+      ...wrappedLines.map((ln) => estimateTextWidthMm(ln, fontSizePt, true))
+    );
+    const boxW = Math.min(44, Math.max(18, maxLineW + 3.6));
+    const boxH = 1.6 + badgeH + targetH + wrappedLines.length * lineH + 1.4;
+
+    const offX = note.offsetX ?? DEFAULT_NOTE_OFFSET.offsetX;
+    const offY = note.offsetY ?? DEFAULT_NOTE_OFFSET.offsetY;
+    const baseDeg = (Math.atan2(offY, offX) * 180) / Math.PI;
+    const preferredAnglesDeg = [
+      baseDeg,
+      baseDeg + 28,
+      baseDeg - 28,
+      baseDeg + 58,
+      baseDeg - 58,
+      -45,
+      -135,
+      45,
+      135,
+      0,
+      180,
+      -90,
+      90,
+    ];
+
+    const placed = findBestLabelPlacement({
+      anchorX: anchor.x,
+      anchorY: anchor.y,
+      anchorR: poleRadiusMm,
+      preferredAnglesDeg,
+      distancesMm: [6.5, 10, 14.5, 20, 26],
+      widthMm: boxW,
+      heightMm: boxH,
+      drawArea,
+      poleCircles,
+      segments: rawSegments,
+      placedBoxes,
+      padMm: 0.9,
+    });
+
+    placedBoxes.push(placed.box);
+    noteCallouts.push({
+      anchorX: anchor.x,
+      anchorY: anchor.y,
+      box: placed.box,
+      badgeText: style.shortLabel,
+      targetLabel: note.targetLabel,
+      lines: wrappedLines,
+      fontSizePt,
+      bgHex: style.bgHex,
+      borderHex: style.borderHex,
+      textHex: style.textHex,
+      badgeBgHex: style.badgeBgHex,
+    });
+  }
+
   return {
     pageWidthMm: 297,
     pageHeightMm: 210,
@@ -1667,6 +1766,7 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
     nodes,
     nodeLabels,
     gpsLabels,
+    noteCallouts,
   };
 }
 
@@ -2359,7 +2459,53 @@ export function buildSceneFromSchematicData(
     nodes,
     nodeLabels,
     gpsLabels,
+    noteCallouts: [],
   };
+}
+
+function computeNoteCalloutGeom(nc: VectorNoteCallout) {
+  const bx = (nc.box.x1 + nc.box.x2) / 2;
+  const by = (nc.box.y1 + nc.box.y2) / 2;
+  const bw = nc.box.x2 - nc.box.x1;
+  const bh = nc.box.y2 - nc.box.y1;
+  const dx = bx - nc.anchorX;
+  const dy = by - nc.anchorY;
+  const len = Math.hypot(dx, dy);
+
+  let arrow: {
+    bx: number;
+    by: number;
+    baseX: number;
+    baseY: number;
+    polyPts: [number, number][];
+  } | null = null;
+
+  if (len > 1.8) {
+    const ux = dx / len;
+    const uy = dy / len;
+    const px = -uy;
+    const py = ux;
+    const tipX = nc.anchorX + ux * 1.1;
+    const tipY = nc.anchorY + uy * 1.1;
+    const baseX = nc.anchorX + ux * 2.8;
+    const baseY = nc.anchorY + uy * 2.8;
+    arrow = {
+      bx,
+      by,
+      baseX,
+      baseY,
+      polyPts: [
+        [tipX, tipY],
+        [baseX + px * 0.85, baseY + py * 0.85],
+        [baseX - px * 0.85, baseY - py * 0.85],
+      ],
+    };
+  }
+
+  const badgeW = Math.min(bw - 2.4, estimateTextWidthMm(nc.badgeText, 4.4, true) + 2.6);
+  const clippedTarget = nc.targetLabel ? clipTextByWidthMm(nc.targetLabel, bw - 3.0, 4.3, true) : null;
+  const lineH = nc.fontSizePt * 0.44;
+  return { bw, bh, arrow, badgeW, clippedTarget, lineH };
 }
 
 // ─── Pure-Vector PDF Renderer (jsPDF) ─────────────────────────────────────────
@@ -2965,6 +3111,28 @@ export async function renderVectorSchematicToPdf(
     }
   });
 
+  // 4e-pre. Note Callout Leader Lines & Anchors (drawn underneath text labels so text halos stay crisp)
+  (scene.noteCallouts || []).forEach((nc) => {
+    const { arrow } = computeNoteCalloutGeom(nc);
+    if (arrow) {
+      pdf.setDrawColor(255, 255, 255);
+      pdf.setLineWidth(0.75);
+      pdf.line(arrow.bx, arrow.by, arrow.baseX, arrow.baseY);
+
+      setDrawRgb(pdf, nc.borderHex);
+      pdf.setLineWidth(0.38);
+      pdf.line(arrow.bx, arrow.by, arrow.baseX, arrow.baseY);
+
+      setFillRgb(pdf, nc.borderHex);
+      drawPolygonPdf(pdf, arrow.polyPts, "F");
+    }
+
+    setFillRgb(pdf, nc.badgeBgHex);
+    pdf.setDrawColor(255, 255, 255);
+    pdf.setLineWidth(0.28);
+    pdf.circle(nc.anchorX, nc.anchorY, 0.9, "FD");
+  });
+
   // 4e. Span Distance Labels
   scene.spanLabels.forEach((sl) => {
     drawTextWithHalo(
@@ -3006,6 +3174,45 @@ export async function renderVectorSchematicToPdf(
     gps.lines.forEach((ln) => {
       const lineH = ln.fontSizePt * 0.42;
       drawTextWithHalo(pdf, ln.text, gps.x, curY + lineH / 2, ln.fontSizePt, ln.color, false, 0, gps.align);
+      curY += lineH;
+    });
+  });
+
+  // 4h. Note Callout Boxes (drawn above labels; leader lines already drawn in 4e-pre)
+  (scene.noteCallouts || []).forEach((nc) => {
+    const { bw, bh, badgeW, clippedTarget, lineH } = computeNoteCalloutGeom(nc);
+
+    // Callout Box
+    setFillRgb(pdf, nc.bgHex);
+    setDrawRgb(pdf, nc.borderHex);
+    pdf.setLineWidth(0.38);
+    pdf.roundedRect(nc.box.x1, nc.box.y1, bw, bh, 0.9, 0.9, "FD");
+
+    // Top badge pill
+    setFillRgb(pdf, nc.badgeBgHex);
+    pdf.roundedRect(nc.box.x1 + 1.4, nc.box.y1 + 1.1, badgeW, 2.5, 0.6, 0.6, "F");
+    pdf.setFont("helvetica", "bold");
+    pdf.setFontSize(4.4);
+    pdf.setTextColor(255, 255, 255);
+    pdf.text(nc.badgeText, nc.box.x1 + 1.4 + badgeW / 2, nc.box.y1 + 1.1 + 1.25, {
+      align: "center",
+      baseline: "middle",
+    });
+
+    let curY = nc.box.y1 + 4.4;
+    if (clippedTarget) {
+      pdf.setFont("helvetica", "bold");
+      pdf.setFontSize(4.3);
+      setTextRgb(pdf, nc.textHex);
+      pdf.text(clippedTarget, nc.box.x1 + 1.6, curY + 0.8, { align: "left", baseline: "middle" });
+      curY += 2.1;
+    }
+
+    pdf.setFont("helvetica", "bold");
+    pdf.setFontSize(nc.fontSizePt);
+    setTextRgb(pdf, "#0f172a");
+    nc.lines.forEach((ln) => {
+      pdf.text(ln, nc.box.x1 + 1.6, curY + lineH * 0.5, { align: "left", baseline: "middle" });
       curY += lineH;
     });
   });
@@ -3428,6 +3635,17 @@ export function renderVectorSceneToSvgString(scene: VectorSchematicScene): strin
     }
   });
 
+  // Note Callout Leader Lines & Anchors (underneath text labels)
+  (scene.noteCallouts || []).forEach((nc) => {
+    const { arrow } = computeNoteCalloutGeom(nc);
+    if (arrow) {
+      parts.push(`<line x1="${arrow.bx.toFixed(2)}" y1="${arrow.by.toFixed(2)}" x2="${arrow.baseX.toFixed(2)}" y2="${arrow.baseY.toFixed(2)}" stroke="#ffffff" stroke-width="0.75" />`);
+      parts.push(`<line x1="${arrow.bx.toFixed(2)}" y1="${arrow.by.toFixed(2)}" x2="${arrow.baseX.toFixed(2)}" y2="${arrow.baseY.toFixed(2)}" stroke="${escXml(nc.borderHex)}" stroke-width="0.38" />`);
+      parts.push(svgPoly(arrow.polyPts, `fill="${escXml(nc.borderHex)}"`));
+    }
+    parts.push(`<circle cx="${nc.anchorX.toFixed(2)}" cy="${nc.anchorY.toFixed(2)}" r="0.9" fill="${escXml(nc.badgeBgHex)}" stroke="#ffffff" stroke-width="0.28" />`);
+  });
+
   // Span Labels
   scene.spanLabels.forEach((sl) => {
     parts.push(svgTextWithHalo(sl.text, sl.midX, sl.midY, sl.fontSizePt, sl.color, true, sl.angleDeg, "center"));
@@ -3456,6 +3674,27 @@ export function renderVectorSceneToSvgString(scene: VectorSchematicScene): strin
     gps.lines.forEach((ln) => {
       const lineH = ln.fontSizePt * 0.42;
       parts.push(svgTextWithHalo(ln.text, gps.x, curY + lineH / 2, ln.fontSizePt, ln.color, false, 0, gps.align));
+      curY += lineH;
+    });
+  });
+
+  // Note Callout Boxes
+  (scene.noteCallouts || []).forEach((nc) => {
+    const { bw, bh, badgeW, clippedTarget, lineH } = computeNoteCalloutGeom(nc);
+
+    parts.push(`<rect x="${nc.box.x1.toFixed(2)}" y="${nc.box.y1.toFixed(2)}" width="${bw.toFixed(2)}" height="${bh.toFixed(2)}" rx="0.9" ry="0.9" fill="${escXml(nc.bgHex)}" stroke="${escXml(nc.borderHex)}" stroke-width="0.38" />`);
+
+    parts.push(`<rect x="${(nc.box.x1 + 1.4).toFixed(2)}" y="${(nc.box.y1 + 1.1).toFixed(2)}" width="${badgeW.toFixed(2)}" height="2.5" rx="0.6" ry="0.6" fill="${escXml(nc.badgeBgHex)}" />`);
+    parts.push(`<text x="${(nc.box.x1 + 1.4 + badgeW / 2).toFixed(2)}" y="${(nc.box.y1 + 2.35).toFixed(2)}" font-size="${pt2mm(4.4)}" font-weight="700" fill="#ffffff" text-anchor="middle" dominant-baseline="central">${escXml(nc.badgeText)}</text>`);
+
+    let curY = nc.box.y1 + 4.4;
+    if (clippedTarget) {
+      parts.push(`<text x="${(nc.box.x1 + 1.6).toFixed(2)}" y="${(curY + 0.8).toFixed(2)}" font-size="${pt2mm(4.3)}" font-weight="700" fill="${escXml(nc.textHex)}" text-anchor="start" dominant-baseline="central">${escXml(clippedTarget)}</text>`);
+      curY += 2.1;
+    }
+
+    nc.lines.forEach((ln) => {
+      parts.push(`<text x="${(nc.box.x1 + 1.6).toFixed(2)}" y="${(curY + lineH * 0.5).toFixed(2)}" font-size="${pt2mm(nc.fontSizePt)}" font-weight="700" fill="#0f172a" text-anchor="start" dominant-baseline="central">${escXml(ln)}</text>`);
       curY += lineH;
     });
   });

@@ -5,6 +5,7 @@ import type {
   GarduConfig,
   Connection,
   JunctionInfo,
+  MapNote,
 } from "../types/spark";
 import type { LayerStat } from "../components/modals/RekapModal";
 import {
@@ -54,6 +55,7 @@ export interface ExportPdfOptions {
   junctions?: JunctionInfo[];
   kopOverrides?: Partial<VectorKopMeta>;
   roads?: GeoRoadSegment[];
+  mapNotes?: MapNote[];
 }
 
 /**
@@ -86,6 +88,7 @@ export async function exportToPdf(opts: ExportPdfOptions): Promise<void> {
     activeBranchCount: opts.activeBranchCount,
     kopOverrides: opts.kopOverrides,
     roads,
+    mapNotes: opts.mapNotes,
   });
 
   const safeTitle = (opts.projectTitle || "SKEMATIK_PLN")

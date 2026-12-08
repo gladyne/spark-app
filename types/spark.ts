@@ -126,3 +126,19 @@ export interface DragTarget {
   poleIdx: number;
   isFromActiveLayer?: boolean;
 }
+
+export type MapNoteColor = "amber" | "red" | "blue" | "emerald";
+
+export interface MapNote {
+  id: string;
+  lat: number;
+  lng: number;
+  text: string;
+  color?: MapNoteColor;
+  offsetX?: number;
+  offsetY?: number;
+  targetLabel?: string;
+  author?: string;
+  createdAt: number;
+  updatedAt: number;
+}

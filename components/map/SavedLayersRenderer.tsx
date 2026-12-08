@@ -42,10 +42,11 @@ interface Props {
   didDragRef: React.MutableRefObject<boolean>;
   /** Layer IDs yang di-highlight saat mode group-edit aktif */
   highlightedLayerIds: Set<number>;
-  editMode?: "insert" | "delete" | "gardu" | "schoor" | "konstruksi" | null;
+  editMode?: "insert" | "delete" | "gardu" | "schoor" | "konstruksi" | "note" | null;
   onPoleEdit?: (layerId: number, poleIdx: number, mode: string) => void;
   onEditKonstruksi?: (layerId: number, poleIdx: number) => void;
   onUpdateGarduConfig?: (layerId: number, poleIdx: number, updates: Partial<GarduConfig>) => void;
+  onAddNoteAt?: (lat: number, lng: number, targetLabel: string) => void;
 }
 
 // ─── Tipe data untuk state rotasi aktif ──────────────────────────────────────
@@ -91,7 +92,7 @@ export default function SavedLayersRenderer({
   onConnected, onUpdateSchoorRotation, onUpdateSavedPole, onCreateJunction, poles,
   activeEditLayerId, activeDraftLayer,
   dragSource, dragSnapTarget, startDragConn, didDragRef,
-  highlightedLayerIds, editMode, onPoleEdit, onEditKonstruksi, onUpdateGarduConfig
+  highlightedLayerIds, editMode, onPoleEdit, onEditKonstruksi, onUpdateGarduConfig, onAddNoteAt
 }: Props) {
   const map = useMap();
   const mapContainerRef = useRef<HTMLElement | null>(null);
@@ -289,8 +290,8 @@ export default function SavedLayersRenderer({
     resolvedJunctions,
   } = resolveJunctionSets(allLayersForJunctions, junctions);
 
-  // Pole dragging is allowed only when NOT in connect mode and NOT rotating
-  const isDraggablePole = !connectMode && !isRotating && !isRotatingGardu && !isOffsettingGardu;
+  // Pole dragging is allowed only when NOT in connect mode, NOT rotating, and NOT in note mode
+  const isDraggablePole = !connectMode && !isRotating && !isRotatingGardu && !isOffsettingGardu && editMode !== "note";
 
   return (
     <>
@@ -723,13 +724,15 @@ export default function SavedLayersRenderer({
                           setConnectMode(false);
                           if (onConnected) onConnected();
                         }
+                      } else if (editMode === "note" && onAddNoteAt) {
+                        onAddNoteAt(pos[0], pos[1], `${layer.label} · Tiang #${idx + 1}`);
                       } else if (editMode && highlightedLayerIds.has(layer.id) && onPoleEdit) {
                         onPoleEdit(layer.id, idx, editMode);
                       }
                     },
                   }}
                 >
-                  {!connectMode && (
+                  {!connectMode && editMode !== "note" && (
                     <Popup>
                       <div className="text-xs w-52">
                         {/* Header */}
@@ -825,19 +828,30 @@ export default function SavedLayersRenderer({
                         <div className="bg-blue-50 border border-blue-100 rounded px-2 py-1 text-[10px] text-blue-600 mb-1.5">
                           🖱️ Drag tiang untuk geser posisi
                         </div>
-                        <div className="flex gap-1.5 justify-center">
+                        <div className="flex flex-wrap gap-1.5 justify-center">
                           <button
                             onClick={() => onLoadLayerForEdit(layer)}
-                            className="text-[11px] bg-blue-600 text-white px-3 py-1 rounded-full font-bold hover:bg-blue-700"
+                            className="text-[11px] bg-blue-600 text-white px-3 py-1 rounded-full font-bold hover:bg-blue-700 cursor-pointer"
                           >
                             ✏️ Edit Layer
                           </button>
                           {onEditKonstruksi && (jtmType || jtrType || skutmType || isKT) && (
                             <button
                               onClick={() => onEditKonstruksi(layer.id, idx)}
-                              className="text-[11px] bg-orange-500 text-white px-3 py-1 rounded-full font-bold hover:bg-orange-600"
+                              className="text-[11px] bg-orange-500 text-white px-3 py-1 rounded-full font-bold hover:bg-orange-600 cursor-pointer"
                             >
                               ✏️ Konstruksi
+                            </button>
+                          )}
+                          {onAddNoteAt && (
+                            <button
+                              onClick={() => {
+                                map.closePopup();
+                                onAddNoteAt(pos[0], pos[1], `${layer.label} · Tiang #${idx + 1}`);
+                              }}
+                              className="text-[11px] bg-amber-500 text-white px-3 py-1 rounded-full font-bold hover:bg-amber-600 cursor-pointer"
+                            >
+                              📝 Catatan
                             </button>
                           )}
                         </div>

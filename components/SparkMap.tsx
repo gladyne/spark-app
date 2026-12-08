@@ -8,8 +8,9 @@ import L from "leaflet";
 import * as turf from "@turf/turf";
 
 import { useSearch } from "../hooks/useSearch";
-import type { GarduConfig, SchoorConfig, NetworkLayer, Connection, SnapInfo, ConnectFirstState, JunctionInfo, DragSource, DragTarget } from "../types/spark";
+import type { GarduConfig, SchoorConfig, NetworkLayer, Connection, SnapInfo, ConnectFirstState, JunctionInfo, DragSource, DragTarget, MapNote, MapNoteColor } from "../types/spark";
 import { haversineMeters } from "../lib/geo";
+import { DEFAULT_NOTE_OFFSET } from "../lib/mapNoteStyles";
 import { countPoleTypes, computePoleTypes, computeGroundedIndices } from "../lib/computePoleData";
 import { buildUnifiedSavedLayerStats, getLayerJunctionSets, resolveJunctionSets, sanitizeJunctions } from "../lib/networkGrouping";
 import { buildGarduSvg, buildSchoorSvg } from "../lib/svgUtils";
@@ -19,15 +20,18 @@ import MapClickHandler from "./map/MapClickHandler";
 import MapFlyTo from "./map/MapFlyTo";
 import MapCenterTracker from "./map/MapCenterTracker";
 import SavedLayersRenderer from "./map/SavedLayersRenderer";
+import MapNotesRenderer from "./map/MapNotesRenderer";
 
 import GarduModal from "./modals/GarduModal";
 import SchoorModal from "./modals/SchoorModal";
 import KonstruksiModal from "./modals/KonstruksiModal";
+import NoteModal, { type NoteDraftState } from "./modals/NoteModal";
 
 import SearchBar from "./sidebar/SearchBar";
 import ComponentPalette from "./sidebar/ComponentPalette";
 import UndoRedoPanel from "./sidebar/UndoRedoPanel";
 import AutoSchoorCard from "./sidebar/AutoSchoorCard";
+import NoteSidebarCard from "./sidebar/NoteSidebarCard";
 import NetworkSettings from "./sidebar/NetworkSettings";
 import TentikanTitikCard from "./sidebar/TentikanTitikCard";
 import LayerManager from "./sidebar/LayerManager";
@@ -248,6 +252,7 @@ type HistorySnapshot = {
   gardus: Record<number,GarduConfig>; schoors: Record<number,SchoorConfig>;
   konstruksiOverrides: Record<number,string>;
   savedLayers: NetworkLayer[]; junctions: JunctionInfo[];
+  mapNotes: MapNote[];
 };
 
 interface SparkMapProps {
@@ -302,6 +307,8 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
         }
         if (data.connections) setConnections(data.connections);
         if (data.groupNames) setGroupNames(data.groupNames);
+        const loadedNotes: MapNote[] = Array.isArray(data.mapNotes) ? data.mapNotes : [];
+        setMapNotes(loadedNotes);
         
         // Cek apakah project memiliki data aset tersimpan
         const allPoles: [number, number][] = [];
@@ -319,7 +326,8 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
 
         const hasSavedAssets = allPoles.length > 0 || 
           Boolean(data.connections && data.connections.length > 0) || 
-          Boolean(data.junctions && data.junctions.length > 0);
+          Boolean(data.junctions && data.junctions.length > 0) ||
+          loadedNotes.length > 0;
 
         // API project baru memberi mapCenter default Kalimantan [-0.7893, 113.9213].
         // Jangan anggap koordinat default itu sebagai posisi kustom yang memblokir GPS lokasi user.
@@ -337,6 +345,9 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
           // Jika ada tiang dan mapRef siap, auto-fit ke bounds data aset
           if (allPoles.length > 0 && mapRef.current) {
             mapRef.current.fitBounds(L.latLngBounds(allPoles), { padding: [50, 50], maxZoom: 18 });
+          } else if (loadedNotes.length > 0 && mapRef.current) {
+            const noteCoords = loadedNotes.map(n => [n.lat, n.lng] as [number, number]);
+            mapRef.current.fitBounds(L.latLngBounds(noteCoords), { padding: [50, 50], maxZoom: 18 });
           } else if (hasCustomMapCenter) {
             if (proj.mapZoom) setFlyZoom(proj.mapZoom);
             setFlyTarget(proj.mapCenter);
@@ -380,7 +391,12 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
   const [isEdited, setIsEdited] = useState(false);
 
   // ─── Edit modes ───────────────────────────────────────────────────────────
-  const [editMode, setEditMode] = useState<"insert" | "delete" | "gardu" | "schoor" | "konstruksi" | null>(null);
+  const [editMode, setEditMode] = useState<"insert" | "delete" | "gardu" | "schoor" | "konstruksi" | "note" | null>(null);
+
+  // ─── Map notes (box catatan untuk pembaca gambar lain) ───────────────────
+  const [mapNotes, setMapNotes] = useState<MapNote[]>([]);
+  const [showMapNotes, setShowMapNotes] = useState(true);
+  const [noteModalDraft, setNoteModalDraft] = useState<NoteDraftState | null>(null);
 
   // ─── Gardu state ──────────────────────────────────────────────────────────
   const [gardus, setGardus] = useState<Record<number, GarduConfig>>({});
@@ -484,6 +500,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     konstruksiOverrides: { ...konstruksiOverrides },
     savedLayers: savedLayers.map(l => ({ ...l, poles: [...l.poles], line: [...l.line], gardus: { ...l.gardus }, schoors: { ...l.schoors }, konstruksiOverrides: { ...(l.konstruksiOverrides ?? {}) } })),
     junctions: [...junctions],
+    mapNotes: mapNotes.map(n => ({ ...n })),
   });
   const commitHistory = (desc: string) => {
     setHistory(prev => [...prev, captureSnapshot(desc)].slice(-30));
@@ -494,6 +511,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     setGardus(snap.gardus); setSchoors(snap.schoors);
     setKonstruksiOverrides(snap.konstruksiOverrides);
     setSavedLayers(snap.savedLayers); setJunctions(snap.junctions);
+    setMapNotes(snap.mapNotes || []);
   };
   const handleUndo = () => {
     if (history.length === 0) return;
@@ -1312,6 +1330,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     setSavedLayers([]); setLayerCounter(1); setActiveEditLayerId(null);
     setSnapStart(null); setSnapEnd(null);
     setJunctions([]); setConnections([]);
+    setMapNotes([]); setNoteModalDraft(null);
   };
 
   // ─── Hapus layer + bersihkan junction yang terkait ───────────────────────
@@ -1621,6 +1640,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
             junctions: junctionsToSave,
             connections,
             groupNames,
+            mapNotes,
           },
           mapCenter: center,
           mapZoom: zoom,
@@ -1771,9 +1791,159 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
   }, [savedLayers, junctions]);
 
   // ─── Edit mode toggles ────────────────────────────────────────────────────
-  const toggleEditMode = (selectedMode: "insert" | "delete" | "gardu" | "schoor" | "konstruksi") => {
-    setMode(null); setEditMode(editMode === selectedMode ? null : selectedMode);
+  const toggleEditMode = (selectedMode: "insert" | "delete" | "gardu" | "schoor" | "konstruksi" | "note") => {
+    setMode(null);
+    setConnectMode(false);
+    setConnectFirst(null);
+    setEditMode(editMode === selectedMode ? null : selectedMode);
     setSelectedGarduIdx(null); setSelectedSchoorIdx(null); setSelectedKonstruksiIdx(null);
+  };
+
+  useEffect(() => {
+    if (connectMode) {
+      setEditMode(null);
+      setMode(null);
+    }
+  }, [connectMode]);
+
+  // ─── Handlers untuk Mode Catatan ──────────────────────────────────────────
+  const openNewNoteAt = useCallback((
+    lat: number,
+    lng: number,
+    targetLabel = "Titik Peta",
+    rawClickLatLng?: [number, number]
+  ) => {
+    mapRef.current?.closePopup();
+    setNoteModalDraft({
+      lat,
+      lng,
+      rawClickLatLng,
+      targetLabel,
+      text: "",
+      color: "amber",
+      offsetX: DEFAULT_NOTE_OFFSET.offsetX,
+      offsetY: DEFAULT_NOTE_OFFSET.offsetY,
+    });
+  }, []);
+
+  const handleMapClickForNote = (latlng: { lat: number; lng: number }) => {
+    // Cari tiang terdekat dalam radius 10m agar catatan mudah tertaut ke titik tiang
+    let nearestDist = Infinity;
+    let nearestHit: { lat: number; lng: number; label: string } | null = null;
+
+    for (let i = 0; i < poles.length; i++) {
+      const p = poles[i];
+      const d = haversineMeters(latlng.lat, latlng.lng, p[0], p[1]);
+      if (d <= 10 && d < nearestDist) {
+        nearestDist = d;
+        const lbl = i === poles.length - 1 ? "Tiang Akhir (N)" : `Draft · Tiang #${i + 1}`;
+        nearestHit = { lat: p[0], lng: p[1], label: lbl };
+      }
+    }
+    for (const layer of savedLayers) {
+      for (let i = 0; i < layer.poles.length; i++) {
+        const p = layer.poles[i];
+        const d = haversineMeters(latlng.lat, latlng.lng, p[0], p[1]);
+        if (d <= 10 && d < nearestDist) {
+          nearestDist = d;
+          nearestHit = { lat: p[0], lng: p[1], label: `${layer.label} · Tiang #${i + 1}` };
+        }
+      }
+    }
+
+    if (nearestHit) {
+      openNewNoteAt(nearestHit.lat, nearestHit.lng, nearestHit.label, [latlng.lat, latlng.lng]);
+    } else {
+      openNewNoteAt(latlng.lat, latlng.lng, "Titik Peta");
+    }
+  };
+
+  const openEditNote = (noteId: string) => {
+    const found = mapNotes.find(n => n.id === noteId);
+    if (!found) return;
+    setNoteModalDraft({
+      id: found.id,
+      lat: found.lat,
+      lng: found.lng,
+      targetLabel: found.targetLabel,
+      text: found.text,
+      color: found.color || "amber",
+      offsetX: found.offsetX ?? DEFAULT_NOTE_OFFSET.offsetX,
+      offsetY: found.offsetY ?? DEFAULT_NOTE_OFFSET.offsetY,
+    });
+  };
+
+  const handleSaveNote = (payload: {
+    id?: string;
+    lat: number;
+    lng: number;
+    targetLabel?: string;
+    text: string;
+    color: MapNoteColor;
+    offsetX: number;
+    offsetY: number;
+  }) => {
+    const now = Date.now();
+    if (payload.id) {
+      commitHistory("Edit catatan gambar");
+      setMapNotes(prev => prev.map(n => n.id === payload.id ? {
+        ...n,
+        lat: payload.lat,
+        lng: payload.lng,
+        targetLabel: payload.targetLabel,
+        text: payload.text,
+        color: payload.color,
+        offsetX: payload.offsetX,
+        offsetY: payload.offsetY,
+        updatedAt: now,
+      } : n));
+    } else {
+      commitHistory("Tambah catatan gambar");
+      const newNote: MapNote = {
+        id: `note_${now}_${Math.random().toString(36).slice(2, 7)}`,
+        lat: payload.lat,
+        lng: payload.lng,
+        targetLabel: payload.targetLabel,
+        text: payload.text,
+        color: payload.color,
+        offsetX: payload.offsetX,
+        offsetY: payload.offsetY,
+        author: session?.user?.name || undefined,
+        createdAt: now,
+        updatedAt: now,
+      };
+      setMapNotes(prev => [...prev, newNote]);
+    }
+    setShowMapNotes(true);
+    setNoteModalDraft(null);
+  };
+
+  const handleDeleteNote = (noteId: string) => {
+    commitHistory("Hapus catatan gambar");
+    setMapNotes(prev => prev.filter(n => n.id !== noteId));
+    setNoteModalDraft(prev => (prev?.id === noteId ? null : prev));
+  };
+
+  const handleStartDragNoteOffset = () => {
+    commitHistory("Geser box catatan");
+  };
+
+  const handleDragNoteOffset = (noteId: string, offsetX: number, offsetY: number) => {
+    setMapNotes(prev => prev.map(n => n.id === noteId ? { ...n, offsetX, offsetY, updatedAt: Date.now() } : n));
+  };
+
+  const handleMoveNoteAnchor = (noteId: string, lat: number, lng: number) => {
+    commitHistory("Pindah titik catatan");
+    setMapNotes(prev => prev.map(n => n.id === noteId ? { ...n, lat, lng, targetLabel: "Titik Peta", updatedAt: Date.now() } : n));
+  };
+
+  const handleFocusNote = (note: MapNote) => {
+    setShowMapNotes(true);
+    setFlyZoom(18);
+    setFlyTarget([note.lat, note.lng]);
+    if (mapRef.current) {
+      mapRef.current.flyTo([note.lat, note.lng], Math.max(mapRef.current.getZoom(), 18), { duration: 0.6 });
+    }
   };
 
   const activatePalette = (type: "schoor" | "gardu", subtype: string) => {
@@ -2164,7 +2334,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     <div className="flex h-screen w-full font-sans text-gray-800">
 
       {/* MAP AREA */}
-      <div className={`flex-1 relative z-0 ${editMode === "insert" ? "cursor-crosshair" : ""}`}>
+      <div className={`flex-1 relative z-0 ${editMode === "insert" || editMode === "note" ? "cursor-crosshair" : ""}`}>
 
         {/* ─── Indikator mode sambung aktif (Tugas 1) ─────────────────────── */}
         {/* Banner mengambang di bawah search bar saat user sedang memilih titik koneksi */}
@@ -2173,6 +2343,22 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                           bg-orange-500 text-white px-4 py-2 rounded-full shadow-lg
                           font-bold text-xs flex items-center gap-2">
             🔗 {connectFirst ? "Pilih titik ujung kedua untuk disambung" : "Pilih titik ujung jaringan pertama"}
+          </div>
+        )}
+
+        {/* Banner mode catatan aktif */}
+        {editMode === "note" && !connectMode && (
+          <div className="absolute top-20 left-1/2 -translate-x-1/2 z-[1001]
+                          bg-amber-500 text-white pl-4 pr-2 py-1.5 rounded-full shadow-lg border border-amber-300
+                          font-bold text-xs flex items-center gap-2.5">
+            <span>📝 Mode Catatan Aktif — Klik titik atau tiang di peta untuk menaruh box catatan</span>
+            <button
+              type="button"
+              onClick={() => setEditMode(null)}
+              className="px-2.5 py-0.5 rounded-full bg-white text-amber-800 hover:bg-amber-50 text-[11px] font-extrabold cursor-pointer"
+            >
+              Selesai
+            </button>
           </div>
         )}
 
@@ -2216,6 +2402,28 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
           )}
         </button>
 
+        {/* Tombol Cepat Mode Catatan di Peta */}
+        <button
+          type="button"
+          onClick={() => toggleEditMode("note")}
+          title={editMode === "note" ? "Nonaktifkan Mode Catatan" : "Mode Catatan: klik titik di peta untuk beri box catatan"}
+          className={`absolute top-[130px] left-[10px] z-[500] h-[30px] px-2 border-2 rounded shadow-sm flex items-center gap-1 text-[11px] font-bold transition-colors cursor-pointer ${
+            editMode === "note"
+              ? "bg-amber-500 text-white border-amber-600 shadow-amber-500/30"
+              : "bg-white hover:bg-amber-50 text-slate-700 hover:text-amber-700 border-black/20"
+          }`}
+        >
+          <span>📝</span>
+          <span className="hidden sm:inline">{editMode === "note" ? "Catatan Aktif" : "Catatan"}</span>
+          {mapNotes.length > 0 && (
+            <span className={`px-1.5 py-0.2 rounded-full text-[9px] font-extrabold ${
+              editMode === "note" ? "bg-white text-amber-700" : "bg-amber-100 text-amber-800"
+            }`}>
+              {mapNotes.length}
+            </span>
+          )}
+        </button>
+
         <MapContainer center={[-0.7893, 113.9213]} zoom={5} maxZoom={22} className="h-full w-full" ref={mapRef}>
           <LayersControl position="topright">
             <LayersControl.BaseLayer checked name="Google Maps (Jalan)">
@@ -2229,7 +2437,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
             </LayersControl.BaseLayer>
           </LayersControl>
 
-          <MapClickHandler mode={mode} setMode={setMode} editMode={editMode} handleMapClickForInsert={handleMapClickForInsert} onSnapClick={handleSnapClick} />
+          <MapClickHandler mode={mode} setMode={setMode} editMode={editMode} handleMapClickForInsert={handleMapClickForInsert} handleMapClickForNote={handleMapClickForNote} onSnapClick={handleSnapClick} />
           <MapFlyTo target={flyTarget} zoom={flyZoom} />
 
           {/* ─── Marker Posisi GPS Pengguna Saat Ini ─── */}
@@ -2334,6 +2542,19 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
             onPoleEdit={handleSavedPoleEdit}
             onEditKonstruksi={(layerId, poleIdx) => setSelectedKonstruksiSaved({ layerId, poleIdx })}
             onUpdateGarduConfig={handleUpdateGarduConfig}
+            onAddNoteAt={(lat, lng, targetLabel) => openNewNoteAt(lat, lng, targetLabel)}
+          />
+
+          <MapNotesRenderer
+            notes={mapNotes}
+            visible={showMapNotes}
+            editMode={editMode}
+            connectMode={connectMode}
+            onSelectNote={openEditNote}
+            onDeleteNote={handleDeleteNote}
+            onStartDragOffset={handleStartDragNoteOffset}
+            onDragNoteOffset={handleDragNoteOffset}
+            onMoveNoteAnchor={handleMoveNoteAnchor}
           />
 
           {/* Active network lines */}
@@ -2570,6 +2791,8 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                         else { commitHistory(`Pasang schoor ${paletteSchoorJenis}`); setSchoors(prev => ({ ...prev, [idx]: { jenis: paletteSchoorJenis, rotation: bisectorOutwardAngle } })); }
                       } else if (editMode === "konstruksi") {
                         setSelectedKonstruksiIdx(idx);
+                      } else if (editMode === "note") {
+                        openNewNoteAt(pos[0], pos[1], isLast ? "Tiang Akhir (N)" : `Draft ${jenisJaringan} · Tiang #${idx + 1}`);
                       }
                     },
                     dragend: (e) => {
@@ -2649,12 +2872,28 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                           )}
                         </div>
                         {(pData.jtmTypeShort || pData.jtrTypeShort || pData.skutmTypeShort || pData.kabelTypeShort) && (
-                          <div className="mt-2 flex justify-center">
+                          <div className="mt-2 flex flex-wrap gap-1.5 justify-center">
                             <button
                               onClick={() => setSelectedKonstruksiIdx(idx)}
-                              className="text-[11px] bg-orange-500 text-white px-3 py-1 rounded-full font-bold hover:bg-orange-600"
+                              className="text-[11px] bg-orange-500 text-white px-3 py-1 rounded-full font-bold hover:bg-orange-600 cursor-pointer"
                             >
                               ✏️ Konstruksi{konstruksiOverrides[idx] ? " (override)" : ""}
+                            </button>
+                            <button
+                              onClick={() => openNewNoteAt(pos[0], pos[1], isLast ? "Tiang Akhir (N)" : `Draft ${jenisJaringan} · Tiang #${idx + 1}`)}
+                              className="text-[11px] bg-amber-500 text-white px-3 py-1 rounded-full font-bold hover:bg-amber-600 cursor-pointer"
+                            >
+                              📝 Catatan
+                            </button>
+                          </div>
+                        )}
+                        {!(pData.jtmTypeShort || pData.jtrTypeShort || pData.skutmTypeShort || pData.kabelTypeShort) && (
+                          <div className="mt-2 flex justify-center">
+                            <button
+                              onClick={() => openNewNoteAt(pos[0], pos[1], isLast ? "Tiang Akhir (N)" : `Draft ${jenisJaringan} · Tiang #${idx + 1}`)}
+                              className="text-[11px] bg-amber-500 text-white px-3 py-1 rounded-full font-bold hover:bg-amber-600 cursor-pointer"
+                            >
+                              📝 Catatan
                             </button>
                           </div>
                         )}
@@ -2807,6 +3046,17 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
           />
         )}
 
+        <NoteSidebarCard
+          notes={mapNotes}
+          isNoteMode={editMode === "note"}
+          showNotes={showMapNotes}
+          onToggleNoteMode={() => toggleEditMode("note")}
+          onToggleShowNotes={() => setShowMapNotes(v => !v)}
+          onFocusNote={handleFocusNote}
+          onEditNote={(note) => openEditNote(note.id)}
+          onDeleteNote={handleDeleteNote}
+        />
+
         <div className="flex gap-2">
           <button
             onClick={() => setRekapOpen(true)}
@@ -2880,6 +3130,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                   connections,
                   junctions,
                   roads: fetchedOsmRoads,
+                  mapNotes: showMapNotes ? mapNotes : [],
                 });
               } catch (err) {
                 console.error("[exportPdf] error:", err);
@@ -3142,6 +3393,16 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
           />
         );
       })()}
+
+      {noteModalDraft && (
+        <NoteModal
+          key={noteModalDraft.id ?? `${noteModalDraft.lat.toFixed(6)}_${noteModalDraft.lng.toFixed(6)}`}
+          draft={noteModalDraft}
+          onSave={handleSaveNote}
+          onDelete={handleDeleteNote}
+          onClose={() => setNoteModalDraft(null)}
+        />
+      )}
     </div>
   );
 }

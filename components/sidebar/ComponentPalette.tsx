@@ -21,7 +21,7 @@ interface Props {
   setConnectMode: (v: boolean) => void;
   setConnectFirst: (v: ConnectFirstState) => void;
   activatePalette: (type: "schoor" | "gardu", subtype: string) => void;
-  toggleEditMode: (mode: "insert" | "delete" | "gardu" | "schoor" | "konstruksi") => void;
+  toggleEditMode: (mode: "insert" | "delete" | "gardu" | "schoor" | "konstruksi" | "note") => void;
   highlightedLayerIds: Set<number>;
 }
 
