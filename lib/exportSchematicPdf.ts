@@ -5,6 +5,8 @@ import {
   exportVectorSceneToPng,
   type VectorKopMeta,
 } from "./vectorSchematicPdf";
+import { calculateRabVolumes } from "./rab/rabMapper";
+import { convertSchematicToRabLayers } from "./rab/schematicAdapter";
 import html2canvas from "html2canvas";
 
 export async function exportSchematicToPdf(
@@ -86,7 +88,13 @@ export async function exportSchematicVectorA4Pdf(
   kopOverrides?: Partial<VectorKopMeta>
 ): Promise<void> {
   const scene = buildSceneFromSchematicData(schematic, surveyData, kopOverrides);
-  await exportVectorSceneToPdf(scene, buildA4ExportFilename(schematic, surveyData, "pdf"));
+  const rabLayers = convertSchematicToRabLayers(schematic);
+  const rabSummary = rabLayers.length > 0 ? calculateRabVolumes(rabLayers) : undefined;
+  await exportVectorSceneToPdf(
+    scene,
+    buildA4ExportFilename(schematic, surveyData, "pdf"),
+    rabSummary
+  );
 }
 
 /**

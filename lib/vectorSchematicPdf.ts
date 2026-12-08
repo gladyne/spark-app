@@ -27,6 +27,7 @@ import {
 } from "./geoRoads";
 import { getLayerColor } from "./layerColors";
 import { SPARK_ASSET_COLORS, getCableStyle, getNodeLabelConfig } from "./assetStyles";
+import type { RabSummary, RabItemResult } from "./rab/types";
 import {
   UP3_KOP_LAYOUT,
   renderKupangSheetChrome,
@@ -2820,8 +2821,535 @@ function drawLegendSymbolPdf(
   }
 }
 
+type DetailPageEntry =
+  | { kind: "section"; label: string; heightMm: number }
+  | { kind: "subsection"; label: string; heightMm: number }
+  | {
+      kind: "item";
+      seqNo: number;
+      item: RabItemResult;
+      descLines: string[];
+      detailLine: string | null;
+      heightMm: number;
+    }
+  | { kind: "totals"; heightMm: number };
+
+function formatRabRupiah(amount: number | null | undefined, zeroAsDash = false): string {
+  if (amount === null || amount === undefined || Number.isNaN(amount)) return "-";
+  const rounded = Math.round(amount);
+  if (zeroAsDash && rounded === 0) return "-";
+  return "Rp " + rounded.toLocaleString("id-ID");
+}
+
+function formatRabQty(v: number): string {
+  if (!v) return "-";
+  return Number.isInteger(v) ? String(v) : Number(v.toFixed(3)).toString();
+}
+
+function buildDetailMaterialPages(rabSummary: RabSummary): DetailPageEntry[][] {
+  if (!rabSummary || rabSummary.items.length === 0) return [];
+
+  const grouped = new Map<string, Map<string, RabItemResult[]>>();
+  for (const it of rabSummary.items) {
+    const sec = it.section || "LAINNYA";
+    const sub = it.subsection || "Umum";
+    if (!grouped.has(sec)) grouped.set(sec, new Map());
+    const subMap = grouped.get(sec)!;
+    if (!subMap.has(sub)) subMap.set(sub, []);
+    subMap.get(sub)!.push(it);
+  }
+
+  const allEntries: DetailPageEntry[] = [];
+  let seq = 1;
+  grouped.forEach((subMap, sec) => {
+    allEntries.push({ kind: "section", label: sec, heightMm: 5.4 });
+    subMap.forEach((items, sub) => {
+      if (sub && sub !== "Umum") {
+        allEntries.push({ kind: "subsection", label: sub, heightMm: 4.5 });
+      }
+      for (const item of items) {
+        const descLines = wrapTextByWidthMm(item.description, 91, 6.1, false);
+        let detailLine: string | null = null;
+        if (item.details && item.details.length > 0) {
+          const uniq = Array.from(new Set(item.details));
+          const summaryText = uniq.slice(0, 2).join(" • ") + (uniq.length > 2 ? ` (+${uniq.length - 2} lainnya)` : "");
+          detailLine = clipTextByWidthMm(summaryText, 91, 4.8, false);
+        }
+        const descBlockH = descLines.length * 2.9 + (detailLine ? 2.4 : 0);
+        const minPriceRowH = item.hargaSatuanBahan !== null || item.hargaSatuanUpah !== null ? 6.6 : 4.8;
+        const heightMm = Math.max(minPriceRowH, descBlockH + 2.2);
+        allEntries.push({
+          kind: "item",
+          seqNo: seq++,
+          item,
+          descLines,
+          detailLine,
+          heightMm,
+        });
+      }
+    });
+  });
+
+  allEntries.push({
+    kind: "totals",
+    heightMm: rabSummary.totalItemsMissingPrice > 0 ? 15.5 : 11.5,
+  });
+
+  // Paginasi A4 Landscape (tabel muat antara tableTopY..196mm)
+  const pages: DetailPageEntry[][] = [];
+  const TABLE_BOTTOM_Y = 196;
+  const HEADER_H = 6.5;
+
+  const getStartTableY = (pageIdx: number) => (pageIdx === 0 ? 41.5 : 24.5);
+
+  let currentPage: DetailPageEntry[] = [];
+  let curY = getStartTableY(0) + HEADER_H;
+
+  for (let i = 0; i < allEntries.length; i++) {
+    const entry = allEntries[i];
+    // Hindari header section/subsection yatim di baris terbawah halaman
+    let lookaheadH = entry.heightMm;
+    if (entry.kind === "section" || entry.kind === "subsection") {
+      const next = allEntries[i + 1];
+      if (next) {
+        lookaheadH += next.heightMm;
+        if (entry.kind === "section" && next.kind === "subsection" && allEntries[i + 2]) {
+          lookaheadH += allEntries[i + 2].heightMm;
+        }
+      }
+    }
+
+    if (currentPage.length > 0 && curY + lookaheadH > TABLE_BOTTOM_Y) {
+      pages.push(currentPage);
+      currentPage = [];
+      curY = getStartTableY(pages.length) + HEADER_H;
+    }
+
+    currentPage.push(entry);
+    curY += entry.heightMm;
+  }
+
+  if (currentPage.length > 0) {
+    pages.push(currentPage);
+  }
+  return pages;
+}
+
+function renderDetailMaterialPages(
+  pdf: jsPDF,
+  baseScene: VectorSchematicScene,
+  rabSummary: RabSummary,
+  pages: DetailPageEntry[][]
+) {
+  const PW = baseScene.pageWidthMm;
+  const PH = baseScene.pageHeightMm;
+  const M = baseScene.outerMarginMm;
+  const totalPages = 1 + pages.length;
+
+  const cols = [
+    { key: "no", label: "No", w: 8, align: "center" as const },
+    { key: "row", label: "KHS", w: 11, align: "center" as const },
+    { key: "desc", label: "Uraian Material & Pekerjaan", w: 95, align: "left" as const },
+    { key: "sat", label: "Sat", w: 13, align: "center" as const },
+    { key: "jtm", label: "JTM", w: 12, align: "right" as const },
+    { key: "gd", label: "Gardu", w: 12, align: "right" as const },
+    { key: "jtr", label: "JTR", w: 12, align: "right" as const },
+    { key: "vol", label: "Total", w: 14, align: "right" as const },
+    { key: "bahan", label: "Harga Bahan", w: 33, align: "right" as const },
+    { key: "upah", label: "Harga Upah", w: 33, align: "right" as const },
+    { key: "jml", label: "Jumlah Harga", w: 36, align: "right" as const },
+  ];
+  const TABLE_X = M + 3;
+  const TABLE_W = cols.reduce((s, c) => s + c.w, 0); // 279 mm
+
+  pages.forEach((entries, pIdx) => {
+    pdf.addPage("a4", "landscape");
+    const pageNum = pIdx + 2;
+
+    // White sheet background + double border sama persis halaman 1
+    pdf.setFillColor(255, 255, 255);
+    pdf.rect(0, 0, PW, PH, "F");
+    pdf.setDrawColor(15, 23, 42);
+    pdf.setLineWidth(0.5);
+    pdf.rect(M, M, PW - 2 * M, PH - 2 * M, "S");
+    pdf.setLineWidth(0.22);
+    pdf.rect(M + 1.2, M + 1.2, PW - 2 * M - 2.4, PH - 2 * M - 2.4, "S");
+
+    // Header bar
+    const hx = TABLE_X;
+    const hy = M + 2.5;
+    const hh = 13.5;
+    pdf.setFillColor(248, 250, 252);
+    pdf.setDrawColor(15, 23, 42);
+    pdf.setLineWidth(0.28);
+    pdf.rect(hx, hy, TABLE_W, hh, "FD");
+
+    // Aksen PLN kuning-merah kecil di kiri header
+    pdf.setFillColor(250, 204, 21);
+    pdf.rect(hx, hy, 2.2, hh, "F");
+    pdf.setFillColor(220, 38, 38);
+    pdf.rect(hx + 2.2, hy, 0.9, hh, "F");
+
+    pdf.setFont("helvetica", "bold");
+    pdf.setFontSize(8.8);
+    pdf.setTextColor(15, 23, 42);
+    pdf.text("DETAIL MATERIAL & ESTIMASI RAB (KHS 2026)", hx + 6, hy + 5.0, {
+      align: "left",
+      baseline: "middle",
+    });
+
+    pdf.setFont("helvetica", "normal");
+    pdf.setFontSize(6.4);
+    pdf.setTextColor(71, 85, 105);
+    const subtitle = clipTextByWidthMm(
+      `${baseScene.kop.projectTitle}  •  ${baseScene.kop.unitHeader} (${baseScene.kop.ulpName})`,
+      175,
+      6.4,
+      false
+    );
+    pdf.text(subtitle, hx + 6, hy + 10.0, { align: "left", baseline: "middle" });
+
+    // Meta kanan di header
+    const metaW = 68;
+    const metaX = hx + TABLE_W - metaW;
+    pdf.setDrawColor(148, 163, 184);
+    pdf.setLineWidth(0.22);
+    pdf.line(metaX, hy, metaX, hy + hh);
+
+    pdf.setFont("helvetica", "bold");
+    pdf.setFontSize(6.2);
+    pdf.setTextColor(15, 23, 42);
+    pdf.text(`Halaman : ${pageNum} / ${totalPages}`, metaX + 3, hy + 4.8, {
+      align: "left",
+      baseline: "middle",
+    });
+    pdf.setFont("helvetica", "normal");
+    pdf.setFontSize(6.0);
+    pdf.setTextColor(71, 85, 105);
+    pdf.text(`Tanggal : ${baseScene.kop.tanggal || "-"}`, metaX + 3, hy + 9.8, {
+      align: "left",
+      baseline: "middle",
+    });
+
+    // Kartu ringkasan hanya di halaman detail pertama (Halaman 2)
+    let tableStartY = 24.5;
+    if (pIdx === 0) {
+      const cardY = hy + hh + 2.2;
+      const cardH = 14.5;
+      const gap = 2.5;
+      const cardW = (TABLE_W - gap * 3) / 4;
+
+      const cards = [
+        {
+          title: "TOTAL ITEM MATERIAL",
+          value: `${rabSummary.items.length} Item KHS`,
+          sub: `JTM: ${formatRabRupiah(rabSummary.subtotalJtm)} | JTR: ${formatRabRupiah(rabSummary.subtotalJtr)}`,
+          bg: [248, 250, 252] as [number, number, number],
+          border: [203, 213, 225] as [number, number, number],
+          valColor: [15, 23, 42] as [number, number, number],
+        },
+        {
+          title: "SUBTOTAL BAHAN",
+          value: formatRabRupiah(rabSummary.subtotalBahan),
+          sub: "Material utama & pelengkap",
+          bg: [239, 246, 255] as [number, number, number],
+          border: [147, 197, 253] as [number, number, number],
+          valColor: [29, 78, 216] as [number, number, number],
+        },
+        {
+          title: "SUBTOTAL UPAH JASA",
+          value: formatRabRupiah(rabSummary.subtotalUpah),
+          sub: "Pekerjaan konstruksi & finishing",
+          bg: [245, 243, 255] as [number, number, number],
+          border: [196, 181, 253] as [number, number, number],
+          valColor: [109, 40, 217] as [number, number, number],
+        },
+        {
+          title: "GRAND TOTAL ESTIMASI",
+          value: formatRabRupiah(rabSummary.grandTotal),
+          sub:
+            rabSummary.subtotalGardu > 0
+              ? `Termasuk Gardu: ${formatRabRupiah(rabSummary.subtotalGardu)}`
+              : "Standar PLN KHS 2026 UP3 Kupang",
+          bg: [236, 253, 245] as [number, number, number],
+          border: [110, 231, 183] as [number, number, number],
+          valColor: [4, 120, 87] as [number, number, number],
+        },
+      ];
+
+      cards.forEach((c, ci) => {
+        const cx = hx + ci * (cardW + gap);
+        pdf.setFillColor(...c.bg);
+        pdf.setDrawColor(...c.border);
+        pdf.setLineWidth(0.28);
+        pdf.roundedRect(cx, cardY, cardW, cardH, 1.0, 1.0, "FD");
+
+        pdf.setFont("helvetica", "bold");
+        pdf.setFontSize(5.2);
+        pdf.setTextColor(100, 116, 139);
+        pdf.text(c.title, cx + 2.8, cardY + 3.4, { align: "left", baseline: "middle" });
+
+        pdf.setFont("helvetica", "bold");
+        pdf.setFontSize(8.2);
+        pdf.setTextColor(...c.valColor);
+        pdf.text(c.value, cx + 2.8, cardY + 8.0, { align: "left", baseline: "middle" });
+
+        pdf.setFont("helvetica", "normal");
+        pdf.setFontSize(4.9);
+        pdf.setTextColor(71, 85, 105);
+        pdf.text(clipTextByWidthMm(c.sub, cardW - 5.5, 4.9, false), cx + 2.8, cardY + 12.1, {
+          align: "left",
+          baseline: "middle",
+        });
+      });
+
+      tableStartY = 41.5;
+    }
+
+    // Header kolom tabel
+    let curY = tableStartY;
+    const headerH = 6.5;
+    pdf.setFillColor(15, 23, 42);
+    pdf.setDrawColor(15, 23, 42);
+    pdf.setLineWidth(0.25);
+    pdf.rect(TABLE_X, curY, TABLE_W, headerH, "FD");
+
+    let colX = TABLE_X;
+    pdf.setFont("helvetica", "bold");
+    pdf.setFontSize(6.0);
+    pdf.setTextColor(255, 255, 255);
+    cols.forEach((col, ci) => {
+      if (ci > 0) {
+        pdf.setDrawColor(71, 85, 105);
+        pdf.line(colX, curY, colX, curY + headerH);
+      }
+      const tx =
+        col.align === "center"
+          ? colX + col.w / 2
+          : col.align === "right"
+          ? colX + col.w - 1.5
+          : colX + 1.8;
+      pdf.text(col.label, tx, curY + headerH / 2, { align: col.align, baseline: "middle" });
+      colX += col.w;
+    });
+    curY += headerH;
+
+    // Baris isi tabel
+    entries.forEach((entry, eIdx) => {
+      if (entry.kind === "section") {
+        pdf.setFillColor(226, 232, 240);
+        pdf.setDrawColor(148, 163, 184);
+        pdf.setLineWidth(0.2);
+        pdf.rect(TABLE_X, curY, TABLE_W, entry.heightMm, "FD");
+        pdf.setFont("helvetica", "bold");
+        pdf.setFontSize(6.2);
+        pdf.setTextColor(15, 23, 42);
+        pdf.text(entry.label, TABLE_X + 2.2, curY + entry.heightMm / 2, {
+          align: "left",
+          baseline: "middle",
+        });
+        curY += entry.heightMm;
+        return;
+      }
+
+      if (entry.kind === "subsection") {
+        pdf.setFillColor(241, 245, 249);
+        pdf.setDrawColor(203, 213, 225);
+        pdf.setLineWidth(0.18);
+        pdf.rect(TABLE_X, curY, TABLE_W, entry.heightMm, "FD");
+        pdf.setFont("helvetica", "bold");
+        pdf.setFontSize(5.5);
+        pdf.setTextColor(51, 65, 85);
+        pdf.text(entry.label, TABLE_X + 4.0, curY + entry.heightMm / 2, {
+          align: "left",
+          baseline: "middle",
+        });
+        curY += entry.heightMm;
+        return;
+      }
+
+      if (entry.kind === "totals") {
+        const boxH = 8.5;
+        pdf.setFillColor(236, 253, 245);
+        pdf.setDrawColor(5, 150, 105);
+        pdf.setLineWidth(0.32);
+        pdf.rect(TABLE_X, curY, TABLE_W, boxH, "FD");
+
+        // Pembatas kolom jumlah harga di total
+        const preTotalsW = cols.slice(0, 8).reduce((s, c) => s + c.w, 0);
+        const bahanX = TABLE_X + preTotalsW;
+        const upahX = bahanX + cols[8].w;
+        const jmlX = upahX + cols[9].w;
+
+        pdf.setDrawColor(110, 231, 183);
+        pdf.setLineWidth(0.22);
+        pdf.line(bahanX, curY, bahanX, curY + boxH);
+        pdf.line(upahX, curY, upahX, curY + boxH);
+        pdf.line(jmlX, curY, jmlX, curY + boxH);
+
+        pdf.setFont("helvetica", "bold");
+        pdf.setFontSize(6.6);
+        pdf.setTextColor(6, 78, 59);
+        pdf.text("GRAND TOTAL ESTIMASI RAB KHS 2026", TABLE_X + 2.5, curY + boxH / 2, {
+          align: "left",
+          baseline: "middle",
+        });
+
+        pdf.setTextColor(29, 78, 216);
+        pdf.text(formatRabRupiah(rabSummary.subtotalBahan), bahanX + cols[8].w - 1.5, curY + boxH / 2, {
+          align: "right",
+          baseline: "middle",
+        });
+
+        pdf.setTextColor(109, 40, 217);
+        pdf.text(formatRabRupiah(rabSummary.subtotalUpah), upahX + cols[9].w - 1.5, curY + boxH / 2, {
+          align: "right",
+          baseline: "middle",
+        });
+
+        pdf.setFontSize(7.1);
+        pdf.setTextColor(4, 120, 87);
+        pdf.text(formatRabRupiah(rabSummary.grandTotal), jmlX + cols[10].w - 1.5, curY + boxH / 2, {
+          align: "right",
+          baseline: "middle",
+        });
+
+        if (rabSummary.totalItemsMissingPrice > 0) {
+          pdf.setFont("helvetica", "normal");
+          pdf.setFontSize(5.2);
+          pdf.setTextColor(180, 83, 9);
+          pdf.text(
+            `Catatan: ${rabSummary.totalItemsMissingPrice} item belum memiliki harga satuan di katalog KHS 2026.`,
+            TABLE_X + 1.5,
+            curY + boxH + 3.2,
+            { align: "left", baseline: "middle" }
+          );
+        }
+
+        curY += entry.heightMm;
+        return;
+      }
+
+      // Item row
+      const { seqNo, item, descLines, detailLine, heightMm } = entry;
+      const isZebra = eIdx % 2 === 1;
+      pdf.setFillColor(isZebra ? 248 : 255, isZebra ? 250 : 255, isZebra ? 252 : 255);
+      pdf.setDrawColor(203, 213, 225);
+      pdf.setLineWidth(0.16);
+      pdf.rect(TABLE_X, curY, TABLE_W, heightMm, "FD");
+
+      let x = TABLE_X;
+      cols.forEach((col, ci) => {
+        if (ci > 0) {
+          pdf.setDrawColor(226, 232, 240);
+          pdf.line(x, curY, x, curY + heightMm);
+        }
+        const midY = curY + heightMm / 2;
+
+        if (col.key === "no") {
+          pdf.setFont("helvetica", "normal");
+          pdf.setFontSize(5.8);
+          pdf.setTextColor(100, 116, 139);
+          pdf.text(String(seqNo), x + col.w / 2, midY, { align: "center", baseline: "middle" });
+        } else if (col.key === "row") {
+          pdf.setFont("helvetica", "bold");
+          pdf.setFontSize(5.6);
+          pdf.setTextColor(71, 85, 105);
+          pdf.text(`#${item.row}`, x + col.w / 2, midY, { align: "center", baseline: "middle" });
+        } else if (col.key === "desc") {
+          let ty = curY + 2.4;
+          pdf.setFont("helvetica", "bold");
+          pdf.setFontSize(6.0);
+          pdf.setTextColor(15, 23, 42);
+          descLines.forEach((ln) => {
+            pdf.text(ln, x + 1.8, ty, { align: "left", baseline: "middle" });
+            ty += 2.9;
+          });
+          if (detailLine) {
+            pdf.setFont("helvetica", "normal");
+            pdf.setFontSize(4.7);
+            pdf.setTextColor(100, 116, 139);
+            pdf.text(detailLine, x + 1.8, ty - 0.3, { align: "left", baseline: "middle" });
+          }
+        } else if (col.key === "sat") {
+          pdf.setFont("helvetica", "normal");
+          pdf.setFontSize(5.8);
+          pdf.setTextColor(51, 65, 85);
+          pdf.text(item.satuan || "-", x + col.w / 2, midY, { align: "center", baseline: "middle" });
+        } else if (col.key === "jtm" || col.key === "gd" || col.key === "jtr") {
+          const val = col.key === "jtm" ? item.volJtm : col.key === "gd" ? item.volGardu : item.volJtr;
+          pdf.setFont("helvetica", val > 0 ? "bold" : "normal");
+          pdf.setFontSize(5.8);
+          pdf.setTextColor(val > 0 ? 15 : 148, val > 0 ? 23 : 163, val > 0 ? 42 : 184);
+          pdf.text(formatRabQty(val), x + col.w - 1.5, midY, { align: "right", baseline: "middle" });
+        } else if (col.key === "vol") {
+          pdf.setFont("helvetica", "bold");
+          pdf.setFontSize(6.0);
+          pdf.setTextColor(4, 120, 87);
+          pdf.text(formatRabQty(item.totalVolume), x + col.w - 1.5, midY, {
+            align: "right",
+            baseline: "middle",
+          });
+        } else if (col.key === "bahan" || col.key === "upah") {
+          const totAmt = col.key === "bahan" ? item.hargaBahan : item.hargaUpah;
+          const unitAmt = col.key === "bahan" ? item.hargaSatuanBahan : item.hargaSatuanUpah;
+          const hasUnit = unitAmt !== null && unitAmt !== undefined && unitAmt > 0;
+          pdf.setFont("helvetica", "bold");
+          pdf.setFontSize(5.8);
+          pdf.setTextColor(15, 23, 42);
+          pdf.text(formatRabRupiah(totAmt, true), x + col.w - 1.5, hasUnit ? curY + 2.4 : midY, {
+            align: "right",
+            baseline: "middle",
+          });
+          if (hasUnit) {
+            pdf.setFont("helvetica", "normal");
+            pdf.setFontSize(4.7);
+            pdf.setTextColor(100, 116, 139);
+            pdf.text(`@ ${formatRabRupiah(unitAmt)}`, x + col.w - 1.5, curY + 4.9, {
+              align: "right",
+              baseline: "middle",
+            });
+          }
+        } else if (col.key === "jml") {
+          const hasTotal = item.jumlahHarga !== null && item.jumlahHarga !== undefined;
+          pdf.setFont("helvetica", "bold");
+          pdf.setFontSize(6.1);
+          if (hasTotal) pdf.setTextColor(15, 23, 42);
+          else pdf.setTextColor(180, 83, 9);
+          pdf.text(
+            hasTotal ? formatRabRupiah(item.jumlahHarga) : "Blm ada harga",
+            x + col.w - 1.5,
+            midY,
+            { align: "right", baseline: "middle" }
+          );
+        }
+
+        x += col.w;
+      });
+
+      curY += heightMm;
+    });
+
+    // Footer halaman detail
+    pdf.setFont("helvetica", "normal");
+    pdf.setFontSize(5.5);
+    pdf.setTextColor(100, 116, 139);
+    pdf.text(
+      `SPARK • Lampiran Detail Material RAB KHS 2026 (${baseScene.kop.ulpName})`,
+      TABLE_X,
+      PH - M - 3.2,
+      { align: "left", baseline: "middle" }
+    );
+    pdf.text(`Halaman ${pageNum} / ${totalPages}`, TABLE_X + TABLE_W, PH - M - 3.2, {
+      align: "right",
+      baseline: "middle",
+    });
+  });
+}
+
 export async function renderVectorSchematicToPdf(
-  scene: VectorSchematicScene
+  scene: VectorSchematicScene,
+  rabSummary?: RabSummary
 ): Promise<jsPDF> {
   const { jsPDF: JsPDFCtor } = await import("jspdf");
   const pdf = new JsPDFCtor({
@@ -2830,8 +3358,23 @@ export async function renderVectorSchematicToPdf(
     format: "a4",
   });
 
-  const PW = scene.pageWidthMm;
-  const PH = scene.pageHeightMm;
+  const detailPages =
+    rabSummary && rabSummary.items.length > 0 ? buildDetailMaterialPages(rabSummary) : [];
+  const totalPages = 1 + detailPages.length;
+  const page1Scene: VectorSchematicScene =
+    detailPages.length > 0
+      ? {
+          ...scene,
+          kop: {
+            ...scene.kop,
+            halaman: `1 / ${totalPages}`,
+            pageLabel: `1/${totalPages}`,
+          },
+        }
+      : scene;
+
+  const PW = page1Scene.pageWidthMm;
+  const PH = page1Scene.pageHeightMm;
 
   // Clean pure white page background
   pdf.setFillColor(255, 255, 255);
@@ -2840,7 +3383,7 @@ export async function renderVectorSchematicToPdf(
   // 1-3. Double border, north arrow, Keterangan Simbol, Pengukuran, Data Teknis, & Kop Resmi UP3 Kupang
   renderKupangSheetChrome(
     createPdfCanvasAdapter(pdf, drawPolygonPdf),
-    scene,
+    page1Scene,
     (row, cx, cy, cw, ch) => drawLegendSymbolPdf(pdf, row, cx, cy, cw, ch)
   );
 
@@ -3242,14 +3785,20 @@ export async function renderVectorSchematicToPdf(
   });
 
   pdf.restoreGraphicsState();
+
+  if (rabSummary && detailPages.length > 0) {
+    renderDetailMaterialPages(pdf, page1Scene, rabSummary, detailPages);
+  }
+
   return pdf;
 }
 
 export async function exportVectorSceneToPdf(
   scene: VectorSchematicScene,
-  filename: string
+  filename: string,
+  rabSummary?: RabSummary
 ): Promise<void> {
-  const pdf = await renderVectorSchematicToPdf(scene);
+  const pdf = await renderVectorSchematicToPdf(scene, rabSummary);
   pdf.save(filename);
 }
 

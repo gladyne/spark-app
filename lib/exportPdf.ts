@@ -14,6 +14,8 @@ import {
   type VectorKopMeta,
 } from "./vectorSchematicPdf";
 import { fetchOsmRoadsForLayers, type GeoRoadSegment } from "./geoRoads";
+import { calculateRabVolumes } from "./rab/rabMapper";
+import type { RabSummary } from "./rab/types";
 
 export interface LayerDrawData {
   id: number;
@@ -58,6 +60,7 @@ export interface ExportPdfOptions {
   kopOverrides?: Partial<VectorKopMeta>;
   roads?: GeoRoadSegment[];
   mapNotes?: MapNote[];
+  rabSummary?: RabSummary;
 }
 
 /**
@@ -93,11 +96,37 @@ export async function exportToPdf(opts: ExportPdfOptions): Promise<void> {
     mapNotes: opts.mapNotes,
   });
 
+  const resolvedRabSummary: RabSummary | undefined =
+    opts.rabSummary ??
+    (opts.layers.length > 0
+      ? calculateRabVolumes(
+          opts.layers.map((l) => ({
+            id: l.id,
+            label: l.label,
+            poles: l.poles,
+            line: l.line,
+            jenisJaringan: l.jenisJaringan,
+            statusJaringan: l.statusJaringan,
+            materialTiang: l.materialTiang,
+            tinggiTiang: l.tinggiTiang,
+            kondukturJenis: l.kondukturJenis,
+            kondukturUkuran: l.kondukturUkuran,
+            offsetSide: l.offsetSide,
+            gardus: l.gardus,
+            schoors: l.schoors,
+            poleData: l.poleData,
+            konstruksiOverrides: l.konstruksiOverrides,
+            sisipPoles: l.sisipPoles,
+            branchTapSpecs: l.branchTapSpecs,
+          }))
+        )
+      : undefined);
+
   const safeTitle = (opts.projectTitle || "SKEMATIK_PLN")
     .trim()
     .replace(/[^a-zA-Z0-9_-]+/g, "_")
     .replace(/^_+|_+$/g, "")
     .slice(0, 60) || "SKEMATIK_PLN";
   const dateStr = new Date().toISOString().slice(0, 10);
-  await exportVectorSceneToPdf(scene, `SKEMATIK_${safeTitle}_${dateStr}.pdf`);
+  await exportVectorSceneToPdf(scene, `SKEMATIK_${safeTitle}_${dateStr}.pdf`, resolvedRabSummary);
 }

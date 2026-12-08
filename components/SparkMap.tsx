@@ -3979,6 +3979,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                   junctions,
                   roads: fetchedOsmRoads,
                   mapNotes: showMapNotes ? mapNotes : [],
+                  rabSummary,
                 });
               } catch (err) {
                 console.error("[exportPdf] error:", err);
