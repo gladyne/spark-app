@@ -322,9 +322,9 @@ export function calculateRabVolumes(
         }
       }
 
-      // 2d. SKUTR (LVTC NFA2X-T Kabel Udara TR) — termasuk jalur Underbuild 2/3 jaringan & Underbuild overlay
+      // 2d. SKUTR (LVTC NFA2X-T Kabel Udara TR) — termasuk jalur Underbuild 2/3 jaringan & Underbuild overlay (1..3 sirkuit)
       const jtrCircuitMult =
-        layer.underbuildHost?.circuits === 2 || layer.jenisJaringan.includes("3 Jaringan") ? 2 : 1;
+        layer.underbuildHost?.circuits ?? (layer.jenisJaringan.includes("3 Jaringan") ? 2 : 1);
       if (layer.jenisJaringan.includes("SKUTR") || layer.jenisJaringan.includes("Underbuild")) {
         let skutrRow = 83; // 3x70+70mm²
         if (konduktorSize <= 35) skutrRow = 81;
@@ -584,7 +584,7 @@ export function calculateRabVolumes(
         : computeGroundedIndices(layer.poles, poleTypes);
       const konduktorSize = layer.kondukturUkuran || 70;
       const jtrCircuitMult =
-        layer.underbuildHost?.circuits === 2 || layer.jenisJaringan.includes("3 Jaringan") ? 2 : 1;
+        layer.underbuildHost?.circuits ?? (layer.jenisJaringan.includes("3 Jaringan") ? 2 : 1);
       const tapArmedJtrPoles = new Set(
         (layer.branchTapSpecs || [])
           .filter((t) => t.jenisJaringan.includes("SKUTR") || t.jenisJaringan.includes("Underbuild"))

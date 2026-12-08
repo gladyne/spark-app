@@ -15,6 +15,7 @@ const CONDUCTOR: Record<string, { tipe: string; ukuran: number[] }> = {
   "SKUTM":                         { tipe: "NFA2XSY-T",    ukuran: [70, 95, 150, 240] },
   "SKTM":                          { tipe: "NA2XSEYBY",    ukuran: [70, 95, 150, 240, 300] },
   "SKUTR":                         { tipe: "NFA2X-T",      ukuran: [35, 50, 70, 95] },
+  "Underbuild SKUTR":              { tipe: "NFA2X-T (Ikut Tiang)", ukuran: [35, 50, 70, 95] },
   "SKTR":                          { tipe: "NYFGbY",       ukuran: [70, 95, 120] },
 };
 
@@ -52,6 +53,8 @@ interface Props {
   isKabelTanah: boolean;
   kondukturUkuran: number;
   setKondukturUkuran: (v: number) => void;
+  isUnderbuildPickerActive?: boolean;
+  onStartUnderbuildPicker?: () => void;
 }
 
 export default function NetworkSettings({
@@ -64,9 +67,12 @@ export default function NetworkSettings({
   rabCategory = "AUTO", setRabCategory,
   offsetSide, setOffsetSide, isKabelTanah,
   kondukturUkuran, setKondukturUkuran,
+  isUnderbuildPickerActive = false,
+  onStartUnderbuildPicker,
 }: Props) {
   const conductor = CONDUCTOR[jenisJaringan] ?? { tipe: "AAACS", ukuran: [70, 150, 240] };
   const isSutm = jenisJaringan.includes("SUTM");
+  const isUnderbuildOverlayMode = jenisJaringan === "Underbuild SKUTR";
 
   return (
     <div className="rounded-2xl overflow-hidden shadow-sm border border-slate-200/80">
@@ -105,6 +111,7 @@ export default function NetworkSettings({
                 </optgroup>
                 <optgroup label="Tegangan Rendah (JTR)">
                   <option value="SKUTR">SKUTR (LVTC Udara)</option>
+                  <option value="Underbuild SKUTR">Underbuild SKUTR (Ikut Tiang)</option>
                   <option value="SKTR">SKTR (Kabel Tanah)</option>
                 </optgroup>
                 <optgroup label="Kolaborasi JTM + JTR">
@@ -166,8 +173,42 @@ export default function NetworkSettings({
           </FieldRow>
         </div>
 
-        {/* Tiang settings (overhead only) */}
-        {!isKabelTanah && (
+        {/* Panel panduan & trigger Underbuild di Pengaturan Jaringan */}
+        {isUnderbuildOverlayMode && (
+          <div className="rounded-xl bg-gradient-to-br from-blue-50 to-indigo-50 border border-blue-200 p-3 space-y-2">
+            <div className="flex items-start justify-between gap-2">
+              <div className="text-[11px] text-blue-900 leading-snug">
+                <p className="font-bold text-blue-950">🔌 Underbuild Mengikuti Tiang Tergambar</p>
+                <p className="text-[10px] text-blue-700 mt-0.5">
+                  Biru putus-putus untuk <b>Baru (Perluasan)</b>, Hitam putus-putus untuk <b>Existing</b>.
+                </p>
+              </div>
+            </div>
+            <ul className="text-[10px] text-slate-600 space-y-0.5 pl-3.5 list-disc">
+              <li>Tiang min. 12m: maks <b>3 TM &amp; 3 JTR</b></li>
+              <li>Tiang TR 9/200 daN: maks <b>3 TR</b></li>
+              <li>Tiang TR 9/100 daN: maks <b>2 TR</b></li>
+            </ul>
+            {onStartUnderbuildPicker && (
+              <button
+                type="button"
+                onClick={onStartUnderbuildPicker}
+                className={`w-full py-2 rounded-lg text-xs font-bold transition cursor-pointer ${
+                  isUnderbuildPickerActive
+                    ? "bg-blue-700 text-white shadow-sm ring-2 ring-blue-300"
+                    : "bg-blue-600 hover:bg-blue-700 text-white"
+                }`}
+              >
+                {isUnderbuildPickerActive
+                  ? "🎯 Pilih Tiang Awal & Akhir di Peta..."
+                  : "🔌 Pilih Rentang Jaringan di Peta"}
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Tiang settings (overhead only, disembunyikan saat Underbuild overlay) */}
+        {!isKabelTanah && !isUnderbuildOverlayMode && (
           <>
             <div className="border-t border-dashed border-slate-100 pt-3">
               <p className={labelCls}>Material &amp; Ukuran Tiang</p>
@@ -248,22 +289,34 @@ export default function NetworkSettings({
           </>
         )}
 
-        {/* Jarak Tiang / Jointing */}
-        <div className="border-t border-dashed border-slate-100 pt-3">
-          <p className={labelCls}>{isKabelTanah ? "Jarak Antar Jointing" : "Jarak Gawang Antar Tiang"}</p>
-          <div className="relative">
-            <input
-              type="number"
-              className={`${selectCls} pr-10`}
-              value={jarakGawang}
-              onChange={e => setJarakGawang(Number(e.target.value))}
-              step={isKabelTanah ? 50 : 5}
-              min={isKabelTanah ? 100 : 10}
-              max={isKabelTanah ? 3000 : 100}
-            />
-            <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-bold text-slate-400">m</span>
+        {isUnderbuildOverlayMode && (
+          <div>
+            <p className={labelCls}>Posisi Garis Underbuild Terhadap Jalur</p>
+            <select className={selectCls} value={offsetSide} onChange={e => setOffsetSide(Number(e.target.value))}>
+              <option value={4}>↗ Sisi Kanan (Paralel)</option>
+              <option value={-4}>↖ Sisi Kiri (Paralel)</option>
+            </select>
           </div>
-        </div>
+        )}
+
+        {/* Jarak Tiang / Jointing */}
+        {!isUnderbuildOverlayMode && (
+          <div className="border-t border-dashed border-slate-100 pt-3">
+            <p className={labelCls}>{isKabelTanah ? "Jarak Antar Jointing" : "Jarak Gawang Antar Tiang"}</p>
+            <div className="relative">
+              <input
+                type="number"
+                className={`${selectCls} pr-10`}
+                value={jarakGawang}
+                onChange={e => setJarakGawang(Number(e.target.value))}
+                step={isKabelTanah ? 50 : 5}
+                min={isKabelTanah ? 100 : 10}
+                max={isKabelTanah ? 3000 : 100}
+              />
+              <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-bold text-slate-400">m</span>
+            </div>
+          </div>
+        )}
 
         {/* Kabel tanah info */}
         {isKabelTanah && (

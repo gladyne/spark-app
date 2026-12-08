@@ -14,6 +14,8 @@ interface Props {
   onSetEnd: () => void;
   onClearStart: () => void;
   onClearEnd: () => void;
+  isUnderbuildSelected?: boolean;
+  onPickUnderbuildSpan?: () => void;
 }
 
 export default function TentikanTitikCard({
@@ -28,9 +30,38 @@ export default function TentikanTitikCard({
   onSetEnd,
   onClearStart,
   onClearEnd,
+  isUnderbuildSelected = false,
+  onPickUnderbuildSpan,
 }: Props) {
   const startReady = hasStartPos ?? Boolean(startCoord || snapStart);
   const endReady = hasEndPos ?? Boolean(endCoord || snapEnd);
+
+  if (isUnderbuildSelected) {
+    return (
+      <div className="rounded-2xl overflow-hidden shadow-sm border border-blue-200">
+        <div className="bg-gradient-to-r from-blue-700 to-indigo-700 px-4 py-3 flex items-center justify-between gap-2.5">
+          <span className="text-white font-bold text-sm tracking-wide">🔌 Rentang Underbuild</span>
+          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/20 text-white">
+            Ikut Tiang
+          </span>
+        </div>
+        <div className="bg-white p-4 space-y-2.5">
+          <p className="text-[11px] text-slate-600 leading-snug">
+            Silahkan pilih <b>rentang jaringan</b> yang akan underbuild dengan mengklik <b>Tiang Awal</b> dan <b>Tiang Akhir</b> pada peta.
+          </p>
+          {onPickUnderbuildSpan && (
+            <button
+              type="button"
+              onClick={onPickUnderbuildSpan}
+              className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm transition cursor-pointer"
+            >
+              🔌 Pilih Rentang Tiang di Peta
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="rounded-2xl overflow-hidden shadow-sm border border-slate-200/80">

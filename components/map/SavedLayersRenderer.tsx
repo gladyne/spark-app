@@ -367,23 +367,29 @@ export default function SavedLayersRenderer({
             {isUbOverlay ? (
               (() => {
                 const isUbExist = (layer.statusJaringan || "").toLowerCase().includes("exist");
-                const ubColor = isUbExist ? "#1e293b" : "#15803d";
+                const ubColor = isUbExist ? "#1e293b" : "#2563eb";
                 const sideM = (layer.offsetSide ?? 4) >= 0 ? 3.2 : -3.2;
+                const ubCount = layer.underbuildHost?.circuits ?? 1;
                 let lineA: [number, number][] = layer.line;
                 let lineB: [number, number][] | null = null;
+                let lineC: [number, number][] | null = null;
                 if (layer.line.length >= 2) {
                   try {
                     const lg = turf.lineString(layer.line.map(p => [p[1], p[0]]));
                     lineA = turf.lineOffset(lg, sideM, { units: "meters" }).geometry.coordinates.map((p: number[]) => [p[1], p[0]] as [number, number]);
-                    if (layer.underbuildHost?.circuits === 2) {
-                      lineB = turf.lineOffset(lg, sideM > 0 ? 5.6 : -5.6, { units: "meters" }).geometry.coordinates.map((p: number[]) => [p[1], p[0]] as [number, number]);
+                    if (ubCount >= 2) {
+                      lineB = turf.lineOffset(lg, sideM > 0 ? 5.2 : -5.2, { units: "meters" }).geometry.coordinates.map((p: number[]) => [p[1], p[0]] as [number, number]);
+                    }
+                    if (ubCount >= 3) {
+                      lineC = turf.lineOffset(lg, sideM > 0 ? 7.2 : -7.2, { units: "meters" }).geometry.coordinates.map((p: number[]) => [p[1], p[0]] as [number, number]);
                     }
                   } catch { /* fallback ke layer.line */ }
                 }
                 return (
                   <>
-                    <Polyline positions={lineA} pathOptions={{ color: ubColor, weight: 4, opacity: 0.88, dashArray: "8,6" }} />
-                    {lineB && <Polyline positions={lineB} pathOptions={{ color: ubColor, weight: 3.5, opacity: 0.85, dashArray: "5,5" }} />}
+                    <Polyline positions={lineA} pathOptions={{ color: ubColor, weight: 4, opacity: 0.9, dashArray: "8,6" }} />
+                    {lineB && <Polyline positions={lineB} pathOptions={{ color: ubColor, weight: 3.5, opacity: 0.85, dashArray: "6,5" }} />}
+                    {lineC && <Polyline positions={lineC} pathOptions={{ color: ubColor, weight: 3, opacity: 0.8, dashArray: "4,4" }} />}
                   </>
                 );
               })()

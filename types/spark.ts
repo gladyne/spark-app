@@ -38,8 +38,8 @@ export interface UnderbuildHostRef {
   hostLayerId: number;
   startPoleIdx: number;
   endPoleIdx: number;
-  /** 1 = SKUTR tunggal, 2 = Double Circuit (2x LVTC) */
-  circuits?: 1 | 2;
+  /** 1 = SKUTR tunggal, 2 = Double Circuit, 3 = Triple Circuit */
+  circuits?: 1 | 2 | 3;
 }
 
 export type NetworkLayer = {

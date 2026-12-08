@@ -960,11 +960,11 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
     const jj = l.jenisJaringan || input.jenisJaringan || "SUTM";
     const condName = l.kondukturJenis || CONDUCTOR_NAME_MAP[jj] || "AAACS";
     const size = l.kondukturUkuran || input.kondukturUkuran || 70;
-    const ubCircuits = l.underbuildHost?.circuits === 2 ? 2 : 1;
+    const ubCircuits = l.underbuildHost?.circuits ?? 1;
 
     let simbolType: VectorSymbolType = "kabel-rencana-tm";
     if (l.underbuildHost) {
-      simbolType = isExist ? "kabel-existing-tr" : "kabel-rencana-tr";
+      simbolType = isExist ? "kabel-existing-tr" : "kabel-skutr-perluasan";
     } else if (isExist) {
       simbolType = jj.includes("TR") || jj.includes("SKUTR") ? "kabel-existing-tr" : "kabel-existing";
     } else if (jj === "SKUTM") simbolType = "kabel-skutm";
@@ -975,8 +975,8 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
 
     const desc = l.underbuildHost
       ? isExist
-        ? `Underbuild Existing SKUTR ${size}MM${ubCircuits === 2 ? " (2x)" : ""}`
-        : `Renc. Underbuild SKUTR ${size}MM${ubCircuits === 2 ? " (2x)" : ""}`
+        ? `Underbuild Existing SKUTR ${size}MM${ubCircuits > 1 ? ` (${ubCircuits}x)` : ""}`
+        : `Renc. Underbuild SKUTR ${size}MM${ubCircuits > 1 ? ` (${ubCircuits}x)` : ""}`
       : isExist
       ? `Konduktor Existing ${condName} ${size}MM`
       : `Renc. ${jj} ${condName} ${size}MM`;
@@ -1297,11 +1297,15 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
     const layerShift = sharedOverlapIdx > 0 ? (sharedOverlapIdx % 2 === 1 ? 0.55 : -0.55) : 0;
 
     if (isUbOverlay) {
-      const ubColor = isExist ? "#1e293b" : "#15803d";
+      const ubColor = isExist ? "#1e293b" : "#2563eb";
       const sideSign = (l.offsetSide ?? 4) >= 0 ? 1 : -1;
+      const ubCount = l.underbuildHost?.circuits ?? 1;
       pushOffsetLine(pts, sideSign * 1.15, ubColor, 0.52, [1.8, 1.2]);
-      if (l.underbuildHost?.circuits === 2) {
-        pushOffsetLine(pts, sideSign * 1.95, ubColor, 0.45, [1.2, 0.9]);
+      if (ubCount >= 2) {
+        pushOffsetLine(pts, sideSign * 1.85, ubColor, 0.45, [1.5, 1.0]);
+      }
+      if (ubCount >= 3) {
+        pushOffsetLine(pts, sideSign * 2.55, ubColor, 0.42, [1.2, 0.9]);
       }
     } else if (isKT) {
       pushOffsetLine(pts, layerShift, lc, 1.1);

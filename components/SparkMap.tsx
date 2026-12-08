@@ -289,13 +289,16 @@ interface UnderbuildModalRequest {
   hostLabel: string;
   hostJenisJaringan: string;
   hostStatusJaringan: string;
+  hostTinggiTiang?: number;
+  hostKekuatanTiang?: number;
+  hostSisipPoles?: Record<number, SisipPoleConfig>;
   hostPoles: [number, number][];
   hostLine: [number, number][];
   initialStartIdx: number;
   initialEndIdx: number;
   initialStatus?: "Perluasan" | "Existing";
   initialUkuran?: number;
-  initialCircuits?: 1 | 2;
+  initialCircuits?: 1 | 2 | 3;
   initialOffsetSide?: number;
   initialLabel?: string;
 }
@@ -572,6 +575,8 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
   const [editMode, setEditMode] = useState<"insert" | "delete" | "gardu" | "schoor" | "konstruksi" | "note" | "underbuild" | null>(null);
   const [underbuildStartPole, setUnderbuildStartPole] = useState<{ layerId: number; poleIdx: number; label: string } | null>(null);
   const [underbuildModalReq, setUnderbuildModalReq] = useState<UnderbuildModalRequest | null>(null);
+  const [underbuildNotif, setUnderbuildNotif] = useState<string | null>(null);
+  const underbuildNotifTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // ─── Map notes (box catatan untuk pembaca gambar lain) ───────────────────
   const [mapNotes, setMapNotes] = useState<MapNote[]>([]);
@@ -896,6 +901,10 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
       // Hanya set default 500 jika nilai saat ini masih di range mode tiang (< 100)
       // Jika user sudah set ke nilai valid kabel tanah (>= 100), pertahankan
       setJarakGawang(prev => prev < 100 ? 500 : prev);
+      return;
+    }
+    if (jenisJaringan === "Underbuild SKUTR") {
+      setOffsetSide(prev => (prev === 0 ? 4 : prev));
       return;
     }
     setTinggiTiang(prev => {
@@ -2545,6 +2554,52 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     }
   }, [connectMode]);
 
+  const showUnderbuildToast = useCallback((msg: string, ms = 4000) => {
+    if (underbuildNotifTimerRef.current) clearTimeout(underbuildNotifTimerRef.current);
+    setUnderbuildNotif(msg);
+    underbuildNotifTimerRef.current = setTimeout(() => setUnderbuildNotif(null), ms);
+  }, []);
+
+  const activateUnderbuildMode = useCallback((layersSnapshot: NetworkLayer[] = savedLayers) => {
+    const hasOverhead =
+      layersSnapshot.some(l => !l.underbuildHost && l.poles.length >= 2 && l.jenisJaringan !== "SKTM" && l.jenisJaringan !== "SKTR") ||
+      (poles.length >= 2 && !isKabelTanah);
+    if (!hasOverhead) {
+      showUnderbuildToast("⚠️ Gambar atau simpan jaringan tiang terlebih dahulu untuk underbuild", 4000);
+      return;
+    }
+    setMode(null);
+    setConnectMode(false);
+    setConnectFirst(null);
+    setUnderbuildStartPole(null);
+    setEditMode("underbuild");
+    showUnderbuildToast("🔌 Silahkan pilih rentang jaringan yang akan underbuild", 4500);
+  }, [savedLayers, poles.length, isKabelTanah, showUnderbuildToast]);
+
+  const handleJenisJaringanChange = (nextJenis: string) => {
+    if (nextJenis === "Underbuild SKUTR") {
+      let layersForCheck = savedLayers;
+      if (poles.length >= 2 && jenisJaringan !== "Underbuild SKUTR") {
+        commitHistory(`Simpan "${saveName || jenisJaringan}" sebelum Underbuild`);
+        const snap = buildCommittedDraftSnapshot();
+        layersForCheck = snap.nextLayers;
+        setSavedLayers(snap.nextLayers);
+        setJunctions(snap.nextJunctions);
+        if (activeEditLayerId === null) setLayerCounter(c => c + 1);
+        resetDraftWorkspace();
+      }
+      setJenisJaringan("Underbuild SKUTR");
+      if (![35, 50, 70, 95].includes(kondukturUkuran)) setKondukturUkuran(70);
+      activateUnderbuildMode(layersForCheck);
+      return;
+    }
+    setJenisJaringan(nextJenis);
+    if (editMode === "underbuild") {
+      setEditMode(null);
+      setUnderbuildStartPole(null);
+    }
+  };
+
   // ─── Handlers untuk Mode Underbuild (rentang tiang sudah tergambar) ──────
   const handleSelectUnderbuildPole = useCallback((layerId: number, poleIdx: number) => {
     const isActiveLayer = poles.length >= 2 && (layerId === ACTIVE_LAYER_ID || (activeEditLayerId !== null && layerId === activeEditLayerId));
@@ -2554,6 +2609,9 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
           label: saveName.trim() || `${statusJaringan} ${jenisJaringan}`,
           jenisJaringan,
           statusJaringan,
+          tinggiTiang,
+          kekuatanTiang,
+          sisipPoles,
           poles,
           line: line.length >= 2 ? line : poles,
           underbuildHost: undefined,
@@ -2576,19 +2634,28 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
       return;
     }
 
+    const defaultStatus: "Perluasan" | "Existing" = statusJaringan === "Existing" ? "Existing" : "Perluasan";
+    const defaultSize = [35, 50, 70, 95].includes(kondukturUkuran) ? kondukturUkuran : 70;
+
     setUnderbuildModalReq({
       mode: "create",
       hostLayerId: candidateHost.id,
       hostLabel: candidateHost.label,
       hostJenisJaringan: candidateHost.jenisJaringan,
       hostStatusJaringan: candidateHost.statusJaringan,
+      hostTinggiTiang: candidateHost.tinggiTiang,
+      hostKekuatanTiang: candidateHost.kekuatanTiang,
+      hostSisipPoles: candidateHost.sisipPoles,
       hostPoles: candidateHost.poles,
       hostLine: candidateHost.line.length >= 2 ? candidateHost.line : candidateHost.poles,
       initialStartIdx: underbuildStartPole.poleIdx,
       initialEndIdx: poleIdx,
+      initialStatus: defaultStatus,
+      initialUkuran: defaultSize,
+      initialOffsetSide: offsetSide,
     });
     setUnderbuildStartPole(null);
-  }, [savedLayers, poles, line, activeEditLayerId, saveName, statusJaringan, jenisJaringan, underbuildStartPole]);
+  }, [savedLayers, poles, line, activeEditLayerId, saveName, statusJaringan, jenisJaringan, tinggiTiang, kekuatanTiang, sisipPoles, kondukturUkuran, offsetSide, underbuildStartPole]);
 
   const handleOpenEditUnderbuild = useCallback((ubLayer: NetworkLayer) => {
     const host = savedLayers.find(l => l.id === ubLayer.underbuildHost?.hostLayerId);
@@ -2605,13 +2672,16 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
       hostLabel: host?.label ?? ubLayer.label,
       hostJenisJaringan: host?.jenisJaringan ?? ubLayer.jenisJaringan,
       hostStatusJaringan: host?.statusJaringan ?? ubLayer.statusJaringan,
+      hostTinggiTiang: host?.tinggiTiang ?? ubLayer.tinggiTiang,
+      hostKekuatanTiang: host?.kekuatanTiang ?? ubLayer.kekuatanTiang,
+      hostSisipPoles: host?.sisipPoles,
       hostPoles,
       hostLine,
       initialStartIdx: startIdx,
       initialEndIdx: endIdx,
       initialStatus: (ubLayer.statusJaringan || "").toLowerCase().includes("exist") ? "Existing" : "Perluasan",
       initialUkuran: ubLayer.kondukturUkuran || 70,
-      initialCircuits: ubLayer.underbuildHost?.circuits === 2 ? 2 : 1,
+      initialCircuits: (ubLayer.underbuildHost?.circuits ?? 1) as 1 | 2 | 3,
       initialOffsetSide: ubLayer.offsetSide ?? 4,
       initialLabel: ubLayer.label,
     });
@@ -3331,20 +3401,29 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
         {/* Banner mode Underbuild aktif */}
         {editMode === "underbuild" && !connectMode && (
           <div className="absolute top-20 left-1/2 -translate-x-1/2 z-[1001]
-                          bg-emerald-700 text-white pl-4 pr-2 py-1.5 rounded-full shadow-lg border border-emerald-400
+                          bg-blue-700 text-white pl-4 pr-2 py-1.5 rounded-full shadow-lg border border-blue-400
                           font-bold text-xs flex items-center gap-2.5">
             <span>
               {underbuildStartPole
                 ? `🔌 Tiang #${underbuildStartPole.poleIdx + 1} (${underbuildStartPole.label}) dipilih — Klik TIANG AKHIR pada jaringan yang sama`
-                : "🔌 Mode Underbuild Aktif — Klik TIANG AWAL pada jaringan yang sudah tergambar"}
+                : "🔌 Silahkan pilih rentang jaringan yang akan underbuild (Klik Tiang Awal lalu Tiang Akhir)"}
             </span>
             <button
               type="button"
               onClick={() => { setUnderbuildStartPole(null); setEditMode(null); }}
-              className="px-2.5 py-0.5 rounded-full bg-white text-emerald-800 hover:bg-emerald-50 text-[11px] font-extrabold cursor-pointer"
+              className="px-2.5 py-0.5 rounded-full bg-white text-blue-800 hover:bg-blue-50 text-[11px] font-extrabold cursor-pointer"
             >
               Selesai
             </button>
+          </div>
+        )}
+
+        {/* Toast notifikasi saat pilih Underbuild dari Pengaturan Jaringan */}
+        {underbuildNotif && (
+          <div className="absolute bottom-20 left-1/2 -translate-x-1/2 z-[2000] pointer-events-none
+                          bg-blue-700 text-white px-5 py-3 rounded-full shadow-2xl border border-blue-300
+                          font-bold text-sm flex items-center gap-2">
+            {underbuildNotif}
           </div>
         )}
 
@@ -3432,30 +3511,6 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
         >
           <span>➕</span>
           <span className="hidden sm:inline">{editMode === "insert" ? "Sisip Aktif" : "Sisip"}</span>
-        </button>
-
-        {/* Tombol Cepat Mode Underbuild di Peta */}
-        <button
-          type="button"
-          onClick={() => toggleEditMode("underbuild")}
-          disabled={!savedLayers.some(l => !l.underbuildHost && l.poles.length >= 2 && l.jenisJaringan !== "SKTM" && l.jenisJaringan !== "SKTR") && !(poles.length >= 2 && !isKabelTanah)}
-          title={
-            !savedLayers.some(l => !l.underbuildHost && l.poles.length >= 2 && l.jenisJaringan !== "SKTM" && l.jenisJaringan !== "SKTR") && !(poles.length >= 2 && !isKabelTanah)
-              ? "Gambar jaringan tiang udara terlebih dahulu untuk menyisipkan Underbuild"
-              : editMode === "underbuild"
-              ? "Nonaktifkan Mode Underbuild"
-              : "Mode Underbuild: pilih rentang tiang yang sudah tergambar untuk sisip SKUTR (Baru / Existing)"
-          }
-          className={`absolute top-[202px] left-[10px] z-[500] h-[30px] px-2 border-2 rounded shadow-sm flex items-center gap-1 text-[11px] font-bold transition-colors ${
-            !savedLayers.some(l => !l.underbuildHost && l.poles.length >= 2 && l.jenisJaringan !== "SKTM" && l.jenisJaringan !== "SKTR") && !(poles.length >= 2 && !isKabelTanah)
-              ? "bg-white/70 text-slate-400 border-black/10 cursor-not-allowed"
-              : editMode === "underbuild"
-              ? "bg-emerald-600 text-white border-emerald-700 shadow-emerald-500/30 cursor-pointer"
-              : "bg-white hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 border-black/20 cursor-pointer"
-          }`}
-        >
-          <span>🔌</span>
-          <span className="hidden sm:inline">{editMode === "underbuild" ? "Underbuild Aktif" : "Underbuild"}</span>
         </button>
 
         <MapContainer center={[-0.7893, 113.9213]} zoom={5} maxZoom={22} className="h-full w-full" ref={mapRef}>
@@ -4272,7 +4327,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
         />
 
         <NetworkSettings
-          jenisJaringan={jenisJaringan} setJenisJaringan={setJenisJaringan}
+          jenisJaringan={jenisJaringan} setJenisJaringan={handleJenisJaringanChange}
           statusJaringan={statusJaringan} setStatusJaringan={setStatusJaringan}
           jarakGawang={jarakGawang} setJarakGawang={setJarakGawang}
           tinggiTiang={tinggiTiang} setTinggiTiang={setTinggiTiang}
@@ -4284,6 +4339,8 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
           offsetSide={offsetSide} setOffsetSide={setOffsetSide}
           isKabelTanah={isKabelTanah}
           kondukturUkuran={kondukturUkuran} setKondukturUkuran={setKondukturUkuran}
+          isUnderbuildPickerActive={editMode === "underbuild"}
+          onStartUnderbuildPicker={() => activateUnderbuildMode(savedLayers)}
         />
 
         <TentikanTitikCard
@@ -4294,6 +4351,8 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
           endCoord={endPos}
           snapStart={snapStart}
           snapEnd={snapEnd}
+          isUnderbuildSelected={jenisJaringan === "Underbuild SKUTR"}
+          onPickUnderbuildSpan={() => activateUnderbuildMode(savedLayers)}
           onSetStart={() => { setMode("start"); setEditMode(null); }}
           onSetEnd={() => {
             if (!startPos) {
@@ -4516,11 +4575,17 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
         <UnderbuildModal
           key={`${underbuildModalReq.mode}-${underbuildModalReq.hostLayerId}-${underbuildModalReq.editLayerId ?? "new"}`}
           mode={underbuildModalReq.mode}
+          editLayerId={underbuildModalReq.editLayerId}
+          hostLayerId={underbuildModalReq.hostLayerId}
           hostLabel={underbuildModalReq.hostLabel}
           hostJenisJaringan={underbuildModalReq.hostJenisJaringan}
           hostStatusJaringan={underbuildModalReq.hostStatusJaringan}
+          hostTinggiTiang={underbuildModalReq.hostTinggiTiang}
+          hostKekuatanTiang={underbuildModalReq.hostKekuatanTiang}
+          hostSisipPoles={underbuildModalReq.hostSisipPoles}
           hostPoles={underbuildModalReq.hostPoles}
           hostLine={underbuildModalReq.hostLine}
+          allSavedLayers={savedLayers}
           initialStartIdx={underbuildModalReq.initialStartIdx}
           initialEndIdx={underbuildModalReq.initialEndIdx}
           initialStatus={underbuildModalReq.initialStatus}

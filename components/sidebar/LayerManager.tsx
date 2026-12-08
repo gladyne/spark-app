@@ -132,12 +132,13 @@ export default function LayerManager({
   }: { layer: NetworkLayer; isChild?: boolean; isLastChild?: boolean; isHighlighted?: boolean }) => {
     const isUb = Boolean(layer.underbuildHost);
     const dotColor = isUb
-      ? ((layer.statusJaringan || "").toLowerCase().includes("exist") ? "#1e293b" : "#15803d")
+      ? ((layer.statusJaringan || "").toLowerCase().includes("exist") ? "#1e293b" : "#2563eb")
       : getSidebarDotColor(layer.jenisJaringan, layer.statusJaringan);
     const isKT = layer.jenisJaringan.startsWith("SK");
     const panjang = calcPanjang(layer.poles);
+    const ubCircuits = layer.underbuildHost?.circuits ?? 1;
     const ubRangeText = layer.underbuildHost
-      ? `T${layer.underbuildHost.startPoleIdx + 1}–T${layer.underbuildHost.endPoleIdx + 1}${layer.underbuildHost.circuits === 2 ? " (2x)" : ""}`
+      ? `T${layer.underbuildHost.startPoleIdx + 1}–T${layer.underbuildHost.endPoleIdx + 1}${ubCircuits > 1 ? ` (${ubCircuits}x)` : ""}`
       : "";
 
     return (

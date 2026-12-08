@@ -1,30 +1,37 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { sliceHostSpanGeometry } from "../../lib/underbuildUtils";
+import { computeUnderbuildCapacityForRange, sliceHostSpanGeometry } from "../../lib/underbuildUtils";
+import type { NetworkLayer, SisipPoleConfig } from "../../types/spark";
 
 export interface UnderbuildModalSubmit {
   startPoleIdx: number;
   endPoleIdx: number;
   statusJaringan: "Perluasan" | "Existing";
   kondukturUkuran: number;
-  circuits: 1 | 2;
+  circuits: 1 | 2 | 3;
   offsetSide: number;
   label: string;
 }
 
 interface UnderbuildModalProps {
   mode: "create" | "edit";
+  editLayerId?: number;
+  hostLayerId: number;
   hostLabel: string;
   hostJenisJaringan: string;
   hostStatusJaringan: string;
+  hostTinggiTiang?: number;
+  hostKekuatanTiang?: number;
+  hostSisipPoles?: Record<number, SisipPoleConfig>;
   hostPoles: [number, number][];
   hostLine: [number, number][];
+  allSavedLayers: NetworkLayer[];
   initialStartIdx: number;
   initialEndIdx: number;
   initialStatus?: "Perluasan" | "Existing";
   initialUkuran?: number;
-  initialCircuits?: 1 | 2;
+  initialCircuits?: 1 | 2 | 3;
   initialOffsetSide?: number;
   initialLabel?: string;
   onConfirm: (data: UnderbuildModalSubmit) => void;
@@ -35,11 +42,17 @@ const KABEL_SIZES = [35, 50, 70, 95];
 
 export default function UnderbuildModal({
   mode,
+  editLayerId,
+  hostLayerId,
   hostLabel,
   hostJenisJaringan,
   hostStatusJaringan,
+  hostTinggiTiang,
+  hostKekuatanTiang,
+  hostSisipPoles,
   hostPoles,
   hostLine,
+  allSavedLayers,
   initialStartIdx,
   initialEndIdx,
   initialStatus = "Perluasan",
@@ -54,7 +67,7 @@ export default function UnderbuildModal({
   const [endIdx, setEndIdx] = useState<number>(initialEndIdx);
   const [statusJaringan, setStatusJaringan] = useState<"Perluasan" | "Existing">(initialStatus);
   const [kondukturUkuran, setKondukturUkuran] = useState<number>(initialUkuran);
-  const [circuits, setCircuits] = useState<1 | 2>(initialCircuits);
+  const [circuits, setCircuits] = useState<1 | 2 | 3>(initialCircuits);
   const [offsetSide, setOffsetSide] = useState<number>(initialOffsetSide >= 0 ? 4 : -4);
   const [customLabel, setCustomLabel] = useState<string>(initialLabel);
 
@@ -63,6 +76,44 @@ export default function UnderbuildModal({
     () => sliceHostSpanGeometry(hostPoles, hostLine, startIdx, endIdx),
     [hostPoles, hostLine, startIdx, endIdx]
   );
+
+  const capacity = useMemo(
+    () =>
+      computeUnderbuildCapacityForRange(
+        {
+          id: hostLayerId,
+          jenisJaringan: hostJenisJaringan,
+          poles: hostPoles,
+          tinggiTiang: hostTinggiTiang || (hostJenisJaringan.includes("SKUTR") ? 9 : 12),
+          kekuatanTiang: hostKekuatanTiang,
+          sisipPoles: hostSisipPoles,
+        },
+        allSavedLayers,
+        startIdx,
+        endIdx,
+        editLayerId
+      ),
+    [
+      hostLayerId,
+      hostJenisJaringan,
+      hostPoles,
+      hostTinggiTiang,
+      hostKekuatanTiang,
+      hostSisipPoles,
+      allSavedLayers,
+      startIdx,
+      endIdx,
+      editLayerId,
+    ]
+  );
+
+  const effectiveCircuits: 1 | 2 | 3 =
+    capacity.remainingJtrSlots <= 0
+      ? circuits
+      : (Math.min(circuits, capacity.remainingJtrSlots) as 1 | 2 | 3);
+
+  const exceedsCapacity = capacity.remainingJtrSlots <= 0 || effectiveCircuits > capacity.remainingJtrSlots;
+  const canSubmit = validSpan && !exceedsCapacity;
 
   const poleCount = geom.poles.length;
   const lenMeters = Math.round(geom.lengthM);
@@ -77,13 +128,19 @@ export default function UnderbuildModal({
     <div className="fixed inset-0 z-[3000] bg-slate-900/50 backdrop-blur-[2px] flex items-center justify-center p-4">
       <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
         {/* Header */}
-        <div className="bg-gradient-to-r from-emerald-700 to-teal-700 px-5 py-3.5 text-white flex items-center justify-between">
+        <div
+          className={`px-5 py-3.5 text-white flex items-center justify-between ${
+            statusJaringan === "Perluasan"
+              ? "bg-gradient-to-r from-blue-600 to-indigo-700"
+              : "bg-gradient-to-r from-slate-700 to-slate-800"
+          }`}
+        >
           <div>
             <h3 className="font-bold text-sm flex items-center gap-2">
               <span>🔌</span>
               <span>{mode === "edit" ? "Edit Jaringan Underbuild" : "Sisipkan Jaringan Underbuild"}</span>
             </h3>
-            <p className="text-[11px] text-emerald-100 mt-0.5 truncate max-w-[300px]">
+            <p className="text-[11px] text-white/85 mt-0.5 truncate max-w-[300px]">
               Host: <b>{hostLabel}</b> ({hostJenisJaringan} · {hostStatusJaringan})
             </p>
           </div>
@@ -96,7 +153,7 @@ export default function UnderbuildModal({
           </button>
         </div>
 
-        <div className="p-4 space-y-3.5 max-h-[75vh] overflow-y-auto">
+        <div className="p-4 space-y-3.5 max-h-[76vh] overflow-y-auto">
           {/* Rentang Tiang Host */}
           <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-2">
             <div className="flex items-center justify-between">
@@ -106,7 +163,7 @@ export default function UnderbuildModal({
               <button
                 type="button"
                 onClick={handleSwapDirection}
-                className="text-[10px] font-bold text-emerald-700 hover:text-emerald-800 bg-emerald-100/80 hover:bg-emerald-100 px-2 py-0.5 rounded-md cursor-pointer"
+                className="text-[10px] font-bold text-blue-700 hover:text-blue-800 bg-blue-100/80 hover:bg-blue-100 px-2 py-0.5 rounded-md cursor-pointer"
                 title="Tukar titik awal FDE & akhir BDL+DE"
               >
                 ⇄ Balik Arah
@@ -121,7 +178,7 @@ export default function UnderbuildModal({
                 <select
                   value={startIdx}
                   onChange={(e) => setStartIdx(Number(e.target.value))}
-                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 outline-none focus:border-emerald-500"
+                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 outline-none focus:border-blue-500"
                 >
                   {hostPoles.map((_, i) => (
                     <option key={`start-${i}`} value={i}>
@@ -137,7 +194,7 @@ export default function UnderbuildModal({
                 <select
                   value={endIdx}
                   onChange={(e) => setEndIdx(Number(e.target.value))}
-                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 outline-none focus:border-emerald-500"
+                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 outline-none focus:border-blue-500"
                 >
                   {hostPoles.map((_, i) => (
                     <option key={`end-${i}`} value={i}>
@@ -157,9 +214,34 @@ export default function UnderbuildModal({
                 <span>
                   Menumpang <b>{poleCount} tiang</b> ({poleCount - 1} gawang)
                 </span>
-                <span className="font-bold text-emerald-700">📏 ±{lenMeters} m</span>
+                <span className="font-bold text-blue-700">📏 ±{lenMeters} m</span>
               </div>
             )}
+
+            {/* Kapasitas Tiang Underbuild */}
+            <div
+              className={`rounded-lg border px-2.5 py-2 text-[10.5px] leading-snug ${
+                capacity.remainingJtrSlots <= 0
+                  ? "bg-red-50 border-red-200 text-red-800"
+                  : "bg-blue-50/70 border-blue-200 text-slate-700"
+              }`}
+            >
+              <div className="flex items-center justify-between font-bold">
+                <span>Kapasitas Tiang #{capacity.bottleneckPoleIdx + 1} ({capacity.bottleneckSpecLabel})</span>
+                <span className={capacity.remainingJtrSlots <= 0 ? "text-red-700" : "text-blue-700"}>
+                  Sisa {capacity.remainingJtrSlots} JTR
+                </span>
+              </div>
+              <div className="mt-0.5 text-[10px]">
+                {capacity.ruleSummary} · Terpasang: <b>{capacity.maxExistingJtr}/{capacity.maxJtrAllowed} JTR</b>
+                {capacity.maxTmAllowed > 0 ? ` (${capacity.maxExistingTm}/${capacity.maxTmAllowed} TM)` : ""}
+              </div>
+              {capacity.remainingJtrSlots <= 0 && (
+                <div className="mt-1 font-bold text-red-700">
+                  ⚠️ Kapasitas underbuild pada tiang rentang ini sudah penuh.
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Status Underbuild: Baru (Perluasan) vs Eksisting */}
@@ -169,8 +251,8 @@ export default function UnderbuildModal({
             </label>
             <div className="grid grid-cols-2 gap-2">
               {([
-                { val: "Perluasan", title: "Baru (Perluasan)", sub: "Masuk RAB & List Material" },
-                { val: "Existing", title: "Existing (Eksisting)", sub: "Hanya visual, 0 material" },
+                { val: "Perluasan", title: "Baru (Biru)", sub: "Masuk RAB & List Material" },
+                { val: "Existing", title: "Existing (Hitam)", sub: "Hanya visual, 0 material" },
               ] as const).map((opt) => {
                 const active = statusJaringan === opt.val;
                 return (
@@ -181,13 +263,20 @@ export default function UnderbuildModal({
                     className={`rounded-xl border p-2.5 text-left transition cursor-pointer ${
                       active
                         ? opt.val === "Perluasan"
-                          ? "border-emerald-600 bg-emerald-50 ring-1 ring-emerald-500/30"
+                          ? "border-blue-600 bg-blue-50 ring-1 ring-blue-500/30"
                           : "border-slate-700 bg-slate-100 ring-1 ring-slate-600/30"
                         : "border-slate-200 bg-white hover:bg-slate-50"
                     }`}
                   >
-                    <div className={`text-xs font-bold ${active ? "text-slate-900" : "text-slate-700"}`}>
-                      {opt.title}
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        className={`w-2.5 h-2.5 rounded-full inline-block ${
+                          opt.val === "Perluasan" ? "bg-blue-600" : "bg-slate-800"
+                        }`}
+                      />
+                      <span className={`text-xs font-bold ${active ? "text-slate-900" : "text-slate-700"}`}>
+                        {opt.title}
+                      </span>
                     </div>
                     <div className="text-[10px] text-slate-500 mt-0.5">{opt.sub}</div>
                   </button>
@@ -196,20 +285,35 @@ export default function UnderbuildModal({
             </div>
           </div>
 
-          {/* Konfigurasi Sirkuit & Ukuran Kabel */}
+          {/* Jumlah Jaringan Underbuild (1/2/3 sesuai kapasitas) & Ukuran Kabel */}
           <div className="grid grid-cols-2 gap-2.5">
             <div>
               <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wide block mb-1">
-                Jumlah Jaringan (SKUTR)
+                Jumlah Jaringan JTR
               </label>
-              <select
-                value={circuits}
-                onChange={(e) => setCircuits(Number(e.target.value) as 1 | 2)}
-                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-700 outline-none focus:border-emerald-500"
-              >
-                <option value={1}>1 Sirkuit (LVTC 1x)</option>
-                <option value={2}>2 Sirkuit (Double 2x)</option>
-              </select>
+              <div className="grid grid-cols-3 gap-1">
+                {([1, 2, 3] as const).map((cnt) => {
+                  const disabled = cnt > capacity.remainingJtrSlots;
+                  const active = !disabled && effectiveCircuits === cnt;
+                  return (
+                    <button
+                      key={cnt}
+                      type="button"
+                      disabled={disabled}
+                      onClick={() => setCircuits(cnt)}
+                      className={`rounded-lg border py-1.5 text-xs font-bold transition ${
+                        disabled
+                          ? "border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed"
+                          : active
+                          ? "border-blue-600 bg-blue-600 text-white cursor-pointer"
+                          : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50 cursor-pointer"
+                      }`}
+                    >
+                      {cnt}x TR
+                    </button>
+                  );
+                })}
+              </div>
             </div>
             <div>
               <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wide block mb-1">
@@ -218,7 +322,7 @@ export default function UnderbuildModal({
               <select
                 value={kondukturUkuran}
                 onChange={(e) => setKondukturUkuran(Number(e.target.value))}
-                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-700 outline-none focus:border-emerald-500"
+                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-700 outline-none focus:border-blue-500"
               >
                 {KABEL_SIZES.map((sz) => (
                   <option key={sz} value={sz}>
@@ -246,7 +350,7 @@ export default function UnderbuildModal({
                     onClick={() => setOffsetSide(s.val)}
                     className={`rounded-lg border py-1.5 text-xs font-bold cursor-pointer ${
                       (offsetSide >= 0 ? 4 : -4) === s.val
-                        ? "border-emerald-600 bg-emerald-50 text-emerald-800"
+                        ? "border-blue-600 bg-blue-50 text-blue-800"
                         : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
                     }`}
                   >
@@ -264,7 +368,7 @@ export default function UnderbuildModal({
                 value={customLabel}
                 onChange={(e) => setCustomLabel(e.target.value)}
                 placeholder={effectiveDefaultLabel}
-                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 outline-none focus:border-emerald-500 placeholder:text-slate-300"
+                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 outline-none focus:border-blue-500 placeholder:text-slate-300"
               />
             </div>
           </div>
@@ -273,7 +377,7 @@ export default function UnderbuildModal({
           <div
             className={`rounded-xl border p-3 text-[11px] space-y-1 ${
               statusJaringan === "Perluasan"
-                ? "bg-emerald-50/70 border-emerald-200 text-emerald-950"
+                ? "bg-blue-50/70 border-blue-200 text-blue-950"
                 : "bg-slate-50 border-slate-200 text-slate-700"
             }`}
           >
@@ -287,21 +391,21 @@ export default function UnderbuildModal({
               <ul className="list-disc pl-4 space-y-0.5 text-[10.5px]">
                 <li>
                   Kabel SKUTR NFA2X-T 3x{kondukturUkuran}+{kondukturUkuran}mm²:{" "}
-                  <b>{lenMeters * circuits} m</b>
+                  <b>{lenMeters * effectiveCircuits} m</b> ({effectiveCircuits} jaringan)
                 </li>
                 <li>
-                  FDE ({circuits} set) di Tiang #{startIdx + 1}, BDL+DE ({circuits} set) di Tiang #
+                  FDE ({effectiveCircuits} set) di Tiang #{startIdx + 1}, BDL+DE ({effectiveCircuits} set) di Tiang #
                   {endIdx + 1}
-                  {poleCount > 2 ? `, S/LA (${(poleCount - 2) * circuits} set) tengah` : ""}
+                  {poleCount > 2 ? `, S/LA (${(poleCount - 2) * effectiveCircuits} set) tengah` : ""}
                 </li>
                 <li>
-                  Sistim Kumisan ({poleCount * circuits} set) + Arde JTR ({poleCount > 0 ? 1 : 0}+ set)
+                  Sistim Kumisan ({poleCount * effectiveCircuits} set) + Arde JTR ({poleCount > 0 ? 1 : 0}+ set)
                 </li>
                 <li>Tidak menambah Tiang Beton/Baja (menumpang tiang {hostLabel})</li>
               </ul>
             ) : (
               <p className="text-[10.5px] text-slate-600">
-                Status <b>Existing</b>: tampil sebagai garis dashed paralel di peta &amp; skematik PDF
+                Status <b>Existing</b>: tampil sebagai garis hitam putus-putus paralel di peta &amp; skematik PDF
                 tanpa menghitung material baru di RAB / List Material.
               </p>
             )}
@@ -319,19 +423,19 @@ export default function UnderbuildModal({
           </button>
           <button
             type="button"
-            disabled={!validSpan}
+            disabled={!canSubmit}
             onClick={() =>
               onConfirm({
                 startPoleIdx: startIdx,
                 endPoleIdx: endIdx,
                 statusJaringan,
                 kondukturUkuran,
-                circuits,
+                circuits: effectiveCircuits,
                 offsetSide,
                 label: customLabel.trim() || effectiveDefaultLabel,
               })
             }
-            className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white text-xs font-bold shadow-sm cursor-pointer disabled:cursor-not-allowed"
+            className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 text-white text-xs font-bold shadow-sm cursor-pointer disabled:cursor-not-allowed"
           >
             {mode === "edit" ? "Simpan Perubahan" : "Pasang Underbuild"}
           </button>
