@@ -20,6 +20,7 @@ import {
   computeGroundedIndices,
   computePoleTypes,
   isDualSutmSkutr,
+  poleSupportsJtm,
   parseDualKonstruksiOverride,
   resolveHostJunctionDisplayCode,
   resolveHostJunctionDisplayParts,
@@ -1022,8 +1023,13 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
     const fallbackGrounded = l.poleData ? null : computeGroundedIndices(l.poles, l.poleTypes);
     l.poles.forEach((_, idx) => {
       if (suppressedKeys.has(`${l.id}-${idx}`)) return;
+      const sisipCfg = l.sisipPoles?.[idx];
+      const allowJtm = poleSupportsJtm(l.jenisJaringan, sisipCfg);
       const pt = l.poleTypes[idx];
-      const rawCode = pt?.short || "A1";
+      const rawCode =
+        !allowJtm && (l.jenisJaringan.includes("SUTM") || l.jenisJaringan === "SKUTM") && !l.jenisJaringan.includes("SKUTR")
+          ? "S"
+          : (pt?.short || "A1");
       const code = resolveHostJunctionDisplayCode(l, idx, rawCode, input.layers, resolvedJunctions);
       if (code && code !== "—") {
         konstrCounts[code] = (konstrCounts[code] || 0) + 1;
@@ -1042,12 +1048,11 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
         else garduPortalCount++;
       }
 
-      const sisipCfg = l.sisipPoles?.[idx];
       const poleIsExist = isExist && !sisipCfg;
       const pd = l.poleData?.[idx] ?? (l.id === -1 ? input.poleData?.[idx] : undefined);
       const isGroundedPole = !poleIsExist && !isKT && (pd ? pd.isGrounded : Boolean(fallbackGrounded?.has(idx)));
       if (isGroundedPole) {
-        if (isArresterNet) arresterCount++;
+        if (isArresterNet && allowJtm) arresterCount++;
         else groundingCount++;
       }
     });
@@ -1473,12 +1478,20 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
       const pt = projectedPoles[idx];
       const isLast = idx === l.poles.length - 1;
       const isStartPoint = titikPengambilanKeys.has(`${l.id}-${idx}`);
-      const rawShort = isDualNet
+      const sisipCfg = l.sisipPoles?.[idx];
+      const allowJtm = poleSupportsJtm(l.jenisJaringan, sisipCfg);
+      const useDualJtm = isDualNet && allowJtm;
+      const rawShort = useDualJtm
         ? (dualJtmTypes?.[idx]?.short || (isLast || idx === 0 ? "A3 Pole" : "A1"))
-        : (l.poleTypes[idx]?.short || (isLast || idx === 0 ? "A3 Pole" : "A1"));
+        : (!allowJtm && (l.jenisJaringan.includes("SUTM") || isSkutm)
+          ? (l.poleData?.[idx]?.jtrTypeShort ||
+             parseDualKonstruksiOverride(l.jenisJaringan, l.konstruksiOverrides?.[idx]).jtrOverride ||
+             l.poleTypes[idx]?.short ||
+             "S")
+          : (l.poleTypes[idx]?.short || (isLast || idx === 0 ? "A3 Pole" : "A1")));
       const kParts = resolveHostJunctionDisplayParts(l, idx, rawShort, input.layers, resolvedJunctions);
       const kShort = kParts.fullCode;
-      const dualTrShort = isDualNet
+      const dualTrShort = useDualJtm
         ? (l.poleData?.[idx]?.jtrTypeShort ||
            parseDualKonstruksiOverride(l.jenisJaringan, l.konstruksiOverrides?.[idx]).jtrOverride ||
            l.poleTypes[idx]?.short ||
@@ -1488,11 +1501,10 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
       const grd = l.gardus?.[idx] ?? (l.id === -1 ? input.gardus?.[idx] : undefined);
       const sch = l.schoors?.[idx] ?? (l.id === -1 ? input.effectiveSchoors?.[idx] : undefined);
       const pd = l.poleData?.[idx] ?? (l.id === -1 ? input.poleData?.[idx] : undefined);
-      const sisipCfg = l.sisipPoles?.[idx];
       const poleIsExist = isExist && !sisipCfg;
       const poleIsBaja = sisipCfg ? sisipCfg.material.toLowerCase().includes("baja") : isBaja;
 
-      const isSkutmTrm = isSkutm && (kShort === "Trm" || kShort === "2xTrm");
+      const isSkutmTrm = isSkutm && allowJtm && (kShort === "Trm" || kShort === "2xTrm");
       const isTerminasi = isSkutmTrm || (isKT && (idx === 0 || isLast));
       const isJointing = isKT && !isTerminasi;
 
@@ -1522,7 +1534,7 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
       let groundingAngleDeg: number | undefined;
       const isGroundedPole = !poleIsExist && !isKT && (pd ? pd.isGrounded : Boolean(fallbackGrounded?.has(idx)));
       if (isGroundedPole || isSkutmTrm || hasNewUbGrounding) {
-        groundingKind = (isArresterNet && (isGroundedPole || isSkutmTrm)) || hasNewUbArrester ? "arrester" : "grounding";
+        groundingKind = ((isArresterNet && allowJtm) && (isGroundedPole || isSkutmTrm)) || hasNewUbArrester ? "arrester" : "grounding";
         const pA = idx > 0 ? projectedPoles[idx - 1] : pt;
         const pB = idx < projectedPoles.length - 1 ? projectedPoles[idx + 1] : pt;
         const dx = pB.x - pA.x;

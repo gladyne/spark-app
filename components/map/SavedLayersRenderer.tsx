@@ -7,7 +7,7 @@ import type { NetworkLayer, Connection, ConnectFirstState, JunctionInfo, DragSou
 import { getLayerColor } from "../../lib/layerColors";
 import { buildSchoorSvg, buildGarduSvg } from "../../lib/svgUtils";
 import { getPoleStyle } from "../../lib/assetStyles";
-import { computePoleTypes, computeGroundedIndices, isDualSutmSkutr, parseDualKonstruksiOverride, resolveHostJunctionDisplayParts } from "../../lib/computePoleData";
+import { computePoleTypes, computeGroundedIndices, isDualSutmSkutr, poleSupportsJtm, parseDualKonstruksiOverride, resolveHostJunctionDisplayParts } from "../../lib/computePoleData";
 import { getLayerJunctionSets, resolveJunctionSets } from "../../lib/networkGrouping";
 import { offsetCartesianPolyline } from "../../lib/underbuildUtils";
 
@@ -583,7 +583,11 @@ export default function SavedLayersRenderer({
                   else skutmType = "S";
                 }
               }
-              const isSkutmTerminasi = isSkutm && (skutmType === "Trm" || skutmType === "2xTrm");
+              const allowJtmOnPole = poleSupportsJtm(layer.jenisJaringan, sisipCfg);
+              if (!allowJtmOnPole && isSkutm) {
+                skutmType = "";
+              }
+              const isSkutmTerminasi = isSkutm && allowJtmOnPole && (skutmType === "Trm" || skutmType === "2xTrm");
 
               const poleBodyHtml = overrideToTerminasi
                 ? terminasiDiamondSvg(bg, bd)
@@ -604,15 +608,19 @@ export default function SavedLayersRenderer({
               const isDragTgt = !!dragSnapTarget && dragSnapTarget.layerId === layer.id && dragSnapTarget.poleIdx === idx && !dragSnapTarget.isFromActiveLayer;
 
               // ── Konstruksi Jaringan Label (A1/A2, dll) ──
+              const hasJtrOnPole =
+                layer.jenisJaringan.includes("SKUTR") ||
+                layer.jenisJaringan.includes("Underbuild") ||
+                Boolean(sisipCfg && !allowJtmOnPole && (layer.jenisJaringan.includes("SUTM") || isSkutm));
               let jtrType = "";
-              if (layer.jenisJaringan.includes("SKUTR") || layer.jenisJaringan.includes("Underbuild")) {
+              if (hasJtrOnPole) {
                 jtrType = "S";
                 if (idx === 0) jtrType = "FDE";
                 else if (isLastP) jtrType = "BDL+DE";
                 else if (angle > 15) jtrType = "LA";
               }
               let jtmType = "";
-              if (layer.jenisJaringan.includes("SUTM")) {
+              if (layer.jenisJaringan.includes("SUTM") && allowJtmOnPole) {
                 if (layer.poles.length < 2) jtmType = "A1";
                 else if (maxSpan >= 70) jtmType = "B3";
                 else if (isJunctionHost) jtmType = "A3 Branch";
@@ -626,13 +634,13 @@ export default function SavedLayersRenderer({
               // Terapkan override konstruksi jika ada (dukung dual SUTM + SKUTR dan single layer)
               const konstruksiOverride = (layer.konstruksiOverrides ?? {})[idx];
               const parsedOv = parseDualKonstruksiOverride(layer.jenisJaringan, konstruksiOverride);
-              if (parsedOv.jtmOverride && layer.jenisJaringan.includes("SUTM")) {
+              if (parsedOv.jtmOverride && layer.jenisJaringan.includes("SUTM") && allowJtmOnPole) {
                 jtmType = parsedOv.jtmOverride;
               }
-              if (parsedOv.jtrOverride && (layer.jenisJaringan.includes("SKUTR") || layer.jenisJaringan.includes("Underbuild"))) {
+              if (parsedOv.jtrOverride && hasJtrOnPole) {
                 jtrType = parsedOv.jtrOverride;
               }
-              if (konstruksiOverride && layer.jenisJaringan === "SKUTM") {
+              if (konstruksiOverride && layer.jenisJaringan === "SKUTM" && allowJtmOnPole) {
                 skutmType = konstruksiOverride;
               }
               
@@ -758,7 +766,7 @@ export default function SavedLayersRenderer({
                 : "";
                 
               const garduHtml = gardu ? buildGarduSvg(gardu, sz, bd, poleStyle.isLast) : "";
-              const isArresterLayer = layer.jenisJaringan.includes("SUTM") || isSkutm;
+              const isArresterLayer = allowJtmOnPole;
               const hasNewUbGrounding = ubOverlaysAtPole.some((u) => !u.isExisting && u.isGrounded);
               const hasNewUbArrester = ubOverlaysAtPole.some((u) => !u.isExisting && u.isGrounded && u.isArrester);
               const isPoleGrounded = !isEffectiveExisting && !isKT && (isSkutmTerminasi || groundedSet.has(idx));

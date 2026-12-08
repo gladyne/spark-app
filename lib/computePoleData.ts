@@ -8,6 +8,25 @@ export function isDualSutmSkutr(jenisJaringan: string): boolean {
   );
 }
 
+export interface SisipPoleSupportLike {
+  tinggi: number;
+  isJtmSupport?: boolean;
+}
+
+/**
+ * Menentukan apakah satu titik tiang mampu menopang jaringan Tegangan Menengah (SUTM/SKUTM).
+ * Tiang sisipan < 11m (misal 7m/9m) adalah tiang TR dan tidak pernah memakai konstruksi JTM.
+ */
+export function poleSupportsJtm(
+  jenisJaringan: string,
+  sisipCfg?: SisipPoleSupportLike
+): boolean {
+  const hasJtm = jenisJaringan.includes("SUTM") || jenisJaringan === "SKUTM";
+  if (!hasJtm) return false;
+  if (!sisipCfg) return true;
+  return sisipCfg.tinggi >= 11 && sisipCfg.isJtmSupport !== false;
+}
+
 const JTM_CODE_RE = /^(2x)?(A[123]|B3)(\s+(Pole|Branch))?$/i;
 
 /**
@@ -192,7 +211,7 @@ export interface JunctionLayerLike {
   jenisJaringan: string;
   statusJaringan?: string;
   konstruksiOverrides?: Record<number, string>;
-  sisipPoles?: Record<number, { material: string; tinggi: number; daN?: number }>;
+  sisipPoles?: Record<number, { material: string; tinggi: number; daN?: number; kekuatan?: number; isJtmSupport?: boolean }>;
 }
 
 export interface JunctionDisplayParts {
@@ -217,10 +236,12 @@ export function resolveHostJunctionDisplayParts(
   junctions: { hostLayerId: number; hostPoleIdx: number; branchLayerId: number; branchPoleIdx: number }[]
 ): JunctionDisplayParts {
   const isExistLayer = Boolean(layer.statusJaringan?.toLowerCase().includes("exist"));
-  const poleIsExisting = isExistLayer && !layer.sisipPoles?.[idx];
+  const sisipCfg = layer.sisipPoles?.[idx];
+  const poleIsExisting = isExistLayer && !sisipCfg;
+  const allowJtm = poleSupportsJtm(layer.jenisJaringan, sisipCfg);
   const parsedManual = parseDualKonstruksiOverride(layer.jenisJaringan, layer.konstruksiOverrides?.[idx]);
   const manualOverride = isDualSutmSkutr(layer.jenisJaringan)
-    ? parsedManual.jtmOverride
+    ? (allowJtm ? parsedManual.jtmOverride : parsedManual.jtrOverride)
     : layer.konstruksiOverrides?.[idx];
 
   const hostJunctions = junctions.filter(
@@ -261,7 +282,7 @@ export function resolveHostJunctionDisplayParts(
   }
 
   const branchInfos = hostJunctions.map(getBranchPart).filter((b) => Boolean(b.code));
-  if (layer.jenisJaringan.includes("SUTM")) {
+  if (layer.jenisJaringan.includes("SUTM") && allowJtm) {
     const hasNew = branchInfos.some((b) => !b.isExisting);
     if (!poleIsExisting || hasNew) {
       return { fullCode: "A3 Branch", existingPart: "", newPart: "A3 Branch" };
@@ -308,6 +329,7 @@ export interface AffiliatedKonstruksiLayerLike {
   jenisJaringan: string;
   statusJaringan: string;
   konstruksiOverrides?: Record<number, string>;
+  sisipPoles?: Record<number, { material?: string; tinggi: number; kekuatan?: number; daN?: number; isJtmSupport?: boolean }>;
   underbuildHost?: {
     hostLayerId: number;
     startPoleIdx: number;
@@ -381,16 +403,18 @@ export function buildAffiliatedKonstruksiEntries(params: {
     if (idx < 0 || idx >= layer.poles.length) return;
     const { branchIdxs, hostIdxs } = getLayerJuncSets(layer.id);
     const rawOv = layer.konstruksiOverrides?.[idx];
+    const sisipCfg = layer.sisipPoles?.[idx];
+    const allowJtm = poleSupportsJtm(layer.jenisJaringan, sisipCfg);
 
     if (isDualSutmSkutr(layer.jenisJaringan)) {
       const parsed = parseDualKonstruksiOverride(layer.jenisJaringan, rawOv);
-      const tmTypes = computePoleTypes(layer.poles, "SUTM", {}, branchIdxs, hostIdxs);
+      const tmTypes = allowJtm ? computePoleTypes(layer.poles, "SUTM", {}, branchIdxs, hostIdxs) : null;
       const trTypes = computePoleTypes(layer.poles, "SKUTR", {}, branchIdxs, hostIdxs);
-      const tmRes = tmTypes[idx] ?? { short: "A1", long: "A1" };
+      const tmRes = tmTypes?.[idx] ?? { short: "A1", long: "A1" };
       const trRes = trTypes[idx] ?? { short: "S", long: "Suspension Assy (S)" };
 
       const tmKey = `${layer.id}:${idx}:tm`;
-      if (!seenKeys.has(tmKey)) {
+      if (allowJtm && !seenKeys.has(tmKey)) {
         seenKeys.add(tmKey);
         entries.push({
           key: tmKey,
@@ -415,7 +439,11 @@ export function buildAffiliatedKonstruksiEntries(params: {
           targetLayerId: layer.id,
           targetPoleIdx: idx,
           role: "tr",
-          badge: badgePrefix ? `${badgePrefix} • Sisi Bawah (SKUTR)` : "Sisi Bawah • JTR (SKUTR)",
+          badge: badgePrefix
+            ? `${badgePrefix} • Sisi Bawah (SKUTR)`
+            : allowJtm
+            ? "Sisi Bawah • JTR (SKUTR)"
+            : `Sisip ${sisipCfg?.tinggi ?? 9}m • JTR (SKUTR)`,
           layerLabel: layer.label,
           parentJenisJaringan: layer.jenisJaringan,
           jenisJaringan: "SKUTR",
@@ -427,7 +455,10 @@ export function buildAffiliatedKonstruksiEntries(params: {
       return;
     }
 
-    const types = computePoleTypes(layer.poles, layer.jenisJaringan, {}, branchIdxs, hostIdxs);
+    const effectiveJenis = sisipCfg && !allowJtm && (layer.jenisJaringan.includes("SUTM") || layer.jenisJaringan === "SKUTM")
+      ? "SKUTR"
+      : layer.jenisJaringan;
+    const types = computePoleTypes(layer.poles, effectiveJenis, {}, branchIdxs, hostIdxs);
     const res = types[idx];
     if (!res?.short) return;
     const singleKey = `${layer.id}:${idx}:single`;
@@ -438,10 +469,10 @@ export function buildAffiliatedKonstruksiEntries(params: {
       targetLayerId: layer.id,
       targetPoleIdx: idx,
       role: "single",
-      badge: badgePrefix || layer.jenisJaringan,
+      badge: badgePrefix || (sisipCfg && !allowJtm ? `Sisip ${sisipCfg.tinggi}m • JTR (SKUTR)` : layer.jenisJaringan),
       layerLabel: layer.label,
       parentJenisJaringan: layer.jenisJaringan,
-      jenisJaringan: layer.jenisJaringan,
+      jenisJaringan: effectiveJenis,
       computedShort: res.short,
       computedLong: res.long,
       overrideValue: rawOv,

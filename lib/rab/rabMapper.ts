@@ -567,7 +567,11 @@ export function calculateRabVolumes(
       const jtmHostSet = layer.branchTapSpecs !== undefined
         ? new Set<number>(
             layer.branchTapSpecs
-              .filter(t => t.jenisJaringan.includes("SUTM") || t.jenisJaringan === "SKUTM" || t.jenisJaringan === "SKTM")
+              .filter(
+                (t) =>
+                  getPoleSpecAt(t.poleIdx).supportsJtm &&
+                  (t.jenisJaringan.includes("SUTM") || t.jenisJaringan === "SKUTM" || t.jenisJaringan === "SKTM")
+              )
               .map(t => t.poleIdx)
           )
         : hostSet;
@@ -575,9 +579,10 @@ export function calculateRabVolumes(
       const jtrOverrides: Record<number, string> = {};
       if (layer.konstruksiOverrides) {
         for (const [k, v] of Object.entries(layer.konstruksiOverrides)) {
+          const ki = Number(k);
           const parsed = parseDualKonstruksiOverride(layer.jenisJaringan, v);
-          if (parsed.jtmOverride) jtmOverrides[Number(k)] = parsed.jtmOverride;
-          if (parsed.jtrOverride) jtrOverrides[Number(k)] = parsed.jtrOverride;
+          if (parsed.jtmOverride && getPoleSpecAt(ki).supportsJtm) jtmOverrides[ki] = parsed.jtmOverride;
+          if (parsed.jtrOverride) jtrOverrides[ki] = parsed.jtrOverride;
         }
       }
       const jtmPoleTypes = layer.jenisJaringan.includes("SUTM")
@@ -757,7 +762,7 @@ export function calculateRabVolumes(
           }
         }
 
-        if (tap.jenisJaringan.includes("SUTM")) {
+        if (tap.jenisJaringan.includes("SUTM") && spec.supportsJtm) {
           if (tap.isExistingHost && !jtmTapArmedPoles.has(tap.poleIdx)) {
             const a3Row = spec.mat === "Beton" ? 640 : (spec.height >= 14 ? 641 : spec.height === 13 ? 642 : 643);
             addVolume(a3Row, 1, "JTM", `Cross Arm Type A3 Tap-Off SUTM (${layer.label})`);
@@ -766,7 +771,7 @@ export function calculateRabVolumes(
           }
           const llcRow = tapSize <= 70 ? 149 : tapSize <= 150 ? 150 : 151;
           addVolume(llcRow, 3, "JTM", `Live Line Connector Tap-Off SUTM (${layer.label})`);
-        } else if (tap.jenisJaringan === "SKUTM") {
+        } else if (tap.jenisJaringan === "SKUTM" && spec.supportsJtm) {
           addVolume(getSkutmAssemblyRow("deadend", tapSize, spec.mat, spec.height, spec.daN), 1, "JTM", `Dead End Assembly Cabang SKUTM (${layer.label})`);
           addVolume(tapSize <= 120 ? 992 : 993, 1, "JTM", `Terminating Outdoor Cabang SKUTM (${layer.label})`);
         }

@@ -90,10 +90,8 @@ export default function SisipModal({
   );
 
   const canSupportJtm = hostHasJtm && tinggi >= 11;
-  const effectiveJtmSupport = hostHasJtm
-    ? isDualHost
-      ? canSupportJtm && isJtmSupport
-      : canSupportJtm || !hostHasJtr
+  const effectiveJtmSupport = canSupportJtm
+    ? (isDualHost ? isJtmSupport : isJtmSupport || !hostHasJtr)
     : false;
 
   const activeBranchJenis =
@@ -104,13 +102,15 @@ export default function SisipModal({
     branchLabel ||
     (connectNearbyBranch && nearbyBranchCandidate ? nearbyBranchCandidate.label : undefined);
 
+  const effectiveHasJtr = hostHasJtr || (hostHasJtm && !effectiveJtmSupport);
+
   const materialPreview = useMemo(() => {
     const items: string[] = [];
     items.push(
       `1x Tiang ${material === "Baja" ? "Besi/Baja" : "Beton"} ${tinggi} m - ${kekuatan} daN`
     );
 
-    if (hostHasJtr) {
+    if (effectiveHasJtr) {
       items.push("1 set Suspension Assembly JTR LVTC + Penomoran & ESDM/Pondasi");
     } else {
       items.push("Penomoran Tiang, ESDM & Pondasi/Finishing");
@@ -135,24 +135,30 @@ export default function SisipModal({
     }
 
     return items;
-  }, [material, tinggi, kekuatan, hostHasJtr, effectiveJtmSupport, hostHasSutm, hostHasSkutm, activeBranchJenis]);
+  }, [material, tinggi, kekuatan, effectiveHasJtr, effectiveJtmSupport, hostHasSutm, hostHasSkutm, activeBranchJenis]);
 
   const handleMaterialSwitch = (nextMat: MaterialTiang) => {
+    const prevTinggi = tinggi;
     const combo = handleTiangMaterialChange(nextMat, tinggi, kekuatan);
     setMaterial(combo.material);
     setTinggi(combo.tinggi);
     setKekuatan(combo.kekuatan);
     if (combo.tinggi < 11) {
       setIsJtmSupport(false);
+    } else if (prevTinggi < 11 && hostHasJtm) {
+      setIsJtmSupport(true);
     }
   };
 
   const handleHeightSwitch = (nextHeight: number) => {
+    const prevTinggi = tinggi;
     const combo = handleTiangTinggiChange(nextHeight, material, kekuatan);
     setTinggi(combo.tinggi);
     setKekuatan(combo.kekuatan);
     if (combo.tinggi < 11) {
       setIsJtmSupport(false);
+    } else if (prevTinggi < 11 && hostHasJtm) {
+      setIsJtmSupport(true);
     }
   };
 

@@ -11,7 +11,7 @@ import { useSearch } from "../hooks/useSearch";
 import type { GarduConfig, SchoorConfig, NetworkLayer, Connection, SnapInfo, ConnectFirstState, JunctionInfo, DragSource, DragTarget, MapNote, MapNoteColor, SisipPoleConfig } from "../types/spark";
 import { haversineMeters } from "../lib/geo";
 import { DEFAULT_NOTE_OFFSET } from "../lib/mapNoteStyles";
-import { countPoleTypes, computePoleTypes, computeGroundedIndices, isDualSutmSkutr, parseDualKonstruksiOverride, buildAffiliatedKonstruksiEntries, buildUpdatedOverridesPerLayer } from "../lib/computePoleData";
+import { countPoleTypes, computePoleTypes, computeGroundedIndices, isDualSutmSkutr, poleSupportsJtm, parseDualKonstruksiOverride, buildAffiliatedKonstruksiEntries, buildUpdatedOverridesPerLayer } from "../lib/computePoleData";
 import { buildBranchTapSpecsForLayer, buildUnifiedSavedLayerStats, getLayerJunctionSets, resolveJunctionSets, sanitizeJunctions } from "../lib/networkGrouping";
 import { buildGarduSvg, buildSchoorSvg } from "../lib/svgUtils";
 import { getValidTiangCombo, getPoleStyle, handleTiangMaterialChange } from "../lib/assetStyles";
@@ -2976,15 +2976,22 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
       angle = Math.abs(raw);
       turnSign = Math.sign(raw);
     }
+    const sisipCfg = sisipPoles[idx];
+    const allowJtm = poleSupportsJtm(jenisJaringan, sisipCfg);
+    const hasJtrOnPole =
+      jenisJaringan.includes("SKUTR") ||
+      jenisJaringan.includes("Underbuild") ||
+      Boolean(sisipCfg && !allowJtm && (jenisJaringan.includes("SUTM") || jenisJaringan === "SKUTM"));
+
     let jtrTypeShort = ""; let jtrTypeLong = "";
-    if (jenisJaringan.includes("SKUTR") || jenisJaringan.includes("Underbuild")) {
+    if (hasJtrOnPole) {
       jtrTypeLong = "Suspension Assy (S)"; jtrTypeShort = "S";
       if (idx === 0) { jtrTypeLong = "Fix Dead End (FDE)"; jtrTypeShort = "FDE"; }
       else if (isLast) { jtrTypeLong = "Bundle End Protect + FDE (BDL+DE)"; jtrTypeShort = "BDL+DE"; }
       else if (angle > 15) { jtrTypeLong = `Large Angle Assy (LA) - Belok ${angle.toFixed(1)}°`; jtrTypeShort = "LA"; }
     }
     let jtmTypeShort = ""; let jtmTypeLong = "";
-    if (jenisJaringan.includes("SUTM")) {
+    if (jenisJaringan.includes("SUTM") && allowJtm) {
       jtmTypeLong = "A1 (Lurus)"; jtmTypeShort = "A1";
       if (activeBranchIdxs.has(idx) || activeHostIdxs.has(idx)) { jtmTypeLong = "A3 Branch (Tiang Cabang)"; jtmTypeShort = "A3 Branch"; }
       else if (idx === 0 || isLast) { jtmTypeLong = "A3 Pole (Tiang Ujung)"; jtmTypeShort = "A3 Pole"; }
@@ -3001,7 +3008,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
       else { kabelTypeShort = "JNT"; kabelTypeLong = "Jointing"; }
     }
     let skutmTypeShort = ""; let skutmTypeLong = "";
-    if (jenisJaringan === "SKUTM") {
+    if (jenisJaringan === "SKUTM" && allowJtm) {
       if (idx === 0 || isLast) { skutmTypeShort = "Trm"; skutmTypeLong = "Terminasi"; }
       else {
         const cumDist = skutmCumDists[idx] ?? 0;
@@ -3019,12 +3026,12 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     if (rawOverride) {
       const parsedOv = parseDualKonstruksiOverride(jenisJaringan, rawOverride);
       if (isDualSutmSkutr(jenisJaringan)) {
-        if (parsedOv.jtmOverride) { jtmTypeShort = parsedOv.jtmOverride; jtmTypeLong = parsedOv.jtmOverride; }
+        if (allowJtm && parsedOv.jtmOverride) { jtmTypeShort = parsedOv.jtmOverride; jtmTypeLong = parsedOv.jtmOverride; }
         if (parsedOv.jtrOverride) { jtrTypeShort = parsedOv.jtrOverride; jtrTypeLong = parsedOv.jtrOverride; }
       } else {
-        if (jenisJaringan.includes("SUTM")) { jtmTypeShort = rawOverride; jtmTypeLong = rawOverride; }
-        else if (jenisJaringan.includes("SKUTR") || jenisJaringan.includes("Underbuild")) { jtrTypeShort = rawOverride; jtrTypeLong = rawOverride; }
-        else if (jenisJaringan === "SKUTM") { skutmTypeShort = rawOverride; skutmTypeLong = rawOverride; }
+        if (jenisJaringan.includes("SUTM") && allowJtm) { jtmTypeShort = rawOverride; jtmTypeLong = rawOverride; }
+        else if (hasJtrOnPole) { jtrTypeShort = rawOverride; jtrTypeLong = rawOverride; }
+        else if (jenisJaringan === "SKUTM" && allowJtm) { skutmTypeShort = rawOverride; skutmTypeLong = rawOverride; }
         else if (jenisJaringan === "SKTM" || jenisJaringan === "SKTR") { kabelTypeShort = rawOverride; kabelTypeLong = rawOverride; }
       }
     }
@@ -3750,8 +3757,8 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
             const currentPoleBackground = activePoleStyle.bg;
             const outwardAngleGrounding = poleBearing + (offsetSide > 0 ? 90 : -90);
             const groundingOffset = poleSize / 2 + 9;
-            const isArrester = jenisJaringan.includes("SUTM") || jenisJaringan === "SKUTM";
-            const isSkutmTerminasi = jenisJaringan === "SKUTM" && (pData.skutmTypeShort === "Trm" || pData.skutmTypeShort === "2xTrm");
+            const isArrester = poleSupportsJtm(jenisJaringan, activeSisipCfg);
+            const isSkutmTerminasi = jenisJaringan === "SKUTM" && isArrester && (pData.skutmTypeShort === "Trm" || pData.skutmTypeShort === "2xTrm");
 
             let mapLabelHtml = "";
             if (isKabelTanah) mapLabelHtml = pData.kabelTypeShort || "";
@@ -4510,6 +4517,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                 jenisJaringan,
                 statusJaringan,
                 konstruksiOverrides,
+                sisipPoles,
               }]
             : []),
           ...savedLayers.filter(l => !(poles.length > 0 && l.id === activeTargetLayerId)),
