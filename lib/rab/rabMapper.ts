@@ -546,6 +546,7 @@ export function calculateRabVolumes(
 
     // ─── 5. CROSS ARM, ISOLATOR & AKSESORIS KONSTRUKSI TIANG ───────────────────
     const jtmTapArmedPoles = new Set<number>();
+    const jtrKumisanArmedPoles = new Set<number>();
     if (layer.poles && layer.poles.length > 0) {
       const isolatorType = options.defaultIsolator || "Porcelin";
       const isoTumpuRow = isolatorType === "Polimer" ? 34 : 32;
@@ -679,6 +680,11 @@ export function calculateRabVolumes(
             addVolume(885, jtrCircuitMult, "JTR", `Suspension Assembly JTR LVTC Tiang #${i + 1}`);
           }
 
+          // Sistim Kumisan dihitung sesuai jumlah tiang terpasang JTR/SKUTR (di luar Druck Schoor & Treck Schoor)
+          const kumisanRow = konduktorSize <= 35 ? 890 : konduktorSize <= 50 ? 891 : 892;
+          addVolume(kumisanRow, jtrCircuitMult, "JTR", `Sistim Kumisan JTR Tiang #${i + 1}`);
+          jtrKumisanArmedPoles.add(i);
+
           if ((!isJtmBase || !spec.supportsJtm) && isGrounded) {
             const ardeJtrRow = pMat === "Beton"
               ? 973
@@ -707,8 +713,11 @@ export function calculateRabVolumes(
           } else {
             addVolume(887, 1, "JTR", `Fixed Dead End Assembly Cabang JTR (${layer.label})`);
           }
-          const kumisanRow = tapSize <= 35 ? 890 : tapSize <= 50 ? 891 : 892;
-          addVolume(kumisanRow, 1, "JTR", `Sistim Kumisan Tap-Off JTR pada "${layer.label}"`);
+          if (!jtrKumisanArmedPoles.has(tap.poleIdx)) {
+            const kumisanRow = tapSize <= 35 ? 890 : tapSize <= 50 ? 891 : 892;
+            addVolume(kumisanRow, 1, "JTR", `Sistim Kumisan Tap-Off JTR pada "${layer.label}"`);
+            jtrKumisanArmedPoles.add(tap.poleIdx);
+          }
         }
 
         if (tap.jenisJaringan.includes("SUTM")) {
