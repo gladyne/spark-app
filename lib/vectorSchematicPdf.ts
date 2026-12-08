@@ -31,6 +31,7 @@ import {
   type GeoRoadSegment,
 } from "./geoRoads";
 import { getLayerColor } from "./layerColors";
+import { offsetCartesianPolyline } from "./underbuildUtils";
 import { SPARK_ASSET_COLORS, getCableStyle, getNodeLabelConfig } from "./assetStyles";
 import type { RabSummary, RabItemResult } from "./rab/types";
 import {
@@ -1246,6 +1247,7 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
   const spanOverlapCounts = new Map<string, number>();
   const coordKey = (p: [number, number]) => `${p[0].toFixed(5)},${p[1].toFixed(5)}`;
   const layerIdSet = new Set(input.layers.map((ly) => ly.id));
+  const pdfUbSideCursor = new Map<string, number>();
 
   input.layers.forEach((l) => {
     const lineCoords = l.line && l.line.length >= 2 ? l.line : l.poles;
@@ -1284,18 +1286,12 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
         edges.push({ pts: basePts, stroke, strokeWidthMm: widthMm, dashPatternMm: dash });
         return;
       }
-      const shifted: { x: number; y: number }[] = basePts.map((pt, idx) => {
-        const pPrev = basePts[Math.max(0, idx - 1)];
-        const pNext = basePts[Math.min(basePts.length - 1, idx + 1)];
-        const dx = pNext.x - pPrev.x;
-        const dy = pNext.y - pPrev.y;
-        const len = Math.hypot(dx, dy) || 1;
-        return {
-          x: pt.x + (-dy / len) * perpOffsetMm,
-          y: pt.y + (dx / len) * perpOffsetMm,
-        };
+      edges.push({
+        pts: offsetCartesianPolyline(basePts, perpOffsetMm),
+        stroke,
+        strokeWidthMm: widthMm,
+        dashPatternMm: dash,
       });
-      edges.push({ pts: shifted, stroke, strokeWidthMm: widthMm, dashPatternMm: dash });
     };
 
     const layerShift = sharedOverlapIdx > 0 ? (sharedOverlapIdx % 2 === 1 ? 0.55 : -0.55) : 0;
@@ -1304,13 +1300,24 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
       const ubColor = isExist ? "#1e293b" : lc;
       const sideSign = (l.offsetSide ?? 4) >= 0 ? 1 : -1;
       const ubCount = l.underbuildHost?.circuits ?? 1;
-      const ubDash: [number, number] | undefined = isDash ? [1.8, 1.2] : undefined;
-      pushOffsetLine(pts, sideSign * 1.15, ubColor, 0.52, ubDash);
-      if (ubCount >= 2) {
-        pushOffsetLine(pts, sideSign * 1.85, ubColor, 0.45, isDash ? [1.5, 1.0] : undefined);
-      }
-      if (ubCount >= 3) {
-        pushOffsetLine(pts, sideSign * 2.55, ubColor, 0.42, isDash ? [1.2, 0.9] : undefined);
+      const sideKey = `${l.underbuildHost!.hostLayerId}:${sideSign}`;
+      const startSlot = pdfUbSideCursor.get(sideKey) || 0;
+      pdfUbSideCursor.set(sideKey, startSlot + ubCount);
+
+      // Skala proporsional terhadap poleRadiusMm agar garis Underbuild tetap menempel rapi di tiang
+      const slotRadii = [0.58, 0.92, 1.24, 1.56];
+      const slotWidths = [0.50, 0.44, 0.40, 0.36];
+      const slotDashes: ([number, number] | undefined)[] = [
+        isDash ? [1.8, 1.2] : undefined,
+        isDash ? [1.5, 1.0] : undefined,
+        isDash ? [1.2, 0.9] : undefined,
+        isDash ? [1.0, 0.8] : undefined,
+      ];
+      for (let ci = 0; ci < ubCount; ci++) {
+        const slot = startSlot + ci;
+        const offMm = sideSign * poleRadiusMm * (slotRadii[slot] ?? 0.58 + slot * 0.33);
+        const wMm = slotWidths[slot] ?? 0.36;
+        pushOffsetLine(pts, offMm, ubColor, wMm, slotDashes[slot] ?? (isDash ? [1.2, 0.9] : undefined));
       }
     } else if (isKT) {
       pushOffsetLine(pts, layerShift, lc, 1.1);

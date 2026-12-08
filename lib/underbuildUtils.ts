@@ -237,6 +237,96 @@ export function computeUnderbuildCapacityForRange(
   };
 }
 
+export interface CartesianPoint {
+  x: number;
+  y: number;
+}
+
+/**
+ * Menggeser poliline 2D (pixel atau mm) secara tegak lurus dengan kompensasi miter
+ * pada tikungan (dibatasi agar sudut tajam tidak mencuat jauh dari titik tiang).
+ */
+export function offsetCartesianPolyline<T extends CartesianPoint>(
+  pts: T[],
+  offsetDist: number
+): CartesianPoint[] {
+  const n = pts.length;
+  if (n < 2 || Math.abs(offsetDist) < 1e-4) {
+    return pts.map((p) => ({ x: p.x, y: p.y }));
+  }
+
+  return pts.map((pt, idx) => {
+    let prevIdx = -1;
+    for (let j = idx - 1; j >= 0; j--) {
+      if (Math.hypot(pt.x - pts[j].x, pt.y - pts[j].y) > 0.01) {
+        prevIdx = j;
+        break;
+      }
+    }
+    let nextIdx = -1;
+    for (let j = idx + 1; j < n; j++) {
+      if (Math.hypot(pts[j].x - pt.x, pts[j].y - pt.y) > 0.01) {
+        nextIdx = j;
+        break;
+      }
+    }
+
+    const pPrev = prevIdx >= 0 ? pts[prevIdx] : null;
+    const pNext = nextIdx >= 0 ? pts[nextIdx] : null;
+
+    let n1x = 0, n1y = 0, has1 = false;
+    if (pPrev) {
+      const dx1 = pt.x - pPrev.x;
+      const dy1 = pt.y - pPrev.y;
+      const l1 = Math.hypot(dx1, dy1);
+      if (l1 > 1e-6) {
+        n1x = -dy1 / l1;
+        n1y = dx1 / l1;
+        has1 = true;
+      }
+    }
+
+    let n2x = 0, n2y = 0, has2 = false;
+    if (pNext) {
+      const dx2 = pNext.x - pt.x;
+      const dy2 = pNext.y - pt.y;
+      const l2 = Math.hypot(dx2, dy2);
+      if (l2 > 1e-6) {
+        n2x = -dy2 / l2;
+        n2y = dx2 / l2;
+        has2 = true;
+      }
+    }
+
+    let nx = 0, ny = 0, scale = 1;
+    if (has1 && has2) {
+      const mx = n1x + n2x;
+      const my = n1y + n2y;
+      const mLen = Math.hypot(mx, my);
+      if (mLen < 0.05) {
+        nx = n1x;
+        ny = n1y;
+      } else {
+        nx = mx / mLen;
+        ny = my / mLen;
+        const dot = nx * n1x + ny * n1y;
+        scale = Math.min(1.5, 1 / Math.max(0.45, dot));
+      }
+    } else if (has2) {
+      nx = n2x;
+      ny = n2y;
+    } else if (has1) {
+      nx = n1x;
+      ny = n1y;
+    }
+
+    return {
+      x: pt.x + nx * offsetDist * scale,
+      y: pt.y + ny * offsetDist * scale,
+    };
+  });
+}
+
 export interface BuildUnderbuildLayerParams {
   id: number;
   hostLayer: Pick<

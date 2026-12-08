@@ -9,6 +9,7 @@ import { buildSchoorSvg, buildGarduSvg } from "../../lib/svgUtils";
 import { getPoleStyle } from "../../lib/assetStyles";
 import { computePoleTypes, computeGroundedIndices, resolveHostJunctionDisplayParts } from "../../lib/computePoleData";
 import { getLayerJunctionSets, resolveJunctionSets } from "../../lib/networkGrouping";
+import { offsetCartesianPolyline } from "../../lib/underbuildUtils";
 
 interface Props {
   savedLayers: NetworkLayer[];
@@ -109,6 +110,28 @@ export default function SavedLayersRenderer({
   onPoleDragEndWithSnap, onEditSisipPole, onDeleteSavedPole
 }: Props) {
   const map = useMap();
+  const [mapZoom, setMapZoom] = useState<number>(() => map.getZoom());
+  useEffect(() => {
+    const onZoom = () => setMapZoom(map.getZoom());
+    map.on("zoomend", onZoom);
+    return () => {
+      map.off("zoomend", onZoom);
+    };
+  }, [map]);
+
+  const offsetLatLngLineByPx = useCallback(
+    (coords: [number, number][], offsetPx: number): [number, number][] => {
+      if (coords.length < 2 || Math.abs(offsetPx) < 0.1) return coords;
+      const pxPts = coords.map(c => map.project(L.latLng(c[0], c[1]), mapZoom));
+      const shifted = offsetCartesianPolyline(pxPts, offsetPx);
+      return shifted.map(p => {
+        const ll = map.unproject(L.point(p.x, p.y), mapZoom);
+        return [ll.lat, ll.lng] as [number, number];
+      });
+    },
+    [map, mapZoom]
+  );
+
   const mapContainerRef = useRef<HTMLElement | null>(null);
   const [isRotating, setIsRotating] = useState(false);
   const rotatingRef = useRef<RotatingSchoorState | null>(null);
@@ -307,9 +330,11 @@ export default function SavedLayersRenderer({
   // Pole dragging is allowed only when NOT in connect mode, NOT rotating, and NOT in note/underbuild mode
   const isDraggablePole = !connectMode && !isRotating && !isRotatingGardu && !isOffsettingGardu && editMode !== "note" && editMode !== "underbuild";
 
-  // Indeks peta Underbuild overlay yang menempel di tiang layer host
+  // Indeks peta Underbuild overlay yang menempel di tiang layer host & slot stacking per sisi
   const savedLayerIdSet = new Set(savedLayers.map(l => l.id));
   const underbuildAtHostPole = new Map<string, { code: string; isExisting: boolean; isGrounded: boolean; isArrester: boolean }[]>();
+  const ubLayerSlotStart = new Map<number, { startSlot: number; totalSideSlots: number }>();
+  const ubSideTotals = new Map<string, number>();
   savedLayers.forEach(ub => {
     if (!ub.underbuildHost || !savedLayerIdSet.has(ub.underbuildHost.hostLayerId)) return;
     const isUbExist = (ub.statusJaringan || "").toLowerCase().includes("exist");
@@ -325,6 +350,17 @@ export default function SavedLayersRenderer({
       arr.push({ code, isExisting: isUbExist, isGrounded: ubGrd.has(ui), isArrester: isUbArrester });
       underbuildAtHostPole.set(key, arr);
     });
+    const sideKey = `${ub.underbuildHost.hostLayerId}:${(ub.offsetSide ?? 4) >= 0 ? 1 : -1}`;
+    const c = ub.underbuildHost.circuits ?? 1;
+    const prevSlots = ubSideTotals.get(sideKey) || 0;
+    ubLayerSlotStart.set(ub.id, { startSlot: prevSlots, totalSideSlots: prevSlots + c });
+    ubSideTotals.set(sideKey, prevSlots + c);
+  });
+  savedLayers.forEach(ub => {
+    if (!ub.underbuildHost || !savedLayerIdSet.has(ub.underbuildHost.hostLayerId)) return;
+    const sideKey = `${ub.underbuildHost.hostLayerId}:${(ub.offsetSide ?? 4) >= 0 ? 1 : -1}`;
+    const entry = ubLayerSlotStart.get(ub.id);
+    if (entry) entry.totalSideSlots = ubSideTotals.get(sideKey) || entry.totalSideSlots;
   });
 
   return (
@@ -371,28 +407,40 @@ export default function SavedLayersRenderer({
                 const rawLc = getLayerColor(layer.jenisJaringan, isUbExist ? "Existing" : "Perluasan");
                 const ubColor = isUbExist ? "#1e293b" : (rawLc === "blue" ? "#2563eb" : rawLc);
                 const ubDash = layer.jenisJaringan.includes("SKUTR");
-                const sideM = (layer.offsetSide ?? 4) >= 0 ? 3.2 : -3.2;
+                const sideSign = (layer.offsetSide ?? 4) >= 0 ? 1 : -1;
                 const ubCount = layer.underbuildHost?.circuits ?? 1;
-                let lineA: [number, number][] = layer.line;
-                let lineB: [number, number][] | null = null;
-                let lineC: [number, number][] | null = null;
-                if (layer.line.length >= 2) {
-                  try {
-                    const lg = turf.lineString(layer.line.map(p => [p[1], p[0]]));
-                    lineA = turf.lineOffset(lg, sideM, { units: "meters" }).geometry.coordinates.map((p: number[]) => [p[1], p[0]] as [number, number]);
-                    if (ubCount >= 2) {
-                      lineB = turf.lineOffset(lg, sideM > 0 ? 5.2 : -5.2, { units: "meters" }).geometry.coordinates.map((p: number[]) => [p[1], p[0]] as [number, number]);
-                    }
-                    if (ubCount >= 3) {
-                      lineC = turf.lineOffset(lg, sideM > 0 ? 7.2 : -7.2, { units: "meters" }).geometry.coordinates.map((p: number[]) => [p[1], p[0]] as [number, number]);
-                    }
-                  } catch { /* fallback ke layer.line */ }
-                }
+                const slotMeta = ubLayerSlotStart.get(layer.id) || { startSlot: 0, totalSideSlots: ubCount };
+                // Offset dalam piksel layar relatif terhadap titik tengah tiang (radius tiang = 8.5px),
+                // sehingga kabel menempel rapat di pinggiran tiang di setiap level zoom
+                const slotOffsetsPx =
+                  slotMeta.totalSideSlots >= 3
+                    ? [4.3, 7.1, 9.8, 12.4]
+                    : slotMeta.totalSideSlots === 2
+                    ? [4.5, 7.7, 10.4]
+                    : [4.8, 7.7, 10.4];
+                const slotWeights = slotMeta.totalSideSlots >= 3 ? [2.3, 2.2, 2.0, 1.9] : slotMeta.totalSideSlots === 2 ? [2.6, 2.4, 2.1] : [3.0, 2.5, 2.2];
+                const slotDashes = ["7,5", "6,5", "5,4", "4,4"];
+                const baseCoords = layer.line.length >= 2 ? layer.line : layer.poles;
                 return (
                   <>
-                    <Polyline positions={lineA} pathOptions={{ color: ubColor, weight: 4, opacity: 0.9, dashArray: ubDash ? "8,6" : undefined }} />
-                    {lineB && <Polyline positions={lineB} pathOptions={{ color: ubColor, weight: 3.5, opacity: 0.85, dashArray: ubDash ? "6,5" : undefined }} />}
-                    {lineC && <Polyline positions={lineC} pathOptions={{ color: ubColor, weight: 3, opacity: 0.8, dashArray: ubDash ? "4,4" : undefined }} />}
+                    {Array.from({ length: ubCount }, (_, ci) => {
+                      const slot = slotMeta.startSlot + ci;
+                      const pxOff = sideSign * (slotOffsetsPx[slot] ?? 4.8 + slot * 2.8);
+                      const weight = slotWeights[slot] ?? 2.0;
+                      const pts = offsetLatLngLineByPx(baseCoords, pxOff);
+                      return (
+                        <Polyline
+                          key={`ub-c-${layer.id}-${ci}`}
+                          positions={pts}
+                          pathOptions={{
+                            color: ubColor,
+                            weight,
+                            opacity: 0.92,
+                            dashArray: ubDash ? (slotDashes[slot] ?? "5,4") : undefined,
+                          }}
+                        />
+                      );
+                    })}
                   </>
                 );
               })()
@@ -402,39 +450,29 @@ export default function SavedLayersRenderer({
                 <Polyline positions={layer.line} pathOptions={{ color: "white", weight: 3, opacity: 0.5, dashArray: "12,8" }} />
               </>
             ) : layer.jenisJaringan === "SUTM + SKUTR" ? (
-              // Dua garis paralel ±1.5m — cukup rapat sehingga keduanya menembus lingkaran tiang
+              // Dua garis paralel rapat dalam piksel layar sehingga selalu menempel menembus lingkaran tiang
               (() => {
                 const skutrColor = layer.statusJaringan === "Perluasan" ? "darkgreen" : lc;
-                if (layer.line.length < 2) return <Polyline positions={layer.line} pathOptions={{ color: lc, weight: 4, opacity: 0.75 }} />;
-                try {
-                  const lg = turf.lineString(layer.line.map(p => [p[1], p[0]]));
-                  const l1 = turf.lineOffset(lg,  0.8, { units: "meters" }).geometry.coordinates.map((p: number[]) => [p[1], p[0]] as [number, number]);
-                  const l2 = turf.lineOffset(lg, -0.8, { units: "meters" }).geometry.coordinates.map((p: number[]) => [p[1], p[0]] as [number, number]);
-                  return (<>
-                    <Polyline positions={l1} pathOptions={{ color: lc, weight: 4, opacity: 0.75 }} />
-                    <Polyline positions={l2} pathOptions={{ color: skutrColor, weight: 4, opacity: 0.75, dashArray: "8,8" }} />
-                  </>);
-                } catch {
-                  return <Polyline positions={layer.line} pathOptions={{ color: lc, weight: 4, opacity: 0.75 }} />;
-                }
+                const baseCoords = layer.line.length >= 2 ? layer.line : layer.poles;
+                if (baseCoords.length < 2) return <Polyline positions={baseCoords} pathOptions={{ color: lc, weight: 4, opacity: 0.75 }} />;
+                const l1 = offsetLatLngLineByPx(baseCoords, 2.8);
+                const l2 = offsetLatLngLineByPx(baseCoords, -2.8);
+                return (<>
+                  <Polyline positions={l1} pathOptions={{ color: lc, weight: 3.4, opacity: 0.8 }} />
+                  <Polyline positions={l2} pathOptions={{ color: skutrColor, weight: 3.4, opacity: 0.8, dashArray: "7,6" }} />
+                </>);
               })()
             ) : layer.jenisJaringan.includes("Underbuild") ? (
-              // Underbuild: garis paralel di-offset kiri/kanan
+              // Legacy Underbuild: garis paralel rapat di sisi tiang
               (() => {
-                let line2: [number,number][] | null = null;
-                let line3: [number,number][] | null = null;
-                if (layer.line.length > 1) {
-                  try {
-                    const lg = turf.lineString(layer.line.map(p => [p[1], p[0]]));
-                    line2 = turf.lineOffset(lg, 3.5, { units: "meters" }).geometry.coordinates.map((p: number[]) => [p[1], p[0]] as [number, number]);
-                    if (layer.jenisJaringan.includes("3 Jaringan"))
-                      line3 = turf.lineOffset(lg, -3.5, { units: "meters" }).geometry.coordinates.map((p: number[]) => [p[1], p[0]] as [number, number]);
-                  } catch { /* abaikan error geometri */ }
-                }
+                const baseCoords = layer.line.length >= 2 ? layer.line : layer.poles;
+                const has3 = layer.jenisJaringan.includes("3 Jaringan");
+                const line2 = baseCoords.length > 1 ? offsetLatLngLineByPx(baseCoords, 4.8) : null;
+                const line3 = has3 && baseCoords.length > 1 ? offsetLatLngLineByPx(baseCoords, -4.8) : null;
                 return (<>
-                  <Polyline positions={layer.line} pathOptions={{ color: lc, weight: 4, opacity: 0.75 }} />
-                  {line2 && <Polyline positions={line2} pathOptions={{ color: lc, weight: 4, opacity: 0.75, dashArray: "8,8" }} />}
-                  {line3 && <Polyline positions={line3} pathOptions={{ color: lc, weight: 4, opacity: 0.75, dashArray: "4,4" }} />}
+                  <Polyline positions={baseCoords} pathOptions={{ color: lc, weight: 3.6, opacity: 0.8 }} />
+                  {line2 && <Polyline positions={line2} pathOptions={{ color: lc, weight: 3.0, opacity: 0.85, dashArray: "7,5" }} />}
+                  {line3 && <Polyline positions={line3} pathOptions={{ color: lc, weight: 2.8, opacity: 0.85, dashArray: "4,4" }} />}
                 </>);
               })()
             ) : (
