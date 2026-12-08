@@ -1999,8 +1999,10 @@ export function buildSceneFromSchematicData(
     kopOverrides?.ulpName ||
     (unitParts.length > 1 ? `UNIT LAYANAN PELANGGAN ${unitParts[unitParts.length - 1].replace(/^ULP\s+/i, "").toUpperCase()}` : unitRaw.toUpperCase());
 
-  const firstLatNode = rawNodes.find(n => n.lat !== undefined && n.lng !== undefined);
-  const coordStr = firstLatNode ? `${formatCoord(firstLatNode.lat!)} ${formatCoord(firstLatNode.lng!)}` : "-";
+  const startLatNode =
+    rawNodes.find(n => n.isStartPoint && n.lat !== undefined && n.lng !== undefined) ||
+    rawNodes.find(n => n.lat !== undefined && n.lng !== undefined);
+  const coordStr = startLatNode ? `${formatCoord(startLatNode.lat!)} / ${formatCoord(startLatNode.lng!)}` : "-";
   const totalLenM = rawEdges.reduce((acc, e) => acc + (e.lengthM || 0), 0);
   const jtmEdge = rawEdges.find(e => e.type === "kabel-tm" || e.jenisJaringan?.includes("SUTM") || e.jenisJaringan === "SKUTM" || e.jenisJaringan === "SKTM");
   const jtrEdge = rawEdges.find(e => e.type === "kabel-tr" || e.jenisJaringan?.includes("SKUTR") || e.jenisJaringan === "SKTR");

@@ -19,6 +19,14 @@ import { DRAWING_FRAME, buildMapSyncPlan } from "../../lib/schematic/mapSyncEngi
 import { fetchOsmRoadsForLayers } from "../../lib/geoRoads";
 import { getDefaultSurveyData, type SurveyFormData } from "../../types/schematic";
 import { calculatePagination } from "../../lib/schematic/paginationEngine";
+import {
+  applyAutoSurveyMetadata,
+  computeProjectDrawIndex,
+  extractTitikPengambilanCoord,
+  formatNomorGambarDefault,
+  isPlaceholderJobName,
+  type AutoSurveyMetadata,
+} from "../../lib/schematic/surveyMetadata";
 
 interface Props {
   onSwitchToMap?: () => void;
@@ -495,6 +503,7 @@ export default function SchematicWorkspace({ onSwitchToMap, projectId }: Props) 
   const [isSyncModalOpen, setIsSyncModalOpen] = useState(false);
   const [mapSyncData, setMapSyncData] = useState<SparkMapSyncPayload | null>(null);
   const [syncToast, setSyncToast] = useState<string | null>(null);
+  const [suggestedAutoMeta, setSuggestedAutoMeta] = useState<AutoSurveyMetadata>({});
 
   const canvasRef = useRef<SchematicCanvasRef>(null);
 
@@ -536,12 +545,19 @@ export default function SchematicWorkspace({ onSwitchToMap, projectId }: Props) 
         console.warn("Gagal membaca spark_map_sync_state:", e);
       }
 
-      if ((!payload || (!payload.savedLayers?.length && !payload.draftLayer?.poles?.length)) && projectId) {
+      // Ambil metadata proyek & indeks gambar proyek secara paralel bila projectId tersedia
+      let apiProjectName = "";
+      let drawIndex = 1;
+      if (projectId) {
         try {
-          const res = await fetch(`/api/projects/${projectId}`);
-          if (res.ok) {
-            const proj = await res.json();
-            if (proj.data?.savedLayers) {
+          const [projRes, listRes] = await Promise.all([
+            fetch(`/api/projects/${projectId}`),
+            fetch("/api/projects"),
+          ]);
+          if (projRes.ok) {
+            const proj = await projRes.json();
+            if (proj?.name) apiProjectName = String(proj.name);
+            if ((!payload || (!payload.savedLayers?.length && !payload.draftLayer?.poles?.length)) && proj.data?.savedLayers) {
               payload = {
                 projectId,
                 projectName: proj.name || "Project Peta",
@@ -553,87 +569,153 @@ export default function SchematicWorkspace({ onSwitchToMap, projectId }: Props) 
               };
             }
           }
+          if (listRes.ok) {
+            const projList = await listRes.json();
+            if (Array.isArray(projList)) {
+              drawIndex = computeProjectDrawIndex(projList, projectId);
+            }
+          }
         } catch (e) {
-          console.warn("Gagal memuat project dari API untuk auto-sync:", e);
+          console.warn("Gagal memuat project metadata dari API:", e);
         }
       }
 
-      if (!payload) return;
+      const rawTitle = !isPlaceholderJobName(apiProjectName)
+        ? apiProjectName.trim()
+        : !isPlaceholderJobName(payload?.projectName)
+          ? payload!.projectName!.trim()
+          : "";
+      const autoNomor = formatNomorGambarDefault(drawIndex);
+      const mapLayersForCoord = [
+        ...(payload?.savedLayers || []),
+        ...(payload?.draftLayer?.poles?.length ? [payload.draftLayer] : []),
+      ];
+
       const hasMapAssets = Boolean(
-        (payload.savedLayers && payload.savedLayers.length > 0) ||
-          (payload.draftLayer && payload.draftLayer.poles && payload.draftLayer.poles.length > 0)
+        payload &&
+        ((payload.savedLayers && payload.savedLayers.length > 0) ||
+          (payload.draftLayer && payload.draftLayer.poles && payload.draftLayer.poles.length > 0))
       );
-      if (!hasMapAssets) return;
 
-      if (!payload.roads || payload.roads.length === 0) {
-        const layersForRoads = [
-          ...(payload.savedLayers || []),
-          ...(payload.draftLayer?.poles?.length ? [payload.draftLayer] : []),
-        ];
-        const fetchedRoads = await fetchOsmRoadsForLayers(layersForRoads, 5500);
-        if (fetchedRoads.length > 0) {
-          payload = { ...payload, roads: fetchedRoads };
+      let syncedApplied = false;
+      if (payload && hasMapAssets) {
+        if (!payload.roads || payload.roads.length === 0) {
+          const fetchedRoads = await fetchOsmRoadsForLayers(mapLayersForCoord, 5500);
+          if (fetchedRoads.length > 0) {
+            payload = { ...payload, roads: fetchedRoads };
+          }
+        }
+
+        const params = new URLSearchParams(window.location.search);
+        const fromMap = params.get("from") === "map";
+        const lastSyncTs = Number(localStorage.getItem(syncTsKey) || "0");
+        const mapUpdatedNewer = Boolean(payload.updatedAt && payload.updatedAt > lastSyncTs);
+
+        const curNodes = schematic.nodes || [];
+        const isEmptyCanvas = curNodes.length === 0;
+        const hasLegacyMapNodes = curNodes.some(
+          (n) => Boolean(n.sourceId?.startsWith("map_pole_")) && (n.lat === undefined || n.lng === undefined)
+        );
+        const allMapNodes = curNodes.length > 0 && curNodes.every((n) => Boolean(n.sourceId?.startsWith("map_pole_")));
+
+        const plan = buildMapSyncPlan(payload, schematic, {
+          includeDraft: true,
+          deleteRemovedNodes: allMapNodes || isEmptyCanvas || hasLegacyMapNodes,
+          syncPositionsFromMap: true,
+        });
+
+        const nextRoads = (plan.candidateSchematic.obstacles || []).filter((o) =>
+          o.sourceId?.startsWith("map_road_")
+        );
+        const prevRoads = (schematic.obstacles || []).filter((o) =>
+          o.sourceId?.startsWith("map_road_")
+        );
+        const roadSig = (arr: typeof nextRoads) =>
+          arr
+            .map((o) => `${o.sourceId}:${o.roadWidth}:${o.points?.length || 0}:${o.label || ""}`)
+            .join("|");
+        const roadsCount = nextRoads.length;
+        const roadsChanged = roadSig(nextRoads) !== roadSig(prevRoads);
+
+        const shouldAutoSync =
+          isEmptyCanvas ||
+          hasLegacyMapNodes ||
+          roadsChanged ||
+          (fromMap && (allMapNodes || mapUpdatedNewer));
+
+        if (shouldAutoSync) {
+          const changedCount =
+            plan.toAddNodes.length +
+            plan.toUpdateNodes.length +
+            plan.toDeleteNodes.length +
+            plan.toAddEdges.length +
+            plan.toUpdateEdges.length +
+            plan.toDeleteEdges.length;
+
+          if (changedCount > 0 || roadsChanged || hasLegacyMapNodes || isEmptyCanvas) {
+            const coordFromSync = extractTitikPengambilanCoord(
+              plan.candidateSchematic.nodes,
+              mapLayersForCoord,
+              payload.junctions || [],
+              payload.connections || []
+            );
+            const autoMeta: AutoSurveyMetadata = {
+              namaPekerjaan: rawTitle,
+              titikKoordinat: coordFromSync,
+              nomorGambar: autoNomor,
+            };
+            setSuggestedAutoMeta(autoMeta);
+            const merged = applyAutoSurveyMetadata(
+              plan.candidateSchematic.surveyData || surveyData,
+              plan.candidateSchematic.kop,
+              autoMeta
+            );
+            setSurveyData(merged.surveyData);
+            setSchematic({
+              ...plan.candidateSchematic,
+              kop: merged.kop,
+              surveyData: merged.surveyData,
+            });
+            syncedApplied = true;
+            try {
+              localStorage.setItem(syncTsKey, String(payload.updatedAt || Date.now()));
+            } catch {
+              // ignore storage quota
+            }
+            setSyncToast(
+              `🔄 Skematik diselaraskan otomatis dengan Peta (${plan.candidateSchematic.nodes.length} tiang${roadsCount > 0 ? `, ${roadsCount} jalan` : ""}).`
+            );
+            setTimeout(() => setSyncToast(null), 5000);
+          }
         }
       }
 
-      const params = new URLSearchParams(window.location.search);
-      const fromMap = params.get("from") === "map";
-      const lastSyncTs = Number(localStorage.getItem(syncTsKey) || "0");
-      const mapUpdatedNewer = Boolean(payload.updatedAt && payload.updatedAt > lastSyncTs);
-
-      const curNodes = schematic.nodes || [];
-      const isEmptyCanvas = curNodes.length === 0;
-      const hasLegacyMapNodes = curNodes.some(
-        (n) => Boolean(n.sourceId?.startsWith("map_pole_")) && (n.lat === undefined || n.lng === undefined)
-      );
-      const allMapNodes = curNodes.length > 0 && curNodes.every((n) => Boolean(n.sourceId?.startsWith("map_pole_")));
-
-      const plan = buildMapSyncPlan(payload, schematic, {
-        includeDraft: true,
-        deleteRemovedNodes: allMapNodes || isEmptyCanvas || hasLegacyMapNodes,
-        syncPositionsFromMap: true,
-      });
-
-      const nextRoads = (plan.candidateSchematic.obstacles || []).filter((o) =>
-        o.sourceId?.startsWith("map_road_")
-      );
-      const prevRoads = (schematic.obstacles || []).filter((o) =>
-        o.sourceId?.startsWith("map_road_")
-      );
-      const roadSig = (arr: typeof nextRoads) =>
-        arr
-          .map((o) => `${o.sourceId}:${o.roadWidth}:${o.points?.length || 0}:${o.label || ""}`)
-          .join("|");
-      const roadsCount = nextRoads.length;
-      const roadsChanged = roadSig(nextRoads) !== roadSig(prevRoads);
-
-      const shouldAutoSync =
-        isEmptyCanvas ||
-        hasLegacyMapNodes ||
-        roadsChanged ||
-        (fromMap && (allMapNodes || mapUpdatedNewer));
-
-      if (!shouldAutoSync) return;
-
-      const changedCount =
-        plan.toAddNodes.length +
-        plan.toUpdateNodes.length +
-        plan.toDeleteNodes.length +
-        plan.toAddEdges.length +
-        plan.toUpdateEdges.length +
-        plan.toDeleteEdges.length;
-
-      if (changedCount > 0 || roadsChanged || hasLegacyMapNodes || isEmptyCanvas) {
-        setSchematic(plan.candidateSchematic);
-        try {
-          localStorage.setItem(syncTsKey, String(payload.updatedAt || Date.now()));
-        } catch {
-          // ignore storage quota
-        }
-        setSyncToast(
-          `🔄 Skematik diselaraskan otomatis dengan Peta (${plan.candidateSchematic.nodes.length} tiang${roadsCount > 0 ? `, ${roadsCount} jalan` : ""}).`
+      if (!syncedApplied) {
+        const coordFallback = extractTitikPengambilanCoord(
+          schematic.nodes || [],
+          mapLayersForCoord,
+          payload?.junctions || [],
+          payload?.connections || []
         );
-        setTimeout(() => setSyncToast(null), 5000);
+        const autoMeta: AutoSurveyMetadata = {
+          namaPekerjaan: rawTitle,
+          titikKoordinat: coordFallback,
+          nomorGambar: autoNomor,
+        };
+        setSuggestedAutoMeta(autoMeta);
+        setSurveyData((prevSurvey) => {
+          const merged = applyAutoSurveyMetadata(prevSurvey, schematic.kop, autoMeta);
+          return merged.changed ? merged.surveyData : prevSurvey;
+        });
+        setSchematic((prev) => {
+          const merged = applyAutoSurveyMetadata(prev.surveyData || surveyData, prev.kop, autoMeta);
+          if (!merged.changed) return prev;
+          return {
+            ...prev,
+            kop: merged.kop,
+            surveyData: merged.surveyData,
+          };
+        });
       }
     };
 
@@ -811,7 +893,36 @@ export default function SchematicWorkspace({ onSwitchToMap, projectId }: Props) 
     if (canvasRef.current) {
       canvasRef.current.pushHistoryState(schematic);
     }
-    setSchematic(newSchematic);
+    const mapLayers = [
+      ...(mapSyncData?.savedLayers || []),
+      ...(mapSyncData?.draftLayer?.poles?.length ? [mapSyncData.draftLayer] : []),
+    ];
+    const nextCoord =
+      extractTitikPengambilanCoord(
+        newSchematic.nodes || [],
+        mapLayers,
+        mapSyncData?.junctions || [],
+        mapSyncData?.connections || []
+      ) || suggestedAutoMeta.titikKoordinat;
+    const nextAutoMeta: AutoSurveyMetadata = {
+      namaPekerjaan:
+        suggestedAutoMeta.namaPekerjaan ||
+        (!isPlaceholderJobName(mapSyncData?.projectName) ? mapSyncData?.projectName : ""),
+      titikKoordinat: nextCoord,
+      nomorGambar: suggestedAutoMeta.nomorGambar || formatNomorGambarDefault(1),
+    };
+    setSuggestedAutoMeta(nextAutoMeta);
+    const merged = applyAutoSurveyMetadata(
+      newSchematic.surveyData || surveyData,
+      newSchematic.kop,
+      nextAutoMeta
+    );
+    setSurveyData(merged.surveyData);
+    setSchematic({
+      ...newSchematic,
+      kop: merged.kop,
+      surveyData: merged.surveyData,
+    });
     try {
       localStorage.setItem(syncTsKey, String(Date.now()));
     } catch {
@@ -1071,6 +1182,7 @@ export default function SchematicWorkspace({ onSwitchToMap, projectId }: Props) 
         onClose={() => setIsSurveyDataModalOpen(false)}
         surveyData={surveyData}
         onChange={handleUpdateSurveyData}
+        suggestedMeta={suggestedAutoMeta}
       />
 
       {/* ─── Modal Export Lembar Gambar Survei A2 ─── */}

@@ -23,6 +23,12 @@ import {
   resolveTitikPengambilanKeys,
   type GeoRoadSegment,
 } from "../geoRoads";
+import {
+  applyAutoSurveyMetadata,
+  extractTitikPengambilanCoord,
+  formatNomorGambarDefault,
+  isPlaceholderJobName,
+} from "./surveyMetadata";
 
 export interface SparkMapSyncPayload {
   projectId?: string;
@@ -1006,11 +1012,30 @@ export function buildMapSyncPlan(
   });
 
   // 7. Bangun Candidate Schematic (Pertahankan obstacle manual & Kop yang ada)
+  const cleanProjectName = !isPlaceholderJobName(mapData.projectName)
+    ? mapData.projectName!.trim()
+    : "";
+  const startCoordStr = extractTitikPengambilanCoord(
+    candidateNodes,
+    activeLayers,
+    junctions,
+    rawConnections
+  );
+  const existingSurveyKop = currentSchematic.surveyData?.kop || currentSchematic.surveyForm?.kop;
+  const candidateNama =
+    (!isPlaceholderJobName(currentSchematic.kop?.namaPekerjaan)
+      ? currentSchematic.kop.namaPekerjaan
+      : "") ||
+    (!isPlaceholderJobName(existingSurveyKop?.namaPekerjaan)
+      ? existingSurveyKop?.namaPekerjaan || ""
+      : "") ||
+    cleanProjectName;
+
   const defaultKop: SchematicKop = {
     unit: "UP3 KUPANG - ULP KUPANG",
-    namaPekerjaan: mapData.projectName || "Pembangunan Jaringan Distribusi",
+    namaPekerjaan: candidateNama,
     lokasi: "",
-    nomorGambar: "",
+    nomorGambar: formatNomorGambarDefault(1),
     skala: "NOT TO SCALE (NTS)",
     ukuranKertas: "A2",
     disurveyOleh: "",
@@ -1021,18 +1046,29 @@ export function buildMapSyncPlan(
     tglSetuju: new Date().toISOString().slice(0, 10),
   };
 
+  const baseKop: SchematicKop = currentSchematic.kop
+    ? {
+        ...currentSchematic.kop,
+        namaPekerjaan: candidateNama || currentSchematic.kop.namaPekerjaan,
+      }
+    : defaultKop;
+
+  const { surveyData: syncedSurveyData, kop: syncedKop } = applyAutoSurveyMetadata(
+    currentSchematic.surveyData || currentSchematic.surveyForm,
+    baseKop,
+    {
+      namaPekerjaan: cleanProjectName,
+      titikKoordinat: startCoordStr,
+    }
+  );
+
   const candidateSchematic: SchematicData = {
     ...currentSchematic,
     nodes: candidateNodes,
     edges: candidateEdges,
     obstacles: [...manualObstacles, ...syncedRoadObstacles],
-    kop: currentSchematic.kop
-      ? {
-          ...currentSchematic.kop,
-          namaPekerjaan:
-            currentSchematic.kop.namaPekerjaan || mapData.projectName || defaultKop.namaPekerjaan,
-        }
-      : defaultKop,
+    kop: syncedKop,
+    surveyData: syncedSurveyData,
   };
 
   // 8. Evaluasi Perbandingan RAB (Peta vs Skematik Hasil Sinkron)

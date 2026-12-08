@@ -8,11 +8,14 @@ import type {
 } from "../../../types/schematic";
 import { compressImageBase64 } from "../../../lib/exportSurveySheet";
 
+import type { AutoSurveyMetadata } from "../../../lib/schematic/surveyMetadata";
+
 interface Props {
   open: boolean;
   onClose: () => void;
   surveyData: SurveyFormData;
   onChange: (updated: SurveyFormData) => void;
+  suggestedMeta?: AutoSurveyMetadata;
 }
 
 type TabType = "kop" | "jaringan" | "pengukuran" | "persetujuan" | "dokumentasi";
@@ -22,6 +25,7 @@ export default function SurveyDataModal({
   onClose,
   surveyData,
   onChange,
+  suggestedMeta,
 }: Props) {
   const [activeTab, setActiveTab] = useState<TabType>("kop");
 
@@ -257,9 +261,22 @@ export default function SurveyDataModal({
                 </h4>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-300 mb-1">
-                      Nama Pekerjaan / Konstruksi:
-                    </label>
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <label className="block text-[11px] font-semibold text-slate-300">
+                        Nama Pekerjaan / Konstruksi:
+                      </label>
+                      {suggestedMeta?.namaPekerjaan &&
+                        suggestedMeta.namaPekerjaan !== (surveyData.kop.namaPekerjaan || "") && (
+                          <button
+                            type="button"
+                            onClick={() => updateKop("namaPekerjaan", suggestedMeta.namaPekerjaan!)}
+                            className="text-[10px] font-semibold text-blue-400 hover:text-blue-300 transition cursor-pointer"
+                            title={`Isi otomatis dari judul proyek: ${suggestedMeta.namaPekerjaan}`}
+                          >
+                            ↺ Judul Proyek
+                          </button>
+                        )}
+                    </div>
                     <input
                       type="text"
                       value={surveyData.kop.namaPekerjaan || ""}
@@ -355,9 +372,22 @@ export default function SurveyDataModal({
                 </h4>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-300 mb-1">
-                      Titik Koordinat:
-                    </label>
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <label className="block text-[11px] font-semibold text-slate-300">
+                        Titik Koordinat:
+                      </label>
+                      {suggestedMeta?.titikKoordinat &&
+                        suggestedMeta.titikKoordinat !== (surveyData.kop.titikKoordinat || "") && (
+                          <button
+                            type="button"
+                            onClick={() => updateKop("titikKoordinat", suggestedMeta.titikKoordinat!)}
+                            className="text-[10px] font-semibold text-emerald-400 hover:text-emerald-300 transition cursor-pointer"
+                            title={`Ambil koordinat Titik Pengambilan: ${suggestedMeta.titikKoordinat}`}
+                          >
+                            ↺ Titik Pengambilan
+                          </button>
+                        )}
+                    </div>
                     <input
                       type="text"
                       value={surveyData.kop.titikKoordinat || ""}
@@ -368,14 +398,27 @@ export default function SurveyDataModal({
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-300 mb-1">
-                      Nomor Gambar:
-                    </label>
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <label className="block text-[11px] font-semibold text-slate-300">
+                        Nomor Gambar:
+                      </label>
+                      {suggestedMeta?.nomorGambar &&
+                        suggestedMeta.nomorGambar !== (surveyData.kop.nomorGambar || "") && (
+                          <button
+                            type="button"
+                            onClick={() => updateKop("nomorGambar", suggestedMeta.nomorGambar!)}
+                            className="text-[10px] font-semibold text-amber-400 hover:text-amber-300 transition cursor-pointer"
+                            title={`Gunakan nomor sementara: ${suggestedMeta.nomorGambar}`}
+                          >
+                            ↺ Default JAR
+                          </button>
+                        )}
+                    </div>
                     <input
                       type="text"
                       value={surveyData.kop.nomorGambar || ""}
                       onChange={e => updateKop("nomorGambar", e.target.value)}
-                      placeholder="e.g. 01/SKM/SPARK/2026"
+                      placeholder="e.g. JAR/01/12/2026"
                       className="w-full px-3 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-xs text-white placeholder-slate-500 focus:border-blue-500 outline-none"
                     />
                   </div>
