@@ -34,6 +34,14 @@ export interface SisipPoleConfig {
   isJtmSupport?: boolean; // Khusus pada jaringan SUTM + SKUTR / Underbuild
 }
 
+export interface UnderbuildHostRef {
+  hostLayerId: number;
+  startPoleIdx: number;
+  endPoleIdx: number;
+  /** 1 = SKUTR tunggal, 2 = Double Circuit (2x LVTC) */
+  circuits?: 1 | 2;
+}
+
 export type NetworkLayer = {
   id: number;
   label: string;
@@ -52,6 +60,7 @@ export type NetworkLayer = {
   rabCategory?: "JTM" | "GARDU" | "JTR";
   poleAttributes?: Record<number, PoleAttributeConfig>;
   sisipPoles?: Record<number, SisipPoleConfig>;
+  underbuildHost?: UnderbuildHostRef;
   gardus: Record<number, GarduConfig>;
   schoors: Record<number, SchoorConfig>;
   konstruksiOverrides: Record<number, string>;

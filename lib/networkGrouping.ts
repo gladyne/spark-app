@@ -303,13 +303,16 @@ export function deriveJunctionGroups(
     if (!adj.has(layer.id)) {
       visited.add(layer.id);
       const { branchIdxs } = getLayerJunctionSets(layer.id, resolved.resolvedJunctions, layers);
+      const ownedPoles = layer.underbuildHost
+        ? 0
+        : Math.max(0, layer.poles.length - branchIdxs.size);
       results.push({
         groupKey: String(layer.id),
         isUnified: false,
         displayName: layer.label,
         layers: [layer],
         layerIds: [layer.id],
-        totalPoles: Math.max(0, layer.poles.length - branchIdxs.size),
+        totalPoles: ownedPoles,
         totalLengthM: calcPolylineLengthM(layer.poles, layer.line),
         internalJunctions: [],
       });
@@ -338,7 +341,9 @@ export function deriveJunctionGroups(
     let totalLengthM = 0;
     for (const cl of compLayers) {
       const { branchIdxs } = getLayerJunctionSets(cl.id, resolved.resolvedJunctions, layers);
-      totalPoles += Math.max(0, cl.poles.length - branchIdxs.size);
+      if (!cl.underbuildHost) {
+        totalPoles += Math.max(0, cl.poles.length - branchIdxs.size);
+      }
       totalLengthM += calcPolylineLengthM(cl.poles, cl.line);
     }
 
@@ -403,7 +408,7 @@ export function buildUnifiedSavedLayerStats(
 
       const isKt = l.jenisJaringan === "SKTM" || l.jenisJaringan === "SKTR";
       const isExistLayer = Boolean(l.statusJaringan?.toLowerCase().includes("exist"));
-      if (!isKt && visiblePolesCount > 0) {
+      if (!isKt && !l.underbuildHost && visiblePolesCount > 0) {
         if (isExistLayer) {
           l.poles.forEach((_, pi) => {
             if (branchIdxs.has(pi)) return;

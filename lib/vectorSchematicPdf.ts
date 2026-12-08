@@ -277,6 +277,7 @@ export interface MapLayerInput {
   poleData?: PoleData[];
   konstruksiOverrides?: Record<number, string>;
   sisipPoles?: Record<number, import("../types/spark").SisipPoleConfig>;
+  underbuildHost?: import("../types/spark").UnderbuildHostRef;
   branchTapSpecs?: import("./networkGrouping").BranchTapSpec[];
 }
 
@@ -798,7 +799,7 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
     for (let i = 1; i < pts.length; i++) {
       totalLenM += haversineMeters(pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1]);
     }
-    if (!(l.jenisJaringan === "SKTM" || l.jenisJaringan === "SKTR")) {
+    if (!l.underbuildHost && !(l.jenisJaringan === "SKTM" || l.jenisJaringan === "SKTR")) {
       l.poles.forEach((_, pi) => {
         if (!supMap.has(`${l.id}-${pi}`)) totalVisiblePoles++;
       });
@@ -901,6 +902,7 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
   // 1. Poles summary by status + material + height (supporting per-pole Sisip overrides)
   const poleGroups = new Map<string, { isExisting: boolean; isBaja: boolean; count: number; desc: string }>();
   input.layers.forEach((l) => {
+    if (l.underbuildHost) return;
     const isExist = l.statusJaringan === "Existing";
     const mat = (l.materialTiang || input.materialTiang || "Beton").toLowerCase().includes("baja")
       ? "Baja"
@@ -958,9 +960,12 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
     const jj = l.jenisJaringan || input.jenisJaringan || "SUTM";
     const condName = l.kondukturJenis || CONDUCTOR_NAME_MAP[jj] || "AAACS";
     const size = l.kondukturUkuran || input.kondukturUkuran || 70;
+    const ubCircuits = l.underbuildHost?.circuits === 2 ? 2 : 1;
 
     let simbolType: VectorSymbolType = "kabel-rencana-tm";
-    if (isExist) {
+    if (l.underbuildHost) {
+      simbolType = isExist ? "kabel-existing-tr" : "kabel-rencana-tr";
+    } else if (isExist) {
       simbolType = jj.includes("TR") || jj.includes("SKUTR") ? "kabel-existing-tr" : "kabel-existing";
     } else if (jj === "SKUTM") simbolType = "kabel-skutm";
     else if (jj === "SKTM") simbolType = "kabel-sktm";
@@ -968,13 +973,18 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
     else if (jj.includes("SKUTR") && !isExist) simbolType = "kabel-skutr-perluasan";
     else if (jj.includes("SKUTR") || jj.includes("SUTR")) simbolType = "kabel-rencana-tr";
 
-    const desc = isExist
+    const desc = l.underbuildHost
+      ? isExist
+        ? `Underbuild Existing SKUTR ${size}MM${ubCircuits === 2 ? " (2x)" : ""}`
+        : `Renc. Underbuild SKUTR ${size}MM${ubCircuits === 2 ? " (2x)" : ""}`
+      : isExist
       ? `Konduktor Existing ${condName} ${size}MM`
       : `Renc. ${jj} ${condName} ${size}MM`;
-    const key = `${isExist ? "EX" : "RN"}_${jj}_${condName}_${size}`;
+    const key = `${l.underbuildHost ? "UB_" : ""}${isExist ? "EX" : "RN"}_${jj}_${condName}_${size}_${ubCircuits}`;
     const prev = cableGroups.get(key);
-    if (prev) prev.totalLenM += lenM;
-    else cableGroups.set(key, { simbolType, desc, totalLenM: lenM });
+    const totalSegM = lenM * ubCircuits;
+    if (prev) prev.totalLenM += totalSegM;
+    else cableGroups.set(key, { simbolType, desc, totalLenM: totalSegM });
   });
 
   cableGroups.forEach((cg) => {
@@ -1231,27 +1241,32 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
   // Track overlapping layer spans so e.g. Existing + Uprating render side-by-side cleanly
   const spanOverlapCounts = new Map<string, number>();
   const coordKey = (p: [number, number]) => `${p[0].toFixed(5)},${p[1].toFixed(5)}`;
+  const layerIdSet = new Set(input.layers.map((ly) => ly.id));
 
   input.layers.forEach((l) => {
     const lineCoords = l.line && l.line.length >= 2 ? l.line : l.poles;
     if (lineCoords.length < 2) return;
 
     const isExist = l.statusJaringan === "Existing";
+    const isUbOverlay = Boolean(l.underbuildHost);
+    const ubHostInScene = Boolean(l.underbuildHost && layerIdSet.has(l.underbuildHost.hostLayerId));
     const lc = getLayerColor(l.jenisJaringan, l.statusJaringan);
     const isDash = l.jenisJaringan === "SKUTR";
     const isKT = l.jenisJaringan === "SKTM" || l.jenisJaringan === "SKTR";
 
     const pts = lineCoords.map((p) => project(p[0], p[1]));
 
-    // Check if this layer shares segments with an earlier layer
+    // Check if this layer shares segments with an earlier layer (Underbuild overlay tidak menggeser host)
     let sharedOverlapIdx = 0;
-    for (let i = 0; i < l.poles.length - 1; i++) {
-      const a = coordKey(l.poles[i]);
-      const b = coordKey(l.poles[i + 1]);
-      const pairKey = a < b ? `${a}|${b}` : `${b}|${a}`;
-      const seen = spanOverlapCounts.get(pairKey) || 0;
-      if (seen > sharedOverlapIdx) sharedOverlapIdx = seen;
-      spanOverlapCounts.set(pairKey, seen + 1);
+    if (!isUbOverlay) {
+      for (let i = 0; i < l.poles.length - 1; i++) {
+        const a = coordKey(l.poles[i]);
+        const b = coordKey(l.poles[i + 1]);
+        const pairKey = a < b ? `${a}|${b}` : `${b}|${a}`;
+        const seen = spanOverlapCounts.get(pairKey) || 0;
+        if (seen > sharedOverlapIdx) sharedOverlapIdx = seen;
+        spanOverlapCounts.set(pairKey, seen + 1);
+      }
     }
 
     const pushOffsetLine = (
@@ -1281,7 +1296,14 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
 
     const layerShift = sharedOverlapIdx > 0 ? (sharedOverlapIdx % 2 === 1 ? 0.55 : -0.55) : 0;
 
-    if (isKT) {
+    if (isUbOverlay) {
+      const ubColor = isExist ? "#1e293b" : "#15803d";
+      const sideSign = (l.offsetSide ?? 4) >= 0 ? 1 : -1;
+      pushOffsetLine(pts, sideSign * 1.15, ubColor, 0.52, [1.8, 1.2]);
+      if (l.underbuildHost?.circuits === 2) {
+        pushOffsetLine(pts, sideSign * 1.95, ubColor, 0.45, [1.2, 0.9]);
+      }
+    } else if (isKT) {
       pushOffsetLine(pts, layerShift, lc, 1.1);
       pushOffsetLine(pts, layerShift, "#ffffff", 0.4, [2.2, 1.4]);
     } else if (l.jenisJaringan === "SUTM + SKUTR") {
@@ -1302,6 +1324,8 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
       const p1 = project(l.poles[i][0], l.poles[i][1]);
       const p2 = project(l.poles[i + 1][0], l.poles[i + 1][1]);
       rawSegments.push({ x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y });
+
+      if (ubHostInScene) continue;
 
       // Skip span label if an earlier overlapping layer already annotated the exact same span
       const a = coordKey(l.poles[i]);
@@ -1359,7 +1383,36 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
   }
   const nodeMetas: NodeMeta[] = [];
 
+  // Kumpulkan label konstruksi & grounding layer Underbuild agar menempel bersih di tiang host
+  const underbuildAtHostPole = new Map<
+    string,
+    { code: string; isExisting: boolean; isStart: boolean; isGrounded: boolean }[]
+  >();
   input.layers.forEach((l) => {
+    if (!l.underbuildHost || !layerIdSet.has(l.underbuildHost.hostLayerId)) return;
+    const isExistUb = l.statusJaringan === "Existing";
+    const step = l.underbuildHost.endPoleIdx >= l.underbuildHost.startPoleIdx ? 1 : -1;
+    const ubGrounded = !isExistUb
+      ? (l.poleData ? null : computeGroundedIndices(l.poles, l.poleTypes))
+      : null;
+
+    l.poles.forEach((_, ui) => {
+      const hostIdx = l.underbuildHost!.startPoleIdx + step * ui;
+      const isUbLast = ui === l.poles.length - 1;
+      const code =
+        l.konstruksiOverrides?.[ui] ||
+        l.poleTypes[ui]?.short ||
+        (ui === 0 ? "FDE" : isUbLast ? "BDL+DE" : "S");
+      const isGrd = !isExistUb && Boolean(ubGrounded?.has(ui));
+      const key = `${l.underbuildHost!.hostLayerId}-${hostIdx}`;
+      const list = underbuildAtHostPole.get(key) || [];
+      list.push({ code, isExisting: isExistUb, isStart: ui === 0, isGrounded: isGrd });
+      underbuildAtHostPole.set(key, list);
+    });
+  });
+
+  input.layers.forEach((l) => {
+    if (l.underbuildHost && layerIdSet.has(l.underbuildHost.hostLayerId)) return;
     const isExist = l.statusJaringan === "Existing";
     const isBaja = (l.materialTiang || input.materialTiang || "Beton").toLowerCase().includes("baja");
     const isKT = l.jenisJaringan === "SKTM" || l.jenisJaringan === "SKTR";
@@ -1406,11 +1459,15 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
         };
       }
 
+      const ubOverlays = underbuildAtHostPole.get(`${l.id}-${idx}`) || [];
+      const hasNewUbGrounding = ubOverlays.some((u) => !u.isExisting && u.isGrounded);
+      const hasNewUbStart = ubOverlays.some((u) => !u.isExisting && u.isStart);
+
       let groundingKind: VectorNodeItem["groundingKind"] | undefined;
       let groundingAngleDeg: number | undefined;
       const isGroundedPole = !poleIsExist && !isKT && (pd ? pd.isGrounded : Boolean(fallbackGrounded?.has(idx)));
-      if (isGroundedPole || isSkutmTrm) {
-        groundingKind = isArresterNet ? "arrester" : "grounding";
+      if (isGroundedPole || isSkutmTrm || hasNewUbGrounding) {
+        groundingKind = isArresterNet && (isGroundedPole || isSkutmTrm) ? "arrester" : "grounding";
         const pA = idx > 0 ? projectedPoles[idx - 1] : pt;
         const pB = idx < projectedPoles.length - 1 ? projectedPoles[idx + 1] : pt;
         const dx = pB.x - pA.x;
@@ -1510,6 +1567,16 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
           bold: true,
         });
       }
+      if (ubOverlays.length > 0) {
+        ubOverlays.forEach((ub) => {
+          labelLines.push({
+            text: ub.code,
+            color: ub.isExisting ? "#0f172a" : "#dc2626",
+            fontSizePt: 5.8,
+            bold: true,
+          });
+        });
+      }
       if (grd) {
         labelLines.push({
           text: `Gardu ${grd.jenis} ${grd.trafo}`,
@@ -1529,7 +1596,7 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
         lng: pos[1],
         labelLines,
         isEndpoint: idx === 0 || isLast,
-        forceGpsCoord: isStartPoint || Boolean(poleIsExist && kParts.newPart),
+        forceGpsCoord: isStartPoint || Boolean(poleIsExist && kParts.newPart) || hasNewUbStart,
         neighbors,
       });
     });

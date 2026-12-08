@@ -6,7 +6,7 @@ import type {
   RabCategory,
   TiangMaterial,
 } from "./types";
-import type { PoleData, GarduConfig, SchoorConfig, SisipPoleConfig } from "../../types/spark";
+import type { PoleData, GarduConfig, SchoorConfig, SisipPoleConfig, UnderbuildHostRef } from "../../types/spark";
 import { haversineMeters } from "../geo";
 import { computePoleTypes, computeGroundedIndices } from "../computePoleData";
 import type { BranchTapSpec } from "../networkGrouping";
@@ -41,6 +41,8 @@ export interface LayerInputData {
   suppressedBranchIdxs?: Set<number> | number[];
   /** Indeks tiang host pada layer ini yang menerima sambungan cabang junction. */
   junctionHostIdxs?: Set<number> | number[];
+  /** Jika terisi, layer ini menumpang pada rentang tiang host (tidak mendirikan tiang baru). */
+  underbuildHost?: UnderbuildHostRef;
 }
 
 export interface RabMapperOptions {
@@ -179,6 +181,7 @@ export function calculateRabVolumes(
 
   for (const layer of layers) {
     const isExistingLayer = Boolean(layer.statusJaringan?.toLowerCase().includes("exist"));
+    const isUnderbuildOverlay = Boolean(layer.underbuildHost);
     const sisipMap = layer.sisipPoles ?? {};
     const isOverhead = !layer.jenisJaringan.startsWith("SKTM") && !layer.jenisJaringan.startsWith("SKTR");
     const isJtmBase =
@@ -239,7 +242,8 @@ export function calculateRabVolumes(
     };
 
     // ─── 1. TIANG (Mendirikan Tiang) ──────────────────────────────────────────
-    if (isOverhead && layer.poles && physicalPoleCount > 0) {
+    // Underbuild mengikuti tiang host yang sudah ada sehingga tidak mendirikan tiang baru
+    if (isOverhead && !isUnderbuildOverlay && layer.poles && physicalPoleCount > 0) {
       for (let i = 0; i < layer.poles.length; i++) {
         if (suppressedSet.has(i)) continue;
         const spec = getPoleSpecAt(i);
@@ -318,8 +322,9 @@ export function calculateRabVolumes(
         }
       }
 
-      // 2d. SKUTR (LVTC NFA2X-T Kabel Udara TR) — termasuk jalur Underbuild 2/3 jaringan
-      const jtrCircuitMult = layer.jenisJaringan.includes("3 Jaringan") ? 2 : 1;
+      // 2d. SKUTR (LVTC NFA2X-T Kabel Udara TR) — termasuk jalur Underbuild 2/3 jaringan & Underbuild overlay
+      const jtrCircuitMult =
+        layer.underbuildHost?.circuits === 2 || layer.jenisJaringan.includes("3 Jaringan") ? 2 : 1;
       if (layer.jenisJaringan.includes("SKUTR") || layer.jenisJaringan.includes("Underbuild")) {
         let skutrRow = 83; // 3x70+70mm²
         if (konduktorSize <= 35) skutrRow = 81;
@@ -578,7 +583,8 @@ export function calculateRabVolumes(
         ? new Set(layer.poleData.map((pd, i) => (pd.isGrounded ? i : -1)).filter(i => i >= 0))
         : computeGroundedIndices(layer.poles, poleTypes);
       const konduktorSize = layer.kondukturUkuran || 70;
-      const jtrCircuitMult = layer.jenisJaringan.includes("3 Jaringan") ? 2 : 1;
+      const jtrCircuitMult =
+        layer.underbuildHost?.circuits === 2 || layer.jenisJaringan.includes("3 Jaringan") ? 2 : 1;
       const tapArmedJtrPoles = new Set(
         (layer.branchTapSpecs || [])
           .filter((t) => t.jenisJaringan.includes("SKUTR") || t.jenisJaringan.includes("Underbuild"))
@@ -775,9 +781,11 @@ export function calculateRabVolumes(
   }
 
   // ─── 6. PEKERJAAN UMUM, TAGGING, GAMBAR & KOMISIONING ─────────────────────
-  if (totalPolesCount > 0 || totalGarduCount > 0) {
-    // Tagging Koordinat Jaringan
-    addVolume(1047, totalPolesCount + totalGarduCount, "JTM", `Tagging Koordinat (${totalPolesCount} tiang + ${totalGarduCount} gardu)`);
+  if (totalPolesCount > 0 || totalGarduCount > 0 || totalJtmLengthM > 0 || totalJtrLengthM > 0) {
+    if (totalPolesCount + totalGarduCount > 0) {
+      // Tagging Koordinat Jaringan
+      addVolume(1047, totalPolesCount + totalGarduCount, "JTM", `Tagging Koordinat (${totalPolesCount} tiang + ${totalGarduCount} gardu)`);
+    }
 
     if (options.includeTestingDocs) {
       // Gambar Revisi As Built Drawing HVS A4

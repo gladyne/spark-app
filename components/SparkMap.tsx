@@ -42,6 +42,8 @@ import RabExportModal from "./modals/RabExportModal";
 import RabSummaryPanel from "./sidebar/RabSummaryPanel";
 import { calculateRabVolumes } from "../lib/rab/rabMapper";
 import { exportToPdf } from "../lib/exportPdf";
+import { buildUnderbuildLayer, sliceHostSpanGeometry } from "../lib/underbuildUtils";
+import UnderbuildModal, { type UnderbuildModalSubmit } from "./modals/UnderbuildModal";
 import {
   buildCombinedMapRoads,
   fetchOsmRoadsForLayers,
@@ -278,6 +280,24 @@ interface SisipModalRequest {
   snapWhich?: "start" | "end";
   snapRawLatLng?: [number, number];
   editPoleIdx?: number;
+}
+
+interface UnderbuildModalRequest {
+  mode: "create" | "edit";
+  editLayerId?: number;
+  hostLayerId: number;
+  hostLabel: string;
+  hostJenisJaringan: string;
+  hostStatusJaringan: string;
+  hostPoles: [number, number][];
+  hostLine: [number, number][];
+  initialStartIdx: number;
+  initialEndIdx: number;
+  initialStatus?: "Perluasan" | "Existing";
+  initialUkuran?: number;
+  initialCircuits?: 1 | 2;
+  initialOffsetSide?: number;
+  initialLabel?: string;
 }
 
 function getDefaultSisipConfig(
@@ -549,7 +569,9 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
   const [isEdited, setIsEdited] = useState(false);
 
   // ─── Edit modes ───────────────────────────────────────────────────────────
-  const [editMode, setEditMode] = useState<"insert" | "delete" | "gardu" | "schoor" | "konstruksi" | "note" | null>(null);
+  const [editMode, setEditMode] = useState<"insert" | "delete" | "gardu" | "schoor" | "konstruksi" | "note" | "underbuild" | null>(null);
+  const [underbuildStartPole, setUnderbuildStartPole] = useState<{ layerId: number; poleIdx: number; label: string } | null>(null);
+  const [underbuildModalReq, setUnderbuildModalReq] = useState<UnderbuildModalRequest | null>(null);
 
   // ─── Map notes (box catatan untuk pembaca gambar lain) ───────────────────
   const [mapNotes, setMapNotes] = useState<MapNote[]>([]);
@@ -1992,11 +2014,11 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     setMapNotes([]); setNoteModalDraft(null);
   };
 
-  // ─── Hapus layer + bersihkan junction yang terkait ───────────────────────
+  // ─── Hapus layer + bersihkan junction & underbuild terkait ────────────────
   const handleDeleteLayer = (id: number) => {
     const layerLabel = savedLayers.find(l => l.id === id)?.label ?? "layer";
     commitHistory(`Hapus layer "${layerLabel}"`);
-    setSavedLayers(prev => prev.filter(l => l.id !== id));
+    setSavedLayers(prev => prev.filter(l => l.id !== id && l.underbuildHost?.hostLayerId !== id));
     setJunctions(prev => prev.filter(j => j.hostLayerId !== id && j.branchLayerId !== id));
   };
 
@@ -2043,12 +2065,28 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
 
     setSavedLayers(prev => prev.map(l => {
       const idxs = updatesByLayer.get(l.id);
-      if (!idxs || idxs.length === 0) return l;
-      const np = [...l.poles];
-      for (const i of idxs) {
-        if (i >= 0 && i < np.length) np[i] = [newLatLng[0], newLatLng[1]];
+      if (idxs && idxs.length > 0) {
+        const np = [...l.poles];
+        for (const i of idxs) {
+          if (i >= 0 && i < np.length) np[i] = [newLatLng[0], newLatLng[1]];
+        }
+        return { ...l, poles: np, line: np };
       }
-      return { ...l, poles: np, line: np };
+      if (l.underbuildHost && l.underbuildHost.hostLayerId === layerId) {
+        const { startPoleIdx, endPoleIdx } = l.underbuildHost;
+        const step = endPoleIdx >= startPoleIdx ? 1 : -1;
+        const lo = Math.min(startPoleIdx, endPoleIdx);
+        const hi = Math.max(startPoleIdx, endPoleIdx);
+        if (poleIdx >= lo && poleIdx <= hi) {
+          const ubIdx = (poleIdx - startPoleIdx) * step;
+          if (ubIdx >= 0 && ubIdx < l.poles.length) {
+            const np = [...l.poles];
+            np[ubIdx] = [newLatLng[0], newLatLng[1]];
+            return { ...l, poles: np, line: np };
+          }
+        }
+      }
+      return l;
     }));
 
     setJunctions(prev => prev.map(j => {
@@ -2287,6 +2325,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     }
     setPoles([]); setLine([]); setRawRoute(null); setIsEdited(false);
     setGardus({}); setSchoors({}); setKonstruksiOverrides({}); setSisipPoles({}); setEditMode(null); setActiveEditLayerId(null);
+    setUnderbuildStartPole(null);
     setAutoSchoor(false); setRoutingMode("jalan"); setSaveName("");
   };
 
@@ -2489,10 +2528,11 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
   }, [savedLayers, junctions]);
 
   // ─── Edit mode toggles ────────────────────────────────────────────────────
-  const toggleEditMode = (selectedMode: "insert" | "delete" | "gardu" | "schoor" | "konstruksi" | "note") => {
+  const toggleEditMode = (selectedMode: "insert" | "delete" | "gardu" | "schoor" | "konstruksi" | "note" | "underbuild") => {
     setMode(null);
     setConnectMode(false);
     setConnectFirst(null);
+    setUnderbuildStartPole(null);
     setEditMode(editMode === selectedMode ? null : selectedMode);
     setSelectedGarduIdx(null); setSelectedSchoorIdx(null); setSelectedKonstruksiIdx(null);
   };
@@ -2500,9 +2540,151 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
   useEffect(() => {
     if (connectMode) {
       setEditMode(null);
+      setUnderbuildStartPole(null);
       setMode(null);
     }
   }, [connectMode]);
+
+  // ─── Handlers untuk Mode Underbuild (rentang tiang sudah tergambar) ──────
+  const handleSelectUnderbuildPole = useCallback((layerId: number, poleIdx: number) => {
+    const isActiveLayer = poles.length >= 2 && (layerId === ACTIVE_LAYER_ID || (activeEditLayerId !== null && layerId === activeEditLayerId));
+    const candidateHost = isActiveLayer
+      ? {
+          id: activeEditLayerId ?? ACTIVE_LAYER_ID,
+          label: saveName.trim() || `${statusJaringan} ${jenisJaringan}`,
+          jenisJaringan,
+          statusJaringan,
+          poles,
+          line: line.length >= 2 ? line : poles,
+          underbuildHost: undefined,
+        }
+      : savedLayers.find(l => l.id === layerId);
+
+    if (!candidateHost || candidateHost.underbuildHost || candidateHost.poles.length < 2) return;
+    if (candidateHost.jenisJaringan === "SKTM" || candidateHost.jenisJaringan === "SKTR") {
+      alert("Underbuild hanya dapat dipasang mengikuti jaringan tiang udara (SUTM, SKUTM, SKUTR).");
+      return;
+    }
+
+    if (!underbuildStartPole || underbuildStartPole.layerId !== candidateHost.id) {
+      setUnderbuildStartPole({ layerId: candidateHost.id, poleIdx, label: candidateHost.label });
+      return;
+    }
+
+    if (underbuildStartPole.poleIdx === poleIdx) {
+      setUnderbuildStartPole(null);
+      return;
+    }
+
+    setUnderbuildModalReq({
+      mode: "create",
+      hostLayerId: candidateHost.id,
+      hostLabel: candidateHost.label,
+      hostJenisJaringan: candidateHost.jenisJaringan,
+      hostStatusJaringan: candidateHost.statusJaringan,
+      hostPoles: candidateHost.poles,
+      hostLine: candidateHost.line.length >= 2 ? candidateHost.line : candidateHost.poles,
+      initialStartIdx: underbuildStartPole.poleIdx,
+      initialEndIdx: poleIdx,
+    });
+    setUnderbuildStartPole(null);
+  }, [savedLayers, poles, line, activeEditLayerId, saveName, statusJaringan, jenisJaringan, underbuildStartPole]);
+
+  const handleOpenEditUnderbuild = useCallback((ubLayer: NetworkLayer) => {
+    const host = savedLayers.find(l => l.id === ubLayer.underbuildHost?.hostLayerId);
+    const hostPoles = host?.poles && host.poles.length >= 2 ? host.poles : ubLayer.poles;
+    const hostLine = host?.line && host.line.length >= 2 ? host.line : (ubLayer.line.length >= 2 ? ubLayer.line : hostPoles);
+    const maxIdx = Math.max(0, hostPoles.length - 1);
+    const startIdx = Math.max(0, Math.min(maxIdx, ubLayer.underbuildHost?.startPoleIdx ?? 0));
+    const endIdx = Math.max(0, Math.min(maxIdx, ubLayer.underbuildHost?.endPoleIdx ?? maxIdx));
+
+    setUnderbuildModalReq({
+      mode: "edit",
+      editLayerId: ubLayer.id,
+      hostLayerId: host?.id ?? ubLayer.underbuildHost?.hostLayerId ?? ubLayer.id,
+      hostLabel: host?.label ?? ubLayer.label,
+      hostJenisJaringan: host?.jenisJaringan ?? ubLayer.jenisJaringan,
+      hostStatusJaringan: host?.statusJaringan ?? ubLayer.statusJaringan,
+      hostPoles,
+      hostLine,
+      initialStartIdx: startIdx,
+      initialEndIdx: endIdx,
+      initialStatus: (ubLayer.statusJaringan || "").toLowerCase().includes("exist") ? "Existing" : "Perluasan",
+      initialUkuran: ubLayer.kondukturUkuran || 70,
+      initialCircuits: ubLayer.underbuildHost?.circuits === 2 ? 2 : 1,
+      initialOffsetSide: ubLayer.offsetSide ?? 4,
+      initialLabel: ubLayer.label,
+    });
+  }, [savedLayers]);
+
+  const handleConfirmUnderbuild = (data: UnderbuildModalSubmit) => {
+    if (!underbuildModalReq) return;
+    const req = underbuildModalReq;
+
+    if (req.mode === "edit" && req.editLayerId !== undefined) {
+      commitHistory(`Edit Underbuild "${data.label}"`);
+      const geom = sliceHostSpanGeometry(req.hostPoles, req.hostLine, data.startPoleIdx, data.endPoleIdx);
+      setSavedLayers(prev => prev.map(l =>
+        l.id !== req.editLayerId
+          ? l
+          : {
+              ...l,
+              label: data.label,
+              poles: geom.poles,
+              line: geom.line,
+              statusJaringan: data.statusJaringan,
+              kondukturUkuran: data.kondukturUkuran,
+              offsetSide: data.offsetSide,
+              underbuildHost: l.underbuildHost
+                ? { ...l.underbuildHost, startPoleIdx: data.startPoleIdx, endPoleIdx: data.endPoleIdx, circuits: data.circuits }
+                : { hostLayerId: req.hostLayerId, startPoleIdx: data.startPoleIdx, endPoleIdx: data.endPoleIdx, circuits: data.circuits },
+            }
+      ));
+      setUnderbuildModalReq(null);
+      setEditMode(null);
+      return;
+    }
+
+    commitHistory(`Sisip Underbuild ${data.statusJaringan} (${req.hostLabel})`);
+    let baseLayers = savedLayers;
+    let baseJunctions = junctions;
+    let resolvedHostLayer = savedLayers.find(l => l.id === req.hostLayerId);
+    let nextIdBump = 0;
+
+    if ((req.hostLayerId === ACTIVE_LAYER_ID || (activeEditLayerId !== null && req.hostLayerId === activeEditLayerId)) && poles.length >= 2) {
+      const snap = buildCommittedDraftSnapshot();
+      baseLayers = snap.nextLayers;
+      baseJunctions = snap.nextJunctions;
+      resolvedHostLayer = baseLayers.find(l => l.id === snap.savedId);
+      if (activeEditLayerId === null) nextIdBump += 1;
+      resetDraftWorkspace();
+    }
+
+    if (!resolvedHostLayer) {
+      setUnderbuildModalReq(null);
+      return;
+    }
+
+    const newUbId = Math.max(layerCounter + nextIdBump, ...baseLayers.map(l => l.id + 1), 1);
+    const ubLayer = buildUnderbuildLayer({
+      id: newUbId,
+      hostLayer: resolvedHostLayer,
+      startPoleIdx: data.startPoleIdx,
+      endPoleIdx: data.endPoleIdx,
+      statusJaringan: data.statusJaringan,
+      kondukturUkuran: data.kondukturUkuran,
+      circuits: data.circuits,
+      offsetSide: data.offsetSide,
+      label: data.label,
+    });
+
+    setSavedLayers([...baseLayers, ubLayer]);
+    setJunctions(baseJunctions);
+    setLayerCounter(newUbId + 1);
+    setUnderbuildModalReq(null);
+    setUnderbuildStartPole(null);
+    setEditMode(null);
+  };
 
   // ─── Handlers untuk Mode Catatan ──────────────────────────────────────────
   const openNewNoteAt = useCallback((
@@ -3080,6 +3262,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
           schoors: l.schoors,
           konstruksiOverrides: l.konstruksiOverrides,
           sisipPoles: l.sisipPoles,
+          underbuildHost: l.underbuildHost,
           branchTapSpecs: buildBranchTapSpecsForLayer(l.id, allLayersForRab, rabJunctions),
           kondukturUkuran: l.kondukturUkuran,
           suppressedBranchIdxs: branchIdxs,
@@ -3101,7 +3284,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     <div className="flex h-screen w-full font-sans text-gray-800">
 
       {/* MAP AREA */}
-      <div className={`flex-1 relative z-0 ${editMode === "insert" || editMode === "note" ? "cursor-crosshair" : ""}`}>
+      <div className={`flex-1 relative z-0 ${editMode === "insert" || editMode === "note" || editMode === "underbuild" ? "cursor-crosshair" : ""}`}>
 
         {/* ─── Indikator mode sambung aktif (Tugas 1) ─────────────────────── */}
         {/* Banner mengambang di bawah search bar saat user sedang memilih titik koneksi */}
@@ -3139,6 +3322,26 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
               type="button"
               onClick={() => setEditMode(null)}
               className="px-2.5 py-0.5 rounded-full bg-white text-amber-800 hover:bg-amber-50 text-[11px] font-extrabold cursor-pointer"
+            >
+              Selesai
+            </button>
+          </div>
+        )}
+
+        {/* Banner mode Underbuild aktif */}
+        {editMode === "underbuild" && !connectMode && (
+          <div className="absolute top-20 left-1/2 -translate-x-1/2 z-[1001]
+                          bg-emerald-700 text-white pl-4 pr-2 py-1.5 rounded-full shadow-lg border border-emerald-400
+                          font-bold text-xs flex items-center gap-2.5">
+            <span>
+              {underbuildStartPole
+                ? `🔌 Tiang #${underbuildStartPole.poleIdx + 1} (${underbuildStartPole.label}) dipilih — Klik TIANG AKHIR pada jaringan yang sama`
+                : "🔌 Mode Underbuild Aktif — Klik TIANG AWAL pada jaringan yang sudah tergambar"}
+            </span>
+            <button
+              type="button"
+              onClick={() => { setUnderbuildStartPole(null); setEditMode(null); }}
+              className="px-2.5 py-0.5 rounded-full bg-white text-emerald-800 hover:bg-emerald-50 text-[11px] font-extrabold cursor-pointer"
             >
               Selesai
             </button>
@@ -3229,6 +3432,30 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
         >
           <span>➕</span>
           <span className="hidden sm:inline">{editMode === "insert" ? "Sisip Aktif" : "Sisip"}</span>
+        </button>
+
+        {/* Tombol Cepat Mode Underbuild di Peta */}
+        <button
+          type="button"
+          onClick={() => toggleEditMode("underbuild")}
+          disabled={!savedLayers.some(l => !l.underbuildHost && l.poles.length >= 2 && l.jenisJaringan !== "SKTM" && l.jenisJaringan !== "SKTR") && !(poles.length >= 2 && !isKabelTanah)}
+          title={
+            !savedLayers.some(l => !l.underbuildHost && l.poles.length >= 2 && l.jenisJaringan !== "SKTM" && l.jenisJaringan !== "SKTR") && !(poles.length >= 2 && !isKabelTanah)
+              ? "Gambar jaringan tiang udara terlebih dahulu untuk menyisipkan Underbuild"
+              : editMode === "underbuild"
+              ? "Nonaktifkan Mode Underbuild"
+              : "Mode Underbuild: pilih rentang tiang yang sudah tergambar untuk sisip SKUTR (Baru / Existing)"
+          }
+          className={`absolute top-[202px] left-[10px] z-[500] h-[30px] px-2 border-2 rounded shadow-sm flex items-center gap-1 text-[11px] font-bold transition-colors ${
+            !savedLayers.some(l => !l.underbuildHost && l.poles.length >= 2 && l.jenisJaringan !== "SKTM" && l.jenisJaringan !== "SKTR") && !(poles.length >= 2 && !isKabelTanah)
+              ? "bg-white/70 text-slate-400 border-black/10 cursor-not-allowed"
+              : editMode === "underbuild"
+              ? "bg-emerald-600 text-white border-emerald-700 shadow-emerald-500/30 cursor-pointer"
+              : "bg-white hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 border-black/20 cursor-pointer"
+          }`}
+        >
+          <span>🔌</span>
+          <span className="hidden sm:inline">{editMode === "underbuild" ? "Underbuild Aktif" : "Underbuild"}</span>
         </button>
 
         <MapContainer center={[-0.7893, 113.9213]} zoom={5} maxZoom={22} className="h-full w-full" ref={mapRef}>
@@ -3353,6 +3580,8 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
             onPoleDragEndWithSnap={handleSavedPoleDragEnd}
             onEditSisipPole={handleEditSisipPole}
             onDeleteSavedPole={handleDeleteSavedPole}
+            underbuildStartPole={underbuildStartPole}
+            onSelectUnderbuildPole={handleSelectUnderbuildPole}
           />
 
           <MapNotesRenderer
@@ -3497,6 +3726,13 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
 
             const isDragSrc = !!dragSource && dragSource.layerId === ACTIVE_LAYER_ID && dragSource.poleIdx === idx && dragSource.isFromActiveLayer;
             const isDragTgt = !!dragSnapTarget && dragSnapTarget.layerId === ACTIVE_LAYER_ID && dragSnapTarget.poleIdx === idx && dragSnapTarget.isFromActiveLayer;
+            const activeUbHostId = activeEditLayerId ?? ACTIVE_LAYER_ID;
+            const isUbDraftSel = underbuildStartPole?.layerId === activeUbHostId && underbuildStartPole?.poleIdx === idx;
+            const ubDraftRingHtml = isUbDraftSel
+              ? `<div style="position:absolute;top:-7px;left:-7px;width:${poleSize+14}px;height:${poleSize+14}px;border:3px solid #0d9488;border-radius:50%;box-shadow:0 0 0 3px rgba(13,148,136,0.28);pointer-events:none;z-index:16;"></div>`
+              : (editMode === "underbuild" && underbuildStartPole?.layerId === activeUbHostId)
+              ? `<div style="position:absolute;top:-5px;left:-5px;width:${poleSize+10}px;height:${poleSize+10}px;border:2px dashed #10b981;border-radius:50%;pointer-events:none;z-index:14;"></div>`
+              : "";
 
             const customPoleIcon = L.divIcon({
               className: "custom-pole-icon",
@@ -3511,7 +3747,8 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                      <div style="width:${poleSize}px;height:${poleSize}px;background:#22c55e;border:2px solid white;border-radius:50%;box-shadow:0 2px 8px rgba(0,0,0,0.5);"></div>
                    </div>`
                 : `
-                <div style="position: relative; width: ${poleSize}px; height: ${poleSize}px; z-index: 500; cursor: grab;">
+                <div style="position: relative; width: ${poleSize}px; height: ${poleSize}px; z-index: 500; cursor: ${editMode === "underbuild" ? "pointer" : "grab"};">
+                  ${ubDraftRingHtml}
                   ${visualGarduHtml}
                   ${visualSchoorHtml}
                   ${(isKabelTanah || isSkutmTerminasi) ? (() => {
@@ -3610,6 +3847,8 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                         setSelectedKonstruksiIdx(idx);
                       } else if (editMode === "note") {
                         openNewNoteAt(pos[0], pos[1], isLast ? "Tiang Akhir (N)" : `Draft ${jenisJaringan} · Tiang #${idx + 1}`);
+                      } else if (editMode === "underbuild") {
+                        handleSelectUnderbuildPole(activeEditLayerId ?? ACTIVE_LAYER_ID, idx);
                       }
                     },
                     dragend: (e) => {
@@ -3963,6 +4202,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                       schoors: l.schoors,
                       konstruksiOverrides: l.konstruksiOverrides,
                       sisipPoles: l.sisipPoles,
+                      underbuildHost: l.underbuildHost,
                       branchTapSpecs: buildBranchTapSpecsForLayer(l.id, allPdfLayers, junctions),
                     };
                   }),
@@ -4091,6 +4331,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
           onMergeGroup={handleMergeGroup}
           highlightedLayerIds={highlightedLayerIds}
           onSetHighlightedLayerIds={setHighlightedLayerIds}
+          onEditUnderbuild={handleOpenEditUnderbuild}
           onBulkChangeMaterial={handleBulkChangeMaterial}
         />
 
@@ -4268,6 +4509,27 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
           onSave={handleSaveNote}
           onDelete={handleDeleteNote}
           onClose={() => setNoteModalDraft(null)}
+        />
+      )}
+
+      {underbuildModalReq && (
+        <UnderbuildModal
+          key={`${underbuildModalReq.mode}-${underbuildModalReq.hostLayerId}-${underbuildModalReq.editLayerId ?? "new"}`}
+          mode={underbuildModalReq.mode}
+          hostLabel={underbuildModalReq.hostLabel}
+          hostJenisJaringan={underbuildModalReq.hostJenisJaringan}
+          hostStatusJaringan={underbuildModalReq.hostStatusJaringan}
+          hostPoles={underbuildModalReq.hostPoles}
+          hostLine={underbuildModalReq.hostLine}
+          initialStartIdx={underbuildModalReq.initialStartIdx}
+          initialEndIdx={underbuildModalReq.initialEndIdx}
+          initialStatus={underbuildModalReq.initialStatus}
+          initialUkuran={underbuildModalReq.initialUkuran}
+          initialCircuits={underbuildModalReq.initialCircuits}
+          initialOffsetSide={underbuildModalReq.initialOffsetSide}
+          initialLabel={underbuildModalReq.initialLabel}
+          onConfirm={handleConfirmUnderbuild}
+          onCancel={() => setUnderbuildModalReq(null)}
         />
       )}
     </div>

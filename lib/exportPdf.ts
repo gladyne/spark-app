@@ -35,6 +35,7 @@ export interface LayerDrawData {
   poleData?: PoleData[];
   konstruksiOverrides?: Record<number, string>;
   sisipPoles?: Record<number, import("../types/spark").SisipPoleConfig>;
+  underbuildHost?: import("../types/spark").UnderbuildHostRef;
   branchTapSpecs?: import("./networkGrouping").BranchTapSpec[];
 }
 
@@ -117,6 +118,7 @@ export async function exportToPdf(opts: ExportPdfOptions): Promise<void> {
             poleData: l.poleData,
             konstruksiOverrides: l.konstruksiOverrides,
             sisipPoles: l.sisipPoles,
+            underbuildHost: l.underbuildHost,
             branchTapSpecs: l.branchTapSpecs,
           }))
         )

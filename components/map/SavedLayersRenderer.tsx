@@ -43,11 +43,13 @@ interface Props {
   didDragRef: React.MutableRefObject<boolean>;
   /** Layer IDs yang di-highlight saat mode group-edit aktif */
   highlightedLayerIds: Set<number>;
-  editMode?: "insert" | "delete" | "gardu" | "schoor" | "konstruksi" | "note" | null;
+  editMode?: "insert" | "delete" | "gardu" | "schoor" | "konstruksi" | "note" | "underbuild" | null;
   onPoleEdit?: (layerId: number, poleIdx: number, mode: string) => void;
   onEditKonstruksi?: (layerId: number, poleIdx: number) => void;
   onUpdateGarduConfig?: (layerId: number, poleIdx: number, updates: Partial<GarduConfig>) => void;
   onAddNoteAt?: (lat: number, lng: number, targetLabel: string) => void;
+  underbuildStartPole?: { layerId: number; poleIdx: number } | null;
+  onSelectUnderbuildPole?: (layerId: number, poleIdx: number) => void;
   onPoleDragEndWithSnap?: (
     layerId: number,
     poleIdx: number,
@@ -103,6 +105,7 @@ export default function SavedLayersRenderer({
   activeEditLayerId, activeDraftLayer,
   dragSource, dragSnapTarget, startDragConn, didDragRef,
   highlightedLayerIds, editMode, onPoleEdit, onEditKonstruksi, onUpdateGarduConfig, onAddNoteAt,
+  underbuildStartPole, onSelectUnderbuildPole,
   onPoleDragEndWithSnap, onEditSisipPole, onDeleteSavedPole
 }: Props) {
   const map = useMap();
@@ -301,12 +304,32 @@ export default function SavedLayersRenderer({
     resolvedJunctions,
   } = resolveJunctionSets(allLayersForJunctions, junctions);
 
-  // Pole dragging is allowed only when NOT in connect mode, NOT rotating, and NOT in note mode
-  const isDraggablePole = !connectMode && !isRotating && !isRotatingGardu && !isOffsettingGardu && editMode !== "note";
+  // Pole dragging is allowed only when NOT in connect mode, NOT rotating, and NOT in note/underbuild mode
+  const isDraggablePole = !connectMode && !isRotating && !isRotatingGardu && !isOffsettingGardu && editMode !== "note" && editMode !== "underbuild";
+
+  // Indeks peta Underbuild overlay yang menempel di tiang layer host
+  const savedLayerIdSet = new Set(savedLayers.map(l => l.id));
+  const underbuildAtHostPole = new Map<string, { code: string; isExisting: boolean; isGrounded: boolean }[]>();
+  savedLayers.forEach(ub => {
+    if (!ub.underbuildHost || !savedLayerIdSet.has(ub.underbuildHost.hostLayerId)) return;
+    const isUbExist = (ub.statusJaringan || "").toLowerCase().includes("exist");
+    const ubTypes = computePoleTypes(ub.poles, ub.jenisJaringan, ub.konstruksiOverrides ?? {}, new Set(), new Set());
+    const ubGrd = !isUbExist ? computeGroundedIndices(ub.poles, ubTypes) : new Set<number>();
+    const step = ub.underbuildHost.endPoleIdx >= ub.underbuildHost.startPoleIdx ? 1 : -1;
+    ub.poles.forEach((_, ui) => {
+      const hIdx = ub.underbuildHost!.startPoleIdx + step * ui;
+      const code = ub.konstruksiOverrides?.[ui] || ubTypes[ui]?.short || (ui === 0 ? "FDE" : ui === ub.poles.length - 1 ? "BDL+DE" : "S");
+      const key = `${ub.underbuildHost!.hostLayerId}-${hIdx}`;
+      const arr = underbuildAtHostPole.get(key) || [];
+      arr.push({ code, isExisting: isUbExist, isGrounded: ubGrd.has(ui) });
+      underbuildAtHostPole.set(key, arr);
+    });
+  });
 
   return (
     <>
       {savedLayers.map(layer => {
+        const isUbOverlay = Boolean(layer.underbuildHost && savedLayerIdSet.has(layer.underbuildHost.hostLayerId));
         const isKT = layer.jenisJaringan === "SKTM" || layer.jenisJaringan === "SKTR";
         const isSkutm = layer.jenisJaringan === "SKUTM";
         const lc = getLayerColor(layer.jenisJaringan, layer.statusJaringan);
@@ -341,7 +364,30 @@ export default function SavedLayersRenderer({
         }
         return (
           <Fragment key={`saved-layer-${layer.id}`}>
-            {isKT ? (
+            {isUbOverlay ? (
+              (() => {
+                const isUbExist = (layer.statusJaringan || "").toLowerCase().includes("exist");
+                const ubColor = isUbExist ? "#1e293b" : "#15803d";
+                const sideM = (layer.offsetSide ?? 4) >= 0 ? 3.2 : -3.2;
+                let lineA: [number, number][] = layer.line;
+                let lineB: [number, number][] | null = null;
+                if (layer.line.length >= 2) {
+                  try {
+                    const lg = turf.lineString(layer.line.map(p => [p[1], p[0]]));
+                    lineA = turf.lineOffset(lg, sideM, { units: "meters" }).geometry.coordinates.map((p: number[]) => [p[1], p[0]] as [number, number]);
+                    if (layer.underbuildHost?.circuits === 2) {
+                      lineB = turf.lineOffset(lg, sideM > 0 ? 5.6 : -5.6, { units: "meters" }).geometry.coordinates.map((p: number[]) => [p[1], p[0]] as [number, number]);
+                    }
+                  } catch { /* fallback ke layer.line */ }
+                }
+                return (
+                  <>
+                    <Polyline positions={lineA} pathOptions={{ color: ubColor, weight: 4, opacity: 0.88, dashArray: "8,6" }} />
+                    {lineB && <Polyline positions={lineB} pathOptions={{ color: ubColor, weight: 3.5, opacity: 0.85, dashArray: "5,5" }} />}
+                  </>
+                );
+              })()
+            ) : isKT ? (
               <>
                 <Polyline positions={layer.line} pathOptions={{ color: lc, weight: 8, opacity: 0.75 }} />
                 <Polyline positions={layer.line} pathOptions={{ color: "white", weight: 3, opacity: 0.5, dashArray: "12,8" }} />
@@ -387,7 +433,7 @@ export default function SavedLayersRenderer({
             )}
 
             {/* Segment labels (Distance) */}
-            {layer.poles.map((pos, idx) => {
+            {!isUbOverlay && layer.poles.map((pos, idx) => {
               if (idx === layer.poles.length - 1) return null;
               const p1 = turf.point([pos[1], pos[0]]);
               const p2 = turf.point([layer.poles[idx + 1][1], layer.poles[idx + 1][0]]);
@@ -412,7 +458,7 @@ export default function SavedLayersRenderer({
               );
             })}
 
-            {layer.poles.map((pos, idx) => {
+            {!isUbOverlay && layer.poles.map((pos, idx) => {
               if (suppressedPoles.has(`${layer.id}-${idx}`)) return null;
 
               const isLastP = idx === layer.poles.length - 1;
@@ -628,6 +674,15 @@ export default function SavedLayersRenderer({
                 mapLabelHtml = mapLabelHtml ? `${mapLabelHtml}<br/>${sisipTag}` : sisipTag;
               }
 
+              const ubOverlaysAtPole = underbuildAtHostPole.get(`${layer.id}-${idx}`) || [];
+              if (ubOverlaysAtPole.length > 0) {
+                ubOverlaysAtPole.forEach((ub) => {
+                  const ubClr = ub.isExisting ? "#0f172a" : "#dc2626";
+                  const ubSpan = `<span style="color:${ubClr};font-size:10px;">${ub.code}</span>`;
+                  mapLabelHtml = mapLabelHtml ? `${mapLabelHtml}<br/>${ubSpan}` : ubSpan;
+                });
+              }
+
               const defaultLabelColor = isEffectiveExisting
                 ? baseParts.newPart
                   ? "#dc2626"
@@ -639,14 +694,15 @@ export default function SavedLayersRenderer({
                 
               const garduHtml = gardu ? buildGarduSvg(gardu, sz, bd, poleStyle.isLast) : "";
               const isArresterLayer = layer.jenisJaringan.includes("SUTM") || isSkutm;
+              const hasNewUbGrounding = ubOverlaysAtPole.some((u) => !u.isExisting && u.isGrounded);
               const isPoleGrounded = !isEffectiveExisting && !isKT && (isSkutmTerminasi || groundedSet.has(idx));
               const outwardAngleGrounding = poleBearing + (layer.offsetSide > 0 ? 90 : -90);
               const groundingOffset = sz / 2 + 9;
               const groundingHtml = isSkutmTerminasi
                 ? `<div style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%) rotate(${outwardAngleGrounding}deg) translateY(-${groundingOffset}px); color: black; pointer-events: none; z-index: 5;"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="${lc}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="filter: drop-shadow(1px 1px 0px white);"><path d="M12 24v-6"/><path d="M8 18h8"/><path d="M8 14h8"/><path d="M12 14v-4"/><path d="M4 10h16"/><path d="M7 6h10"/><path d="M10 2h4"/></svg></div>`
-                : isPoleGrounded
+                : (isPoleGrounded || hasNewUbGrounding)
                 ? `<div style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%) rotate(${outwardAngleGrounding}deg) translateY(-${groundingOffset}px); color: black; pointer-events: none; z-index: 5;">${
-                    isArresterLayer
+                    isArresterLayer && isPoleGrounded
                       ? `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="filter: drop-shadow(1px 1px 0px white);"><path d="M12 24v-6"/><path d="M8 18h8"/><path d="M8 14h8"/><path d="M12 14v-4"/><path d="M4 10h16"/><path d="M7 6h10"/><path d="M10 2h4"/></svg>`
                       : `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="filter: drop-shadow(1px 1px 0px white);"><path d="M12 24v-10"/><path d="M4 14h16"/><path d="M7 10h10"/><path d="M10 6h4"/></svg>`
                   }</div>`
@@ -694,7 +750,13 @@ export default function SavedLayersRenderer({
                     className: "",
                     html: (() => {
                       const isHighlighted = highlightedLayerIds.has(layer.id);
-                      const highlightRing = isHighlighted
+                      const isUbSelected = underbuildStartPole?.layerId === layer.id && underbuildStartPole?.poleIdx === idx;
+                      const isUbOtherTarget = editMode === "underbuild" && underbuildStartPole && underbuildStartPole.layerId === layer.id && !isUbSelected;
+                      const highlightRing = isUbSelected
+                        ? `<div style="position:absolute;top:-7px;left:-7px;width:${sz+14}px;height:${sz+14}px;border:3px solid #0d9488;border-radius:50%;box-shadow:0 0 0 3px rgba(13,148,136,0.28);pointer-events:none;z-index:16;"></div>`
+                        : isUbOtherTarget
+                        ? `<div style="position:absolute;top:-5px;left:-5px;width:${sz+10}px;height:${sz+10}px;border:2px dashed #10b981;border-radius:50%;pointer-events:none;z-index:14;"></div>`
+                        : isHighlighted
                         ? `<div style="position:absolute;top:-5px;left:-5px;width:${sz+10}px;height:${sz+10}px;border:2.5px solid #6366f1;border-radius:50%;opacity:0.8;pointer-events:none;z-index:14;"></div>`
                         : "";
                       return `<div style="position:relative;width:${sz}px;height:${sz}px;cursor:${isDraggablePole ? "grab" : "pointer"}">
@@ -801,6 +863,8 @@ export default function SavedLayersRenderer({
                           setConnectMode(false);
                           if (onConnected) onConnected();
                         }
+                      } else if (editMode === "underbuild" && onSelectUnderbuildPole) {
+                        onSelectUnderbuildPole(layer.id, idx);
                       } else if (editMode === "note" && onAddNoteAt) {
                         onAddNoteAt(pos[0], pos[1], `${layer.label} · Tiang #${idx + 1}`);
                       } else if (editMode && highlightedLayerIds.has(layer.id) && onPoleEdit) {
@@ -809,7 +873,7 @@ export default function SavedLayersRenderer({
                     },
                   }}
                 >
-                  {!connectMode && editMode !== "note" && (
+                  {!connectMode && editMode !== "note" && editMode !== "underbuild" && (
                     <Popup>
                       <div className="text-xs w-52">
                         {/* Header */}

@@ -23,6 +23,7 @@ interface Props {
   onMergeGroup: (groupLayerIds: number[], groupName: string) => void;
   highlightedLayerIds: Set<number>;
   onSetHighlightedLayerIds: (ids: Set<number>) => void;
+  onEditUnderbuild?: (layer: NetworkLayer) => void;
   onBulkChangeMaterial?: (
     material: "Beton" | "Baja",
     options?: { layerIds?: number[]; includeSisip?: boolean }
@@ -75,7 +76,7 @@ export default function LayerManager({
   savedLayers, junctions, poles, jenisJaringan, statusJaringan,
   activeEditLayerId, saveName, setSaveName, groupNames,
   onLoadLayer, onDeleteLayer, onDeleteGroup, onSave, onRenameLayer, onRenameGroup,
-  onMergeGroup, highlightedLayerIds, onSetHighlightedLayerIds, onBulkChangeMaterial,
+  onMergeGroup, highlightedLayerIds, onSetHighlightedLayerIds, onEditUnderbuild, onBulkChangeMaterial,
 }: Props) {
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
   // Key grup yang sedang dalam mode group-edit
@@ -129,9 +130,15 @@ export default function LayerManager({
   const LayerRow = ({
     layer, isChild = false, isLastChild = false, isHighlighted = false,
   }: { layer: NetworkLayer; isChild?: boolean; isLastChild?: boolean; isHighlighted?: boolean }) => {
-    const dotColor = getSidebarDotColor(layer.jenisJaringan, layer.statusJaringan);
+    const isUb = Boolean(layer.underbuildHost);
+    const dotColor = isUb
+      ? ((layer.statusJaringan || "").toLowerCase().includes("exist") ? "#1e293b" : "#15803d")
+      : getSidebarDotColor(layer.jenisJaringan, layer.statusJaringan);
     const isKT = layer.jenisJaringan.startsWith("SK");
     const panjang = calcPanjang(layer.poles);
+    const ubRangeText = layer.underbuildHost
+      ? `T${layer.underbuildHost.startPoleIdx + 1}–T${layer.underbuildHost.endPoleIdx + 1}${layer.underbuildHost.circuits === 2 ? " (2x)" : ""}`
+      : "";
 
     return (
       <div className={`rounded-lg border shadow-sm transition-all overflow-hidden
@@ -156,7 +163,11 @@ export default function LayerManager({
             placeholder="Nama layer"
             className="text-xs font-semibold text-gray-700"
           />
-          <button onClick={() => onLoadLayer(layer)} title="Edit layer ini" className="text-blue-500 hover:text-blue-700 flex-shrink-0 text-base ml-auto">✏️</button>
+          <button
+            onClick={() => (isUb && onEditUnderbuild ? onEditUnderbuild(layer) : onLoadLayer(layer))}
+            title={isUb ? "Edit pengaturan & rentang tiang Underbuild" : "Edit layer ini"}
+            className="text-blue-500 hover:text-blue-700 flex-shrink-0 text-base ml-auto"
+          >✏️</button>
           <button onClick={() => onDeleteLayer(layer.id)} title="Hapus layer" className="text-red-400 hover:text-red-600 flex-shrink-0 text-base">🗑️</button>
         </div>
 
@@ -165,24 +176,28 @@ export default function LayerManager({
           ${isHighlighted ? "bg-indigo-50" : "bg-white"}`}>
           {/* Jenis & Status */}
           <span className={`font-semibold ${layer.statusJaringan === "Existing" ? "text-gray-600" : "text-green-700"}`}>
-            {layer.jenisJaringan} · {layer.statusJaringan}
+            {isUb ? `🔌 Underbuild ${layer.jenisJaringan}` : layer.jenisJaringan} · {layer.statusJaringan}
           </span>
-          {/* Material & tinggi (hanya non-kabel tanah) */}
-          {!isKT && (
-            <span className="text-gray-500">
-              Tiang {layer.materialTiang} {layer.tinggiTiang}m
-            </span>
-          )}
-          {/* Jarak gawang / seksi */}
-          {!isKT && (
-            <span className="text-gray-500">Gawang {layer.jarakGawang}m</span>
+          {isUb ? (
+            <span className="text-emerald-700 font-semibold">Rentang {ubRangeText}</span>
+          ) : (
+            !isKT && (
+              <>
+                <span className="text-gray-500">
+                  Tiang {layer.materialTiang} {layer.tinggiTiang}m
+                </span>
+                <span className="text-gray-500">Gawang {layer.jarakGawang}m</span>
+              </>
+            )
           )}
           {/* Total panjang */}
           {panjang && (
             <span className="text-indigo-600 font-semibold">📏 {panjang}</span>
           )}
           {/* Jumlah titik */}
-          <span className="text-gray-400">{layer.poles.length} {isKT ? "titik" : "tiang"}</span>
+          <span className="text-gray-400">
+            {isUb ? `${layer.poles.length} tiang host (0 tiang baru)` : `${layer.poles.length} ${isKT ? "titik" : "tiang"}`}
+          </span>
         </div>
       </div>
     );
@@ -192,6 +207,7 @@ export default function LayerManager({
     (poles.length > 0 && jenisJaringan !== "SKTM" && jenisJaringan !== "SKTR" && !(statusJaringan || "").toLowerCase().includes("exist")) ||
     savedLayers.some(
       l =>
+        !l.underbuildHost &&
         l.jenisJaringan !== "SKTM" &&
         l.jenisJaringan !== "SKTR" &&
         (!(l.statusJaringan || "").toLowerCase().includes("exist") ||
