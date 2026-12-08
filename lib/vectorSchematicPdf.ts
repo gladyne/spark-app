@@ -16,7 +16,12 @@ import type {
   MapNote,
 } from "../types/spark";
 import { DEFAULT_NOTE_OFFSET, getMapNoteStyle } from "./mapNoteStyles";
-import { computeGroundedIndices, resolveHostJunctionDisplayCode, type PoleTypeResult } from "./computePoleData";
+import {
+  computeGroundedIndices,
+  resolveHostJunctionDisplayCode,
+  resolveHostJunctionDisplayParts,
+  type PoleTypeResult,
+} from "./computePoleData";
 import { resolveJunctionSets } from "./networkGrouping";
 import type { LayerStat } from "../components/modals/RekapModal";
 import { haversineMeters } from "./geo";
@@ -200,11 +205,17 @@ export interface VectorNodeItem {
   isStartPoint?: boolean;
 }
 
+export interface VectorTextSegment {
+  text: string;
+  color: string;
+}
+
 export interface VectorTextLine {
   text: string;
   color: string;
   fontSizePt: number;
   bold?: boolean;
+  segments?: VectorTextSegment[];
 }
 
 export interface VectorPlacedLabel {
@@ -1343,6 +1354,7 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
     lng: number;
     labelLines: VectorTextLine[];
     isEndpoint: boolean;
+    forceGpsCoord: boolean;
     neighbors: { x: number; y: number }[];
   }
   const nodeMetas: NodeMeta[] = [];
@@ -1363,7 +1375,8 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
       const isLast = idx === l.poles.length - 1;
       const isStartPoint = titikPengambilanKeys.has(`${l.id}-${idx}`);
       const rawShort = l.poleTypes[idx]?.short || (isLast || idx === 0 ? "A3 Pole" : "A1");
-      const kShort = resolveHostJunctionDisplayCode(l, idx, rawShort, input.layers, resolvedJunctions);
+      const kParts = resolveHostJunctionDisplayParts(l, idx, rawShort, input.layers, resolvedJunctions);
+      const kShort = kParts.fullCode;
 
       const grd = l.gardus?.[idx] ?? (l.id === -1 ? input.gardus?.[idx] : undefined);
       const sch = l.schoors?.[idx] ?? (l.id === -1 ? input.effectiveSchoors?.[idx] : undefined);
@@ -1469,12 +1482,25 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
         });
       }
       if (kShort) {
-        labelLines.push({
-          text: kShort,
-          color: poleIsExist ? "#0f172a" : "#c2410c",
-          fontSizePt: 6.2,
-          bold: true,
-        });
+        if (poleIsExist && kParts.existingPart && kParts.newPart) {
+          labelLines.push({
+            text: kShort,
+            color: "#0f172a",
+            fontSizePt: 6.2,
+            bold: true,
+            segments: [
+              { text: `${kParts.existingPart}+`, color: "#0f172a" },
+              { text: kParts.newPart, color: "#dc2626" },
+            ],
+          });
+        } else {
+          labelLines.push({
+            text: kShort,
+            color: poleIsExist ? (kParts.newPart ? "#dc2626" : "#0f172a") : "#c2410c",
+            fontSizePt: 6.2,
+            bold: true,
+          });
+        }
       }
       if (sisipCfg) {
         labelLines.push({
@@ -1503,6 +1529,7 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
         lng: pos[1],
         labelLines,
         isEndpoint: idx === 0 || isLast,
+        forceGpsCoord: isStartPoint || Boolean(poleIsExist && kParts.newPart),
         neighbors,
       });
     });
@@ -1641,14 +1668,19 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
     });
   }
 
-  // ── Place Start & End GPS Coordinates (Like Reference PDF) ──
+  // ── Place Start, Titik Pengambilan & End GPS Coordinates ──
   const gpsLabels: VectorPlacedLabel[] = [];
-  const endpointMetas = nodeMetas.filter((m) => m.isEndpoint);
-  // Deduplicate very close endpoint coords
+  const endpointMetas = nodeMetas
+    .filter((m) => m.isEndpoint || m.forceGpsCoord)
+    .sort((a, b) => Number(Boolean(b.forceGpsCoord)) - Number(Boolean(a.forceGpsCoord)));
+  // Deduplicate very close non-start endpoint coords while always keeping Titik Pengambilan coords
   const emittedGpsCoords: { x: number; y: number }[] = [];
 
   for (const ep of endpointMetas) {
-    if (emittedGpsCoords.some((c) => Math.hypot(c.x - ep.nodeItem.x, c.y - ep.nodeItem.y) < 5)) {
+    if (
+      !ep.forceGpsCoord &&
+      emittedGpsCoords.some((c) => Math.hypot(c.x - ep.nodeItem.x, c.y - ep.nodeItem.y) < 5)
+    ) {
       continue;
     }
     emittedGpsCoords.push({ x: ep.nodeItem.x, y: ep.nodeItem.y });
@@ -2432,7 +2464,7 @@ export function buildSceneFromSchematicData(
 
     // GPS Coordinates on network endpoints if lat/lng exist
     const nbs = adjacency.get(n.id) || [];
-    if (n.lat !== undefined && n.lng !== undefined && (nbs.length <= 1 || n.posisiTiang === "Ujung")) {
+    if (n.lat !== undefined && n.lng !== undefined && (nbs.length <= 1 || n.posisiTiang === "Ujung" || item.isStartPoint)) {
       const latText = formatCoord(n.lat);
       const lngText = formatCoord(n.lng);
       const fontSizePt = 5.5;
@@ -3672,7 +3704,31 @@ export async function renderVectorSchematicToPdf(
     let curY = lbl.y - totalH / 2;
     lbl.lines.forEach((ln) => {
       const lineH = ln.fontSizePt * 0.42;
-      drawTextWithHalo(pdf, ln.text, lbl.x, curY + lineH / 2, ln.fontSizePt, ln.color, !!ln.bold, 0, lbl.align);
+      const midY = curY + lineH / 2;
+      if (ln.segments && ln.segments.length > 0) {
+        pdf.setFont("helvetica", ln.bold ? "bold" : "normal");
+        pdf.setFontSize(ln.fontSizePt);
+        const segWidths = ln.segments.map((s) => pdf.getTextWidth(s.text));
+        const totalW = segWidths.reduce((a, b) => a + b, 0);
+        const startX =
+          lbl.align === "center" ? lbl.x - totalW / 2 : lbl.align === "right" ? lbl.x - totalW : lbl.x;
+        pdf.setDrawColor(255, 255, 255);
+        pdf.setLineWidth(0.55);
+        pdf.setLineJoin("round");
+        let sx = startX;
+        ln.segments.forEach((seg, si) => {
+          pdf.text(seg.text, sx, midY, { align: "left", baseline: "middle", renderingMode: "stroke" });
+          sx += segWidths[si];
+        });
+        sx = startX;
+        ln.segments.forEach((seg, si) => {
+          setTextRgb(pdf, seg.color);
+          pdf.text(seg.text, sx, midY, { align: "left", baseline: "middle", renderingMode: "fill" });
+          sx += segWidths[si];
+        });
+      } else {
+        drawTextWithHalo(pdf, ln.text, lbl.x, midY, ln.fontSizePt, ln.color, !!ln.bold, 0, lbl.align);
+      }
       curY += lineH;
     });
   });
@@ -4178,7 +4234,19 @@ export function renderVectorSceneToSvgString(scene: VectorSchematicScene): strin
     let curY = lbl.y - totalH / 2;
     lbl.lines.forEach((ln) => {
       const lineH = ln.fontSizePt * 0.42;
-      parts.push(svgTextWithHalo(ln.text, lbl.x, curY + lineH / 2, ln.fontSizePt, ln.color, !!ln.bold, 0, lbl.align));
+      const midY = curY + lineH / 2;
+      if (ln.segments && ln.segments.length > 0) {
+        const weight = ln.bold ? "700" : "400";
+        const anchor = lbl.align === "left" ? "start" : lbl.align === "right" ? "end" : "middle";
+        const tspansHalo = ln.segments.map((s) => `<tspan>${escXml(s.text)}</tspan>`).join("");
+        const tspansFill = ln.segments.map((s) => `<tspan fill="${escXml(s.color)}">${escXml(s.text)}</tspan>`).join("");
+        parts.push(
+          `<text x="${lbl.x.toFixed(2)}" y="${midY.toFixed(2)}" font-size="${pt2mm(ln.fontSizePt)}" font-weight="${weight}" text-anchor="${anchor}" dominant-baseline="central" fill="none" stroke="#ffffff" stroke-width="0.55" stroke-linejoin="round">${tspansHalo}</text>` +
+            `<text x="${lbl.x.toFixed(2)}" y="${midY.toFixed(2)}" font-size="${pt2mm(ln.fontSizePt)}" font-weight="${weight}" text-anchor="${anchor}" dominant-baseline="central">${tspansFill}</text>`
+        );
+      } else {
+        parts.push(svgTextWithHalo(ln.text, lbl.x, midY, ln.fontSizePt, ln.color, !!ln.bold, 0, lbl.align));
+      }
       curY += lineH;
     });
   });

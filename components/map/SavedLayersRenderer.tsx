@@ -7,7 +7,7 @@ import type { NetworkLayer, Connection, ConnectFirstState, JunctionInfo, DragSou
 import { getLayerColor } from "../../lib/layerColors";
 import { buildSchoorSvg, buildGarduSvg } from "../../lib/svgUtils";
 import { getPoleStyle } from "../../lib/assetStyles";
-import { computePoleTypes, computeGroundedIndices } from "../../lib/computePoleData";
+import { computePoleTypes, computeGroundedIndices, resolveHostJunctionDisplayParts } from "../../lib/computePoleData";
 import { getLayerJunctionSets, resolveJunctionSets } from "../../lib/networkGrouping";
 
 interface Props {
@@ -595,9 +595,19 @@ export default function SavedLayersRenderer({
               }
 
               const baseConstruct = jtmType || jtrType || skutmType || (isKT ? (isTerminasi ? "T" : "J") : "");
+              const baseParts = resolveHostJunctionDisplayParts(
+                layer,
+                idx,
+                baseConstruct,
+                allLayersForJunctions,
+                resolvedJunctions
+              );
               let mapLabelHtml = "";
               if (overrideToTerminasi) {
                 mapLabelHtml = "T";
+              } else if (isEffectiveExisting && baseParts.existingPart && baseParts.newPart) {
+                mapLabelHtml = `<span style="color:#0f172a;">${baseParts.existingPart}+</span><span style="color:#dc2626;">${baseParts.newPart}</span>`;
+                if (jtmType && jtrType) mapLabelHtml += `<br/>${jtrType}`;
               } else if (combinedSuffix) {
                 mapLabelHtml = baseConstruct + combinedSuffix;
                 if (jtmType && jtrType) mapLabelHtml += `<br/>${jtrType}`;
@@ -618,8 +628,13 @@ export default function SavedLayersRenderer({
                 mapLabelHtml = mapLabelHtml ? `${mapLabelHtml}<br/>${sisipTag}` : sisipTag;
               }
 
+              const defaultLabelColor = isEffectiveExisting
+                ? baseParts.newPart
+                  ? "#dc2626"
+                  : "#0f172a"
+                : "#c2410c";
               const labelDiv = mapLabelHtml
-                ? `<div style="position:absolute;top:${sz+3}px;left:50%;transform:translateX(-50%);font-size:11px;font-weight:900;color:#c2410c;text-shadow:-1px -1px 0 #fff, 1px -1px 0 #fff, -1px 1px 0 #fff, 1px 1px 0 #fff;white-space:nowrap;pointer-events:none;z-index:20;text-align:center;line-height:1.1;">${mapLabelHtml}</div>`
+                ? `<div style="position:absolute;top:${sz+3}px;left:50%;transform:translateX(-50%);font-size:11px;font-weight:900;color:${defaultLabelColor};text-shadow:-1px -1px 0 #fff, 1px -1px 0 #fff, -1px 1px 0 #fff, 1px 1px 0 #fff;white-space:nowrap;pointer-events:none;z-index:20;text-align:center;line-height:1.1;">${mapLabelHtml}</div>`
                 : "";
                 
               const garduHtml = gardu ? buildGarduSvg(gardu, sz, bd, poleStyle.isLast) : "";

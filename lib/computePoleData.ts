@@ -136,7 +136,97 @@ export interface JunctionLayerLike {
   id: number;
   poles: [number, number][];
   jenisJaringan: string;
+  statusJaringan?: string;
   konstruksiOverrides?: Record<number, string>;
+  sisipPoles?: Record<number, { material: string; tinggi: number; daN?: number }>;
+}
+
+export interface JunctionDisplayParts {
+  fullCode: string;
+  /** Bagian konstruksi eksisting yang tidak dihitung material baru (hitam), misal "LA" pada "LA+FDE". */
+  existingPart: string;
+  /** Bagian konstruksi baru hasil sambungan/perluasan (merah/oranye), misal "FDE" pada "LA+FDE". */
+  newPart: string;
+}
+
+const KNOWN_TAP_SUFFIX_RE = /^(.*)\+(FDE|BDL\+DE|LA|S|A3 Branch|A3 Pole|2xA3|A3|A2|A1|B3|2xTrm|Trm|TRM|JNT)$/i;
+
+/**
+ * Memecah label konstruksi pada tiang host junction menjadi bagian eksisting (hitam) vs baru (merah)
+ * agar konsisten antara label visual (LA hitam + FDE merah) dan penghitungan material baru.
+ */
+export function resolveHostJunctionDisplayParts(
+  layer: JunctionLayerLike,
+  idx: number,
+  baseCode: string,
+  allLayers: JunctionLayerLike[],
+  junctions: { hostLayerId: number; hostPoleIdx: number; branchLayerId: number; branchPoleIdx: number }[]
+): JunctionDisplayParts {
+  const isExistLayer = Boolean(layer.statusJaringan?.toLowerCase().includes("exist"));
+  const poleIsExisting = isExistLayer && !layer.sisipPoles?.[idx];
+  const manualOverride = layer.konstruksiOverrides?.[idx];
+
+  const hostJunctions = junctions.filter(
+    (j) => j.hostLayerId === layer.id && j.hostPoleIdx === idx
+  );
+
+  const getBranchPart = (j: { branchLayerId: number; branchPoleIdx: number }) => {
+    const bLayer = allLayers.find((l) => l.id === j.branchLayerId);
+    if (!bLayer || bLayer.poles.length === 0) return { code: "", isExisting: false };
+    const bManual = bLayer.konstruksiOverrides?.[j.branchPoleIdx];
+    const bTypes = computePoleTypes(
+      bLayer.poles,
+      bLayer.jenisJaringan,
+      bLayer.konstruksiOverrides ?? {},
+      new Set(),
+      new Set()
+    );
+    const code = bManual || bTypes[j.branchPoleIdx]?.short || "";
+    const bExist = Boolean(bLayer.statusJaringan?.toLowerCase().includes("exist")) && !bLayer.sisipPoles?.[j.branchPoleIdx];
+    return { code, isExisting: bExist };
+  };
+
+  if (manualOverride) {
+    if (!poleIsExisting) {
+      return { fullCode: manualOverride, existingPart: "", newPart: manualOverride };
+    }
+    const m = manualOverride.match(KNOWN_TAP_SUFFIX_RE);
+    if (m && manualOverride.toUpperCase() !== "BDL+DE") {
+      return { fullCode: manualOverride, existingPart: m[1], newPart: m[2] };
+    }
+    return { fullCode: manualOverride, existingPart: manualOverride, newPart: "" };
+  }
+
+  if (hostJunctions.length === 0) {
+    return poleIsExisting
+      ? { fullCode: baseCode, existingPart: baseCode, newPart: "" }
+      : { fullCode: baseCode, existingPart: "", newPart: baseCode };
+  }
+
+  const branchInfos = hostJunctions.map(getBranchPart).filter((b) => Boolean(b.code));
+  if (layer.jenisJaringan.includes("SUTM")) {
+    const hasNew = branchInfos.some((b) => !b.isExisting);
+    if (!poleIsExisting || hasNew) {
+      return { fullCode: "A3 Branch", existingPart: "", newPart: "A3 Branch" };
+    }
+    return { fullCode: "A3 Branch", existingPart: "A3 Branch", newPart: "" };
+  }
+
+  if (!poleIsExisting) {
+    const allParts = [baseCode, ...branchInfos.map((b) => b.code)].filter(Boolean).join("+");
+    return { fullCode: allParts, existingPart: "", newPart: allParts };
+  }
+
+  const existingParts = [
+    baseCode,
+    ...branchInfos.filter((b) => b.isExisting).map((b) => b.code),
+  ].filter(Boolean);
+  const newParts = branchInfos.filter((b) => !b.isExisting).map((b) => b.code);
+
+  const existingPart = existingParts.join("+");
+  const newPart = newParts.join("+");
+  const fullCode = [existingPart, newPart].filter(Boolean).join("+");
+  return { fullCode, existingPart, newPart };
 }
 
 /**
@@ -151,34 +241,5 @@ export function resolveHostJunctionDisplayCode(
   allLayers: JunctionLayerLike[],
   junctions: { hostLayerId: number; hostPoleIdx: number; branchLayerId: number; branchPoleIdx: number }[]
 ): string {
-  const manualOverride = layer.konstruksiOverrides?.[idx];
-  if (manualOverride) return manualOverride;
-
-  const hostJunctions = junctions.filter(
-    (j) => j.hostLayerId === layer.id && j.hostPoleIdx === idx
-  );
-  if (hostJunctions.length === 0) return baseCode;
-
-  if (layer.jenisJaringan.includes("SUTM")) {
-    return "A3 Branch";
-  }
-
-  const branchParts = hostJunctions
-    .map((j) => {
-      const bLayer = allLayers.find((l) => l.id === j.branchLayerId);
-      if (!bLayer || bLayer.poles.length === 0) return "";
-      const bTypes = computePoleTypes(
-        bLayer.poles,
-        bLayer.jenisJaringan,
-        bLayer.konstruksiOverrides ?? {},
-        new Set(),
-        new Set()
-      );
-      return bTypes[j.branchPoleIdx]?.short || "";
-    })
-    .filter(Boolean);
-
-  if (branchParts.length === 0) return baseCode;
-  if (!baseCode) return branchParts.join("+");
-  return `${baseCode}+${branchParts.join("+")}`;
+  return resolveHostJunctionDisplayParts(layer, idx, baseCode, allLayers, junctions).fullCode;
 }

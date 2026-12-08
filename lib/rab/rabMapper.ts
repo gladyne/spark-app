@@ -579,13 +579,37 @@ export function calculateRabVolumes(
         : computeGroundedIndices(layer.poles, poleTypes);
       const konduktorSize = layer.kondukturUkuran || 70;
       const jtrCircuitMult = layer.jenisJaringan.includes("3 Jaringan") ? 2 : 1;
+      const tapArmedJtrPoles = new Set(
+        (layer.branchTapSpecs || [])
+          .filter((t) => t.jenisJaringan.includes("SKUTR") || t.jenisJaringan.includes("Underbuild"))
+          .map((t) => t.poleIdx)
+      );
 
       for (let i = 0; i < layer.poles.length; i++) {
         // Lewati tiang cabang pada titik sambung junction karena fisiknya milik host layer
         if (suppressedSet.has(i)) continue;
         const spec = getPoleSpecAt(i);
-        // Pada jaringan Existing, hanya hitung aksesoris untuk tiang sisipan (tiang baru)
-        if (isExistingLayer && !spec.isSisip) continue;
+        // Pada jaringan Existing, hanya hitung aksesoris untuk tiang sisipan (tiang baru);
+        // untuk konstruksi sambungan manual "+FDE"/"BDL+DE"/"LA" di tiang existing tetap hitung material barunya.
+        if (isExistingLayer && !spec.isSisip) {
+          const ov = (layer.konstruksiOverrides?.[i] || "").trim();
+          const tapSuffixMatch =
+            ov && ov.toUpperCase() !== "BDL+DE"
+              ? ov.match(/\+(FDE|BDL\+DE|LA)$/i)
+              : null;
+          if (tapSuffixMatch && isJtrBase && isOverhead && !tapArmedJtrPoles.has(i)) {
+            const newSuffix = tapSuffixMatch[1].toUpperCase();
+            if (newSuffix === "BDL+DE") {
+              addVolume(887, jtrCircuitMult, "JTR", `Fixed Dead End (BDL+DE) Baru Titik Sambung "${layer.label}" Tiang #${i + 1}`);
+              addVolume(889, jtrCircuitMult, "JTR", `Bundle End Protection (BDL+DE) Baru Titik Sambung "${layer.label}" Tiang #${i + 1}`);
+            } else if (newSuffix === "LA") {
+              addVolume(886, jtrCircuitMult, "JTR", `Large Angle (LA) Baru Titik Sambung "${layer.label}" Tiang #${i + 1}`);
+            } else {
+              addVolume(887, jtrCircuitMult, "JTR", `Fixed Dead End (FDE) Baru Titik Sambung "${layer.label}" Tiang #${i + 1}`);
+            }
+          }
+          continue;
+        }
 
         const pMat = spec.mat;
         const pHeight = spec.height;
@@ -705,13 +729,14 @@ export function calculateRabVolumes(
         const tapSize = tap.konduktorUkuran || 70;
 
         if (tap.jenisJaringan.includes("SKUTR") || tap.jenisJaringan.includes("Underbuild")) {
+          const tapPrefix = tap.isExistingHost ? "Baru Titik Sambung" : "Cabang JTR";
           if (tap.konstruksiCode === "BDL+DE") {
-            addVolume(887, 1, "JTR", `Fixed Dead End Assembly Cabang JTR (${layer.label})`);
-            addVolume(889, 1, "JTR", `Bundle End Protection Cabang JTR (${layer.label})`);
+            addVolume(887, 1, "JTR", `Fixed Dead End (BDL+DE) ${tapPrefix} "${layer.label}" Tiang #${tap.poleIdx + 1}`);
+            addVolume(889, 1, "JTR", `Bundle End Protection ${tapPrefix} "${layer.label}" Tiang #${tap.poleIdx + 1}`);
           } else if (tap.konstruksiCode === "LA") {
-            addVolume(886, 1, "JTR", `Large Angle Assembly Cabang JTR (${layer.label})`);
+            addVolume(886, 1, "JTR", `Large Angle (LA) ${tapPrefix} "${layer.label}" Tiang #${tap.poleIdx + 1}`);
           } else {
-            addVolume(887, 1, "JTR", `Fixed Dead End Assembly Cabang JTR (${layer.label})`);
+            addVolume(887, 1, "JTR", `Fixed Dead End (FDE) ${tapPrefix} "${layer.label}" Tiang #${tap.poleIdx + 1}`);
           }
           if (!jtrKumisanArmedPoles.has(tap.poleIdx)) {
             const kumisanRow = tapSize <= 35 ? 890 : tapSize <= 50 ? 891 : 892;
