@@ -275,7 +275,7 @@
     "subsection": null,
     "description": "Pasang Konduktor SUTM AAAC 3x70 mm²",
     "satuan": "ms",
-    "harga_satuan_bahan": 18516.333333333332,
+    "harga_satuan_bahan": 18516.33,
     "harga_satuan_upah": 8774.04
   },
   {
@@ -401,7 +401,7 @@
     "subsection": null,
     "description": "Pasang Konduktor SKUTM (MVTIC) NFA2XSY-T 3x240+50mm²",
     "satuan": "ms",
-    "harga_satuan_bahan": 582913.3333333334,
+    "harga_satuan_bahan": 582913.33,
     "harga_satuan_upah": 13739.57
   },
   {
@@ -428,7 +428,7 @@
     "subsection": null,
     "description": "Gelar dan Tarik Kabel Tanah TM (SKTM) NA2XSEYBY  3 x 150mm²",
     "satuan": "meter",
-    "harga_satuan_bahan": 576558.3333333334,
+    "harga_satuan_bahan": 576558.33,
     "harga_satuan_upah": 32490
   },
   {
@@ -599,7 +599,7 @@
     "subsection": null,
     "description": "Pasang Kabel Udara SR NFA2X  2x10 mm²",
     "satuan": "meter",
-    "harga_satuan_bahan": 6686.333333333333,
+    "harga_satuan_bahan": 6686.33,
     "harga_satuan_upah": 5660
   },
   {
@@ -689,7 +689,7 @@
     "subsection": null,
     "description": "Pemasangan LBS 3Ways",
     "satuan": "set",
-    "harga_satuan_bahan": 354480000.00000006,
+    "harga_satuan_bahan": 354480000,
     "harga_satuan_upah": 4236730
   },
   {
@@ -698,7 +698,7 @@
     "subsection": null,
     "description": "Pemasangan Recloser",
     "satuan": "set",
-    "harga_satuan_bahan": 195294400.00000003,
+    "harga_satuan_bahan": 195294400,
     "harga_satuan_upah": 4565330
   },
   {
@@ -959,7 +959,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Fuselink 2 A - 20 A",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 45000,
     "harga_satuan_upah": 13690
   },
   {
@@ -968,7 +968,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Pengikat Konduktor / Top Ties Semi Konduktor 70 mm²",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 120000,
     "harga_satuan_upah": 29210
   },
   {
@@ -977,7 +977,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Pengikat Konduktor / Side Ties Semi Konduktor 70 mm²",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 120000,
     "harga_satuan_upah": 29210
   },
   {
@@ -986,7 +986,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Pengikat Konduktor / Top Ties Semi Konduktor 150 mm²",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 130000,
     "harga_satuan_upah": 29210
   },
   {
@@ -995,7 +995,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Pengikat Konduktor / Side Ties Semi Konduktor 150 mm²",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 125000,
     "harga_satuan_upah": 29210
   },
   {
@@ -1004,7 +1004,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Pengikat Konduktor / Top Ties Semi Konduktor 240 mm²",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 135000,
     "harga_satuan_upah": 29210
   },
   {
@@ -1013,7 +1013,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Pengikat Konduktor / Side Ties Semi Konduktor 240 mm²",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 135000,
     "harga_satuan_upah": 29210
   },
   {
@@ -1022,7 +1022,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Aluminium Binding Wire",
     "satuan": "meter",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 21750,
     "harga_satuan_upah": 29210
   },
   {
@@ -1031,7 +1031,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "CCO 10-16 mm² + cover",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 15000,
     "harga_satuan_upah": 28160
   },
   {
@@ -1040,7 +1040,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "CCO 10/16 - 35 mm² + cover",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 18200,
     "harga_satuan_upah": 28160
   },
   {
@@ -1049,7 +1049,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "CCO 10/16 - 50 mm² + cover",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 19250,
     "harga_satuan_upah": 28160
   },
   {
@@ -1058,7 +1058,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "CCO 10/16 - 70 mm² + cover",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 19500,
     "harga_satuan_upah": 28160
   },
   {
@@ -1067,7 +1067,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "CCO 25 - 35 mm² + Cover",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 17188,
     "harga_satuan_upah": 28160
   },
   {
@@ -1076,7 +1076,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "CCO 35 - 35 mm² + Cover",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 19144,
     "harga_satuan_upah": 28160
   },
   {
@@ -1085,7 +1085,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "CCO 50 - 70 mm² + Cover",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 19298,
     "harga_satuan_upah": 28160
   },
   {
@@ -1094,7 +1094,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "CCO 70 - 70 mm² + Cover",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 22200,
     "harga_satuan_upah": 28160
   },
   {
@@ -1103,7 +1103,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "CCO 120 - 150 mm² + Cover",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 43500,
     "harga_satuan_upah": 28160
   },
   {
@@ -1112,7 +1112,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "CCO 150 - 150 mm² + Cover",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 45000,
     "harga_satuan_upah": 28160
   },
   {
@@ -1121,7 +1121,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "CCO 150 - 240 mm² + Cover",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 52500,
     "harga_satuan_upah": 28160
   },
   {
@@ -1130,7 +1130,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "CCO 240 - 240 mm² + Cover",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 51673,
     "harga_satuan_upah": 28160
   },
   {
@@ -1139,7 +1139,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "CCO 240 - 300 mm² + Cover",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 16000,
     "harga_satuan_upah": 28160
   },
   {
@@ -1148,7 +1148,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Live Line Connector  35 - 70",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 290000,
     "harga_satuan_upah": 32860
   },
   {
@@ -1157,7 +1157,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Live Line Connector  70 - 150",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 301000,
     "harga_satuan_upah": 32860
   },
   {
@@ -1166,7 +1166,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Live Line Connector  150 - 240",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 355000,
     "harga_satuan_upah": 32860
   },
   {
@@ -1175,7 +1175,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "H. Type Conector 50-70/ 50-70 mm²",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 18000,
     "harga_satuan_upah": 28160
   },
   {
@@ -1184,7 +1184,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "H. Type Conector 70-150/ 70-150 mm²",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 38000,
     "harga_satuan_upah": 28160
   },
   {
@@ -1193,7 +1193,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "H. Type Conector150-240/ 150-240 mm²",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 46000,
     "harga_satuan_upah": 28160
   },
   {
@@ -1202,7 +1202,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "H. Type Conector 70-240/ 70-240 mm²",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 46000,
     "harga_satuan_upah": 28160
   },
   {
@@ -1211,7 +1211,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "H. Type Conector 150-240/ 150-240 mm²",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 46000,
     "harga_satuan_upah": 28160
   },
   {
@@ -1220,7 +1220,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "H. Type Conector 240-240/ 240-240 mm²",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 46000,
     "harga_satuan_upah": 28160
   },
   {
@@ -1229,7 +1229,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Joint sleeve tension 16 mm² + isolasi",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 25000,
     "harga_satuan_upah": 28160
   },
   {
@@ -1238,7 +1238,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Joint sleeve tension 35 mm² + isolasi",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 40000,
     "harga_satuan_upah": 28160
   },
   {
@@ -1247,7 +1247,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Joint sleeve tension 50 mm² + isolasi",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 44500,
     "harga_satuan_upah": 28160
   },
   {
@@ -1256,7 +1256,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Joint sleeve tension 70 mm² + isolasi",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 60500,
     "harga_satuan_upah": 28160
   },
   {
@@ -1265,7 +1265,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Joint sleeve tension 95 mm² + isolasi",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 76184,
     "harga_satuan_upah": 28160
   },
   {
@@ -1274,7 +1274,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Joint sleeve tension 150 mm² + isolasi",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 115000,
     "harga_satuan_upah": 28160
   },
   {
@@ -1283,7 +1283,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Joint sleeve tension 240 mm² + isolasi",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 142000,
     "harga_satuan_upah": 28160
   },
   {
@@ -1292,7 +1292,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Joint Sleves 35 mm² non tension + isolasi",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 27500,
     "harga_satuan_upah": 28160
   },
   {
@@ -1301,7 +1301,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Joint Sleves 50 mm² non tension + isolasi",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 31000,
     "harga_satuan_upah": 28160
   },
   {
@@ -1310,7 +1310,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Joint Sleves 70 mm² non tension + isolasi",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 44000,
     "harga_satuan_upah": 28160
   },
   {
@@ -1319,7 +1319,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Joint Sleves 95 mm² non tension + isolasi",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 54087,
     "harga_satuan_upah": 28160
   },
   {
@@ -1328,7 +1328,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Joint Sleves 50-35 mm² non tension + isolasi",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 68000,
     "harga_satuan_upah": 28160
   },
   {
@@ -1337,7 +1337,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Joint Sleves 70-35 mm² non tension + isolasi",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 67000,
     "harga_satuan_upah": 28160
   },
   {
@@ -1346,7 +1346,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Joint Sleves 70-50 mm² non tension + isolasi",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 67000,
     "harga_satuan_upah": 28160
   },
   {
@@ -1355,7 +1355,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Joint Sleves 95-50 mm² non tension + isolasi",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 67037.25,
     "harga_satuan_upah": 28160
   },
   {
@@ -1364,7 +1364,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Joint Sleves 95-70 mm² non tension + isolasi",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 67492,
     "harga_satuan_upah": 28160
   },
   {
@@ -1373,7 +1373,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Joint Sleves 150 mm² non tension + isolasi",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 82500,
     "harga_satuan_upah": 28160
   },
   {
@@ -1382,7 +1382,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Joint Sleves 240 mm² non tension + isolasi",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 105664,
     "harga_satuan_upah": 28160
   },
   {
@@ -1391,7 +1391,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Sepatu Kabel AL-CU 16 mm²",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 50500,
     "harga_satuan_upah": 16430
   },
   {
@@ -1400,7 +1400,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Sepatu Kabel AL-CU 25 mm²",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 62500,
     "harga_satuan_upah": 16430
   },
   {
@@ -1409,7 +1409,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Sepatu Kabel AL-CU 35 mm²",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 30492,
     "harga_satuan_upah": 16430
   },
   {
@@ -1418,7 +1418,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Sepatu Kabel AL-CU 50 mm²",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 44000,
     "harga_satuan_upah": 16430
   },
   {
@@ -1427,7 +1427,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Sepatu Kabel AL-CU 70 mm²",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 75000,
     "harga_satuan_upah": 16430
   },
   {
@@ -1436,7 +1436,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Sepatu Kabel AL-CU 95 mm²",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 86300,
     "harga_satuan_upah": 16430
   },
   {
@@ -1445,7 +1445,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Sepatu Kabel AL-CU 120 mm²",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 102400,
     "harga_satuan_upah": 16430
   },
   {
@@ -1454,7 +1454,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Sepatu Kabel AL-CU 150 mm²",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 116000,
     "harga_satuan_upah": 16430
   },
   {
@@ -1463,7 +1463,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Sepatu Kabel AL-CU 185 mm²",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 170600,
     "harga_satuan_upah": 16430
   },
   {
@@ -1472,7 +1472,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Sepatu Kabel AL-CU 240 mm²",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 155000,
     "harga_satuan_upah": 16430
   },
   {
@@ -1481,7 +1481,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Sepatu Kabel AL-CU 300 mm²",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 337107,
     "harga_satuan_upah": 16430
   },
   {
@@ -1490,7 +1490,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Sepatu Kabel AL-CU 70 mm² Double Bolt",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 160000,
     "harga_satuan_upah": 16430
   },
   {
@@ -1499,7 +1499,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Sepatu Kabel AL-CU 150 mm² Double Bolt",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 185000,
     "harga_satuan_upah": 16430
   },
   {
@@ -1508,7 +1508,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Sepatu Kabel AL-CU 240 mm² Double Bolt",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 210000,
     "harga_satuan_upah": 16430
   },
   {
@@ -1517,7 +1517,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Sepatu Kabel CU 16 mm²",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 35500,
     "harga_satuan_upah": 16430
   },
   {
@@ -1526,7 +1526,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Sepatu Kabel CU 25 mm²",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 38000,
     "harga_satuan_upah": 16430
   },
   {
@@ -1535,7 +1535,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Sepatu Kabel CU 35 mm²",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 40000,
     "harga_satuan_upah": 16430
   },
   {
@@ -1544,7 +1544,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Sepatu Kabel CU 50 mm²",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 56000,
     "harga_satuan_upah": 16430
   },
   {
@@ -1553,7 +1553,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Sepatu Kabel CU 70 mm²",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 75000,
     "harga_satuan_upah": 16430
   },
   {
@@ -1562,7 +1562,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Sepatu Kabel CU 95 mm²",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 85000,
     "harga_satuan_upah": 16430
   },
   {
@@ -1571,7 +1571,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Sepatu Kabel CU 120 mm²",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 91209,
     "harga_satuan_upah": 16430
   },
   {
@@ -1580,7 +1580,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Sepatu Kabel CU 150 mm²",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 142500,
     "harga_satuan_upah": 16430
   },
   {
@@ -1589,7 +1589,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Sepatu Kabel CU 185 mm²",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 213500,
     "harga_satuan_upah": 16430
   },
   {
@@ -1598,7 +1598,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Sepatu Kabel CU 240 mm²",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 185000,
     "harga_satuan_upah": 16430
   },
   {
@@ -1607,7 +1607,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Sepatu Kabel CU 300 mm²",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 410535,
     "harga_satuan_upah": 16430
   },
   {
@@ -1616,7 +1616,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Sepatu Kabel AL 35 mm²",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 11300,
     "harga_satuan_upah": 16430
   },
   {
@@ -1625,7 +1625,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Sepatu Kabel AL 50 mm²",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 12250,
     "harga_satuan_upah": 16430
   },
   {
@@ -1634,7 +1634,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Sepatu Kabel AL 70 mm²",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 15000,
     "harga_satuan_upah": 16430
   },
   {
@@ -1643,7 +1643,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Sepatu Kabel AL 95 mm²",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 19300,
     "harga_satuan_upah": 16430
   },
   {
@@ -1652,7 +1652,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Sepatu Kabel AL 120 mm²",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 25000,
     "harga_satuan_upah": 16430
   },
   {
@@ -1661,7 +1661,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Sepatu Kabel AL 150 mm²",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 29500,
     "harga_satuan_upah": 16430
   },
   {
@@ -1670,7 +1670,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Sepatu Kabel AL 185 mm²",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 90000,
     "harga_satuan_upah": 16430
   },
   {
@@ -1679,7 +1679,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Sepatu Kabel AL 240 mm²",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 50100,
     "harga_satuan_upah": 16430
   },
   {
@@ -1688,7 +1688,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Sepatu Kabel AL 300 mm²",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 129300,
     "harga_satuan_upah": 16430
   },
   {
@@ -1697,7 +1697,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Sepatu Kabel AL 400 mm²",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 158300,
     "harga_satuan_upah": 16430
   },
   {
@@ -1706,7 +1706,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Joint bimetal (16-10 mm²) + heat shrink",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 33500,
     "harga_satuan_upah": 30800
   },
   {
@@ -1715,7 +1715,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Joint bimetal (16-16 mm²) + heat shrink",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 33500,
     "harga_satuan_upah": 30800
   },
   {
@@ -1724,7 +1724,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Joint bimetal (25-16 mm²) + heat shrink",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 48500,
     "harga_satuan_upah": 30800
   },
   {
@@ -1733,7 +1733,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Joint bimetal (35-16 mm²) + heat shrink",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 48500,
     "harga_satuan_upah": 30800
   },
   {
@@ -1742,7 +1742,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Joint bimetal (35-25 mm²) + heat shrink",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 50000,
     "harga_satuan_upah": 30800
   },
   {
@@ -1751,7 +1751,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Joint bimetal (35-35 mm²) + heat shrink",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 57900,
     "harga_satuan_upah": 30800
   },
   {
@@ -1760,7 +1760,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Joint bimetal (50-25 mm²) + heat shrink",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 71500,
     "harga_satuan_upah": 30800
   },
   {
@@ -1769,7 +1769,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Joint bimetal (50-35 mm²) + heat shrink",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 76500,
     "harga_satuan_upah": 30800
   },
   {
@@ -1778,7 +1778,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Joint bimetal (50-50 mm²) + heat shrink",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 73000,
     "harga_satuan_upah": 30800
   },
   {
@@ -1787,7 +1787,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Joint bimetal (50-70 mm²) + heat shrink",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 83000,
     "harga_satuan_upah": 30800
   },
   {
@@ -1796,7 +1796,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Joint bimetal (50-95 mm²) + heat shrink",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 88000,
     "harga_satuan_upah": 30800
   },
   {
@@ -1805,7 +1805,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Joint bimetal (70-35 mm²) + heat shrink",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 78000,
     "harga_satuan_upah": 30800
   },
   {
@@ -1814,7 +1814,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Joint bimetal (70-50 mm²) + heat shrink",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 65000,
     "harga_satuan_upah": 30800
   },
   {
@@ -1823,7 +1823,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Joint bimetal (70-70 mm²) + heat shrink",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 84000,
     "harga_satuan_upah": 30800
   },
   {
@@ -1832,7 +1832,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Joint bimetal (70-95 mm²) + heat shrink",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 83000,
     "harga_satuan_upah": 30800
   },
   {
@@ -1841,7 +1841,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Joint bimetal (70-150 mm²) + heat shrink",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 230000,
     "harga_satuan_upah": 30800
   },
   {
@@ -1850,7 +1850,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Joint bimetal (95-70 mm²) + heat shrink",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 114900,
     "harga_satuan_upah": 30800
   },
   {
@@ -1859,7 +1859,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Joint bimetal (95-95 mm²) + heat shrink",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 108568,
     "harga_satuan_upah": 30800
   },
   {
@@ -1868,7 +1868,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Joint bimetal (95-120 mm²) + heat shrink",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 129300,
     "harga_satuan_upah": 30800
   },
   {
@@ -1877,7 +1877,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Joint bimetal (120 - 95 mm²) + heat shrink",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 175000,
     "harga_satuan_upah": 30800
   },
   {
@@ -1886,7 +1886,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Joint bimetal (150-120 mm²) + heat shrink",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 145000,
     "harga_satuan_upah": 30800
   },
   {
@@ -1895,7 +1895,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Joint bimetal (185-150 mm²) + heat shrink",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 200000,
     "harga_satuan_upah": 30800
   },
   {
@@ -1904,7 +1904,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Cover Silicon Bushing Trafo TM atas",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 118000,
     "harga_satuan_upah": 16430
   },
   {
@@ -1913,7 +1913,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Cover Silicon Bushing Trafo TM samping",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 111000,
     "harga_satuan_upah": 16430
   },
   {
@@ -1922,7 +1922,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Cover Silicon Bushing Trafo TR atas",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 112000,
     "harga_satuan_upah": 16430
   },
   {
@@ -1931,7 +1931,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Cover Silicon Bushing Trafo TR samping",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 101000,
     "harga_satuan_upah": 16430
   },
   {
@@ -1940,7 +1940,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Cover Silicon Isolator Polymer",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 122000,
     "harga_satuan_upah": 16430
   },
   {
@@ -1949,7 +1949,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Extension Isolator Silicon",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 103000,
     "harga_satuan_upah": 16430
   },
   {
@@ -1958,7 +1958,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Belokan Isolator Silicone",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 122000,
     "harga_satuan_upah": 16430
   },
   {
@@ -1967,7 +1967,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Cover PVC Isolator",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 69000,
     "harga_satuan_upah": 16430
   },
   {
@@ -1976,7 +1976,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Cover Silicon FCO Atas",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 145000,
     "harga_satuan_upah": 16430
   },
   {
@@ -1985,7 +1985,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Cover Silicon FCO Bawah",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 135000,
     "harga_satuan_upah": 16430
   },
   {
@@ -1994,7 +1994,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Cover Silicon Arrester 2 Lubang",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 69000,
     "harga_satuan_upah": 16430
   },
   {
@@ -2003,7 +2003,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Cover Silicon Arrester 1 Lubang",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 75000,
     "harga_satuan_upah": 16430
   },
   {
@@ -2012,7 +2012,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Cover Strain Clamp",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 211500,
     "harga_satuan_upah": 16430
   },
   {
@@ -2021,7 +2021,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Cover Recloser",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 135000,
     "harga_satuan_upah": 16430
   },
   {
@@ -2030,7 +2030,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Perisai Binatang (Ijuk)",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 204500,
     "harga_satuan_upah": 19140
   },
   {
@@ -2039,7 +2039,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Galvanished Steel Wire 70 mm²",
     "satuan": "meter",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 33700,
     "harga_satuan_upah": 26030
   },
   {
@@ -2048,7 +2048,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Galvanished Steel Wire 50 mm²",
     "satuan": "meter",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 25500,
     "harga_satuan_upah": 26030
   },
   {
@@ -2057,7 +2057,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Galvanished Steel Wire 35 mm²",
     "satuan": "meter",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 21250,
     "harga_satuan_upah": 26030
   },
   {
@@ -2066,7 +2066,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Connection Clamp for Neutral MVTIC + Bolt & Nut M12x30mm",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 47700,
     "harga_satuan_upah": 26290
   },
   {
@@ -2075,7 +2075,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Pipa PVC Ø 6\"   Panjang 1 meter",
     "satuan": "batang",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 208500,
     "harga_satuan_upah": 24640
   },
   {
@@ -2084,7 +2084,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Pipa PVC Ø 4\"   Panjang 1 meter",
     "satuan": "batang",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 101500,
     "harga_satuan_upah": 24640
   },
   {
@@ -2093,7 +2093,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Suport Cable (Besi Siku) t 5mm 5 x 5 cm, T 80 cm 3 Lengan P 50 cm",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 535000,
     "harga_satuan_upah": 70410
   },
   {
@@ -2102,7 +2102,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Tray Kabel Type C Hot dip Galvanized,  L = 500 mm;  T = 100 mm;  P = 3 meter",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1655000,
     "harga_satuan_upah": 181110
   },
   {
@@ -2111,7 +2111,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Tray Kabel: Wall Bracket Hot dip Galvanized, T = 100 mm + Bolts + Nuts",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 94000,
     "harga_satuan_upah": 16430
   },
   {
@@ -2120,7 +2120,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Tray Kabel: Bracket Hot dip Galvanized, L = 500 mm + Bolts + Nuts",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 208500,
     "harga_satuan_upah": 16430
   },
   {
@@ -2129,7 +2129,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Tray Kabel: Bracket Mounting Hot dip Galvanized, L = 500 mm + Bolts + Nuts",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 138500,
     "harga_satuan_upah": 16430
   },
   {
@@ -2138,7 +2138,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Tray Kabel: Stand Plate Hot dip Galvanized, T= 100 mm + Bolts + Nuts",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 143500,
     "harga_satuan_upah": 16430
   },
   {
@@ -2147,7 +2147,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Tray Kabel: Hanger Clevis + Hanger Rod + Clamp U Hot dip Galvanized + Bolts + Nuts",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 89500,
     "harga_satuan_upah": 16430
   },
   {
@@ -2156,7 +2156,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Tray Kabel: Hanger Beam Hot dip Galvanized, L = 500 mm + Bolts + Nuts",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 125000,
     "harga_satuan_upah": 16430
   },
   {
@@ -2165,7 +2165,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Tray Kabel: Jointing Tray Type C Hot dip Galvanized, T = 100 mm + Bolts + Nuts",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 55700,
     "harga_satuan_upah": 16430
   },
   {
@@ -2174,7 +2174,7 @@
     "subsection": "MATERIAL NON UTAMA",
     "description": "Semen Konduktif (setara karcoal 1 pail @ 8,5 kg)",
     "satuan": "kg",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1250000,
     "harga_satuan_upah": 123220
   },
   {
@@ -2642,7 +2642,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Perlengkapan Drukschoor JTR Tiang Beton 9 / 200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1531510,
     "harga_satuan_upah": 364830
   },
   {
@@ -2651,7 +2651,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Perlengkapan Drukschoor JTM Tiang Beton 12 / 200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1934300,
     "harga_satuan_upah": 529130
   },
   {
@@ -2660,7 +2660,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Perlengkapan Drukschoor JTM Tiang Beton 12 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1934300,
     "harga_satuan_upah": 529130
   },
   {
@@ -2669,7 +2669,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Perlengkapan Drukschoor JTM Tiang Beton 13 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1934300,
     "harga_satuan_upah": 529130
   },
   {
@@ -2678,7 +2678,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Perlengkapan Drukschoor JTM Tiang Beton 14 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1934300,
     "harga_satuan_upah": 529130
   },
   {
@@ -2687,7 +2687,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Perlengkapan Drukschoor JTR Tiang Baja 7 /100",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1224460,
     "harga_satuan_upah": 291860
   },
   {
@@ -2696,7 +2696,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Perlengkapan Drukschoor JTR Tiang Baja 9 / 100",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1224460,
     "harga_satuan_upah": 364830
   },
   {
@@ -2705,7 +2705,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Perlengkapan Drukschoor JTR Tiang Baja 9 / 200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1333430,
     "harga_satuan_upah": 364830
   },
   {
@@ -2714,7 +2714,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Perlengkapan Drukschoor JTR Tiang Baja 11 / 200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1353550,
     "harga_satuan_upah": 404290
   },
   {
@@ -2723,7 +2723,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Perlengkapan Drukschoor JTM Tiang Baja 12 / 200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1673830,
     "harga_satuan_upah": 529130
   },
   {
@@ -2732,7 +2732,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Perlengkapan Drukschoor JTM Tiang Baja 12 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1781350,
     "harga_satuan_upah": 529130
   },
   {
@@ -2741,7 +2741,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Perlengkapan Drukschoor JTM Tiang Baja 13 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1781350,
     "harga_satuan_upah": 529130
   },
   {
@@ -2750,7 +2750,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Perlengkapan Drukschoor JTM Tiang Baja 14 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1955580,
     "harga_satuan_upah": 529130
   },
   {
@@ -2759,7 +2759,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Treckschoor Standar JTM Tiang Beton 14 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1912680,
     "harga_satuan_upah": 723210
   },
   {
@@ -2768,7 +2768,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Treckschoor Standar JTM Tiang Beton 13 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1873930,
     "harga_satuan_upah": 723210
   },
   {
@@ -2777,7 +2777,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Treckschoor Standar JTM Tiang Beton 12 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1835170,
     "harga_satuan_upah": 723210
   },
   {
@@ -2786,7 +2786,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Treckschoor Standar JTM Tiang Beton 12 / 200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1835170,
     "harga_satuan_upah": 723210
   },
   {
@@ -2795,7 +2795,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Treckschoor Standar JTR Tiang Beton 9 / 200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1553310,
     "harga_satuan_upah": 578570
   },
   {
@@ -2804,7 +2804,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Treckschoor Standar JTM Tiang Baja 14 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1912680,
     "harga_satuan_upah": 723210
   },
   {
@@ -2813,7 +2813,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Treckschoor Standar JTM Tiang Baja 13 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1835400,
     "harga_satuan_upah": 723210
   },
   {
@@ -2822,7 +2822,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Treckschoor Standar JTM Tiang Baja 12 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1796650,
     "harga_satuan_upah": 723210
   },
   {
@@ -2831,7 +2831,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Treckschoor Standar JTM Tiang Baja 12 / 200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1776520,
     "harga_satuan_upah": 723210
   },
   {
@@ -2840,7 +2840,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Treckshoor Standar JTR Tiang Baja 11 / 200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1591140,
     "harga_satuan_upah": 642850
   },
   {
@@ -2849,7 +2849,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Treckshoor Standar JTR Tiang Baja 9 / 200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1513630,
     "harga_satuan_upah": 578570
   },
   {
@@ -2858,7 +2858,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Treckshoor Standar JTR Tiang Baja 9 / 100",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1494370,
     "harga_satuan_upah": 578570
   },
   {
@@ -2867,7 +2867,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Treckshoor Standar JTR Tiang Baja 7 / 100",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1432610,
     "harga_satuan_upah": 483860
   },
   {
@@ -2876,7 +2876,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Treckschoor Tolak Pinggang JTM Tiang Beton 14 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 2801400,
     "harga_satuan_upah": 723210
   },
   {
@@ -2885,7 +2885,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Treckschoor Tolak Pinggang JTM Tiang Beton 13 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 2762650,
     "harga_satuan_upah": 723210
   },
   {
@@ -2894,7 +2894,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Treckschoor Tolak Pinggang JTM Tiang Beton 12 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 2723890,
     "harga_satuan_upah": 723210
   },
   {
@@ -2903,7 +2903,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Treckschoor Tolak Pinggang JTM Tiang Beton 12 / 200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 2723890,
     "harga_satuan_upah": 723210
   },
   {
@@ -2912,7 +2912,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Treckschoor Tolak Pinggang JTR Tiang Beton 9 / 200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 2429610,
     "harga_satuan_upah": 578570
   },
   {
@@ -2921,7 +2921,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Treckschoor Tolak Pinggang JTM Tiang Baja 14 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 2801400,
     "harga_satuan_upah": 723210
   },
   {
@@ -2930,7 +2930,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Treckschoor Tolak Pinggang JTM Tiang Baja 13 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 2687900,
     "harga_satuan_upah": 723210
   },
   {
@@ -2939,7 +2939,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Treckschoor Tolak Pinggang JTM Tiang Baja 12 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 2649140,
     "harga_satuan_upah": 723210
   },
   {
@@ -2948,7 +2948,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Treckschoor Tolak Pinggang JTM Tiang Baja 12 / 200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 2610040,
     "harga_satuan_upah": 723210
   },
   {
@@ -2957,7 +2957,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Treckschoor Tolak Pinggang JTR Tiang Baja 11 / 200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 2399940,
     "harga_satuan_upah": 642850
   },
   {
@@ -2966,7 +2966,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Treckschoor Tolak Pinggang JTR Tiang Baja 9 / 200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 2302300,
     "harga_satuan_upah": 578570
   },
   {
@@ -2975,7 +2975,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Treckschoor Tolak Pinggang JTR Tiang Baja 9 / 100",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 2263490,
     "harga_satuan_upah": 578570
   },
   {
@@ -2984,7 +2984,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Treckschoor Tolak Pinggang JTR Tiang Baja 7 / 100",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 2085930,
     "harga_satuan_upah": 483860
   },
   {
@@ -2993,7 +2993,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Kontramast Standar JTM Tiang Beton 14 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3376290,
     "harga_satuan_upah": 1157130
   },
   {
@@ -3002,7 +3002,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Kontramast Standar JTM Tiang Beton 13 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3243230,
     "harga_satuan_upah": 1157130
   },
   {
@@ -3011,7 +3011,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Kontramast Standar JTM Tiang Beton 12 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3204480,
     "harga_satuan_upah": 1157130
   },
   {
@@ -3020,7 +3020,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Kontramast Standar JTM Tiang Beton 12 / 200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3204480,
     "harga_satuan_upah": 1157130
   },
   {
@@ -3029,7 +3029,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Kontramast Standar JTR Tiang Beton 9 / 200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 2765060,
     "harga_satuan_upah": 964280
   },
   {
@@ -3038,7 +3038,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Kontramast Standar JTM Tiang Baja 14 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3376290,
     "harga_satuan_upah": 1157130
   },
   {
@@ -3047,7 +3047,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Kontramast Standar JTM Tiang Baja 13 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3161580,
     "harga_satuan_upah": 1157130
   },
   {
@@ -3056,7 +3056,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Kontramast Standar JTM Tiang Baja 12 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3080280,
     "harga_satuan_upah": 1157130
   },
   {
@@ -3065,7 +3065,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Kontramast Standar JTM Tiang Baja 12 / 200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3080280,
     "harga_satuan_upah": 1157130
   },
   {
@@ -3074,7 +3074,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Kontramast Standar JTR Tiang Baja 11 / 200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 2731020,
     "harga_satuan_upah": 804280
   },
   {
@@ -3083,7 +3083,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Kontramast Standar JTR Tiang Baja 9 / 200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 2653510,
     "harga_satuan_upah": 964280
   },
   {
@@ -3092,7 +3092,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Kontramast Standar JTR Tiang Baja 9 / 100",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 2614990,
     "harga_satuan_upah": 964280
   },
   {
@@ -3101,7 +3101,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Kontramast Standar JTR Tiang Baja 7 / 100",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 2576230,
     "harga_satuan_upah": 806430
   },
   {
@@ -3110,7 +3110,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Cross Arm Dudukan Cut Out di JTM (Tiang Penegang/Percabangan) - Tiang Beton",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 2065400,
     "harga_satuan_upah": 252700
   },
   {
@@ -3119,7 +3119,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Cross Arm Dudukan Cut Out di JTM (Tiang Penegang/Percabangan) - Tiang Baja 14 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 2071150,
     "harga_satuan_upah": 252700
   },
   {
@@ -3128,7 +3128,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Cross Arm Dudukan Cut Out di JTM (Tiang Penegang/Percabangan) - Tiang Baja 13 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 2005600,
     "harga_satuan_upah": 252700
   },
   {
@@ -3137,7 +3137,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Cross Arm Dudukan Cut Out di JTM (Tiang Penegang/Percabangan) - Tiang Baja 12 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 2005600,
     "harga_satuan_upah": 252700
   },
   {
@@ -3146,7 +3146,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Cross Arm Dudukan Cut Out di JTM (Tiang Penegang/Percabangan) - Tiang Baja 12 / 200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1971100,
     "harga_satuan_upah": 252700
   },
   {
@@ -3155,7 +3155,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Cross Arm Dudukan Arrester di JTM - Tiang Beton",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1078700,
     "harga_satuan_upah": 252700
   },
   {
@@ -3164,7 +3164,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Cross Arm Dudukan Arrester di JTM - Tiang Baja 14 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1164950,
     "harga_satuan_upah": 252700
   },
   {
@@ -3173,7 +3173,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Cross Arm Dudukan Arrester di JTM - Tiang Baja 13 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1142530,
     "harga_satuan_upah": 252700
   },
   {
@@ -3182,7 +3182,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Cross Arm Dudukan Arrester di JTM - Tiang Baja 12 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1142530,
     "harga_satuan_upah": 252700
   },
   {
@@ -3191,7 +3191,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Cross Arm Dudukan Arrester di JTM - Tiang Baja 12 / 200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1130450,
     "harga_satuan_upah": 252700
   },
   {
@@ -3200,7 +3200,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Asesoris Extension Pipa Galvanis untuk Ground Shield Wire (GSW) Tiang Beton",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1214860,
     "harga_satuan_upah": 243220
   },
   {
@@ -3209,7 +3209,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Asesoris Extension Pipa Galvanis untuk Ground Shield Wire (GSW) Tiang Baja 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1230960,
     "harga_satuan_upah": 243220
   },
   {
@@ -3218,7 +3218,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Asesoris Extension Pipa Galvanis untuk Ground Shield Wire (GSW) Tiang Baja 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1161960,
     "harga_satuan_upah": 243220
   },
   {
@@ -3227,7 +3227,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Asesoris Extension Pipa Galvanis untuk Ground Shield Wire (GSW) Tiang Baja 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1161960,
     "harga_satuan_upah": 243220
   },
   {
@@ -3236,7 +3236,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Asesoris Extension Pipa Galvanis untuk Ground Shield Wire (GSW) Tiang Baja 12/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1127460,
     "harga_satuan_upah": 243220
   },
   {
@@ -3245,7 +3245,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Penghalang Panjat JTM Tiang Beton",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 292100,
     "harga_satuan_upah": 30800
   },
   {
@@ -3254,7 +3254,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Penghalang Panjat JTM Tiang Baja 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 292100,
     "harga_satuan_upah": 30800
   },
   {
@@ -3263,7 +3263,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Penghalang Panjat JTM Tiang Baja 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 258180,
     "harga_satuan_upah": 30800
   },
   {
@@ -3272,7 +3272,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Penghalang Panjat JTM Tiang Baja 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 258180,
     "harga_satuan_upah": 30800
   },
   {
@@ -3281,7 +3281,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Penghalang Panjat JTM Tiang Baja 12/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 226550,
     "harga_satuan_upah": 30800
   },
   {
@@ -3290,7 +3290,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Tanda Kilat Kecil JTM Tiang Beton",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 400090,
     "harga_satuan_upah": 30800
   },
   {
@@ -3299,7 +3299,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Tanda Kilat Kecil JTM Tiang Baja 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 370760,
     "harga_satuan_upah": 30800
   },
   {
@@ -3308,7 +3308,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Tanda Kilat Kecil JTM Tiang Baja 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 334540,
     "harga_satuan_upah": 30800
   },
   {
@@ -3317,7 +3317,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Tanda Kilat Kecil JTM Tiang Baja 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 334540,
     "harga_satuan_upah": 30800
   },
   {
@@ -3326,7 +3326,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Tanda Kilat Kecil JTM Tiang Baja 12/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 315560,
     "harga_satuan_upah": 30800
   },
   {
@@ -3335,7 +3335,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Ferlenk Stuck (Pipa)",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 816500,
     "harga_satuan_upah": 123220
   },
   {
@@ -3344,7 +3344,7 @@
     "subsection": "KONSTRUKSI PENOPANG TIANG & KELENGKAPANNYA",
     "description": "Ferlenk Stuck (Cross Arm)",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 2249400,
     "harga_satuan_upah": 203750
   },
   {
@@ -3353,7 +3353,7 @@
     "subsection": "SALURAN UDARA TEGANGAN MENENGAH (SUTM)",
     "description": "Cross Arm Type A1  UNP 100  Balance - Tiang Beton",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1794860,
     "harga_satuan_upah": 252700
   },
   {
@@ -3362,7 +3362,7 @@
     "subsection": "SALURAN UDARA TEGANGAN MENENGAH (SUTM)",
     "description": "Cross Arm Type A1  UNP 100  Balance - Tiang Baja 14 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1815560,
     "harga_satuan_upah": 252700
   },
   {
@@ -3371,7 +3371,7 @@
     "subsection": "SALURAN UDARA TEGANGAN MENENGAH (SUTM)",
     "description": "Cross Arm Type A1  UNP 100  Balance - Tiang Baja 13 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1754610,
     "harga_satuan_upah": 252700
   },
   {
@@ -3380,7 +3380,7 @@
     "subsection": "SALURAN UDARA TEGANGAN MENENGAH (SUTM)",
     "description": "Cross Arm Type A1  UNP 100  Balance - Tiang Baja 12 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1754610,
     "harga_satuan_upah": 252700
   },
   {
@@ -3389,7 +3389,7 @@
     "subsection": "SALURAN UDARA TEGANGAN MENENGAH (SUTM)",
     "description": "Cross Arm Type A1  UNP 100  Balance - Tiang Baja 12 / 200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1722410,
     "harga_satuan_upah": 252700
   },
   {
@@ -3398,7 +3398,7 @@
     "subsection": "SALURAN UDARA TEGANGAN MENENGAH (SUTM)",
     "description": "Cross Arm Type A1  UNP 100  Unbalance - Tiang Beton",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1687910,
     "harga_satuan_upah": 252700
   },
   {
@@ -3407,7 +3407,7 @@
     "subsection": "SALURAN UDARA TEGANGAN MENENGAH (SUTM)",
     "description": "Cross Arm Type A1  UNP 100  Unbalance - Tiang Baja 14 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1676410,
     "harga_satuan_upah": 252700
   },
   {
@@ -3416,7 +3416,7 @@
     "subsection": "SALURAN UDARA TEGANGAN MENENGAH (SUTM)",
     "description": "Cross Arm Type A1  UNP 100  Unbalance - Tiang Baja 13 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1615460,
     "harga_satuan_upah": 252700
   },
   {
@@ -3425,7 +3425,7 @@
     "subsection": "SALURAN UDARA TEGANGAN MENENGAH (SUTM)",
     "description": "Cross Arm Type A1  UNP 100  Unbalance - Tiang Baja 12 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1615460,
     "harga_satuan_upah": 252700
   },
   {
@@ -3434,7 +3434,7 @@
     "subsection": "SALURAN UDARA TEGANGAN MENENGAH (SUTM)",
     "description": "Cross Arm Type A1  UNP 100  Unbalance - Tiang Baja 12 / 200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1583260,
     "harga_satuan_upah": 252700
   },
   {
@@ -3443,7 +3443,7 @@
     "subsection": "SALURAN UDARA TEGANGAN MENENGAH (SUTM)",
     "description": "Cross Arm Type A2  UNP 100  Balance - Tiang Beton",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3519290,
     "harga_satuan_upah": 364830
   },
   {
@@ -3452,7 +3452,7 @@
     "subsection": "SALURAN UDARA TEGANGAN MENENGAH (SUTM)",
     "description": "Cross Arm Type A2  UNP 100  Balance - Tiang Baja 14 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3545740,
     "harga_satuan_upah": 364830
   },
   {
@@ -3461,7 +3461,7 @@
     "subsection": "SALURAN UDARA TEGANGAN MENENGAH (SUTM)",
     "description": "Cross Arm Type A2  UNP 100  Balance - Tiang Baja 13 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3473290,
     "harga_satuan_upah": 364830
   },
   {
@@ -3470,7 +3470,7 @@
     "subsection": "SALURAN UDARA TEGANGAN MENENGAH (SUTM)",
     "description": "Cross Arm Type A2  UNP 100  Balance - Tiang Baja 12 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3473290,
     "harga_satuan_upah": 364830
   },
   {
@@ -3479,7 +3479,7 @@
     "subsection": "SALURAN UDARA TEGANGAN MENENGAH (SUTM)",
     "description": "Cross Arm Type A2  UNP 100  Balance - Tiang Baja 12 / 200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3435340,
     "harga_satuan_upah": 364830
   },
   {
@@ -3488,7 +3488,7 @@
     "subsection": "SALURAN UDARA TEGANGAN MENENGAH (SUTM)",
     "description": "Cross Arm Type A3  UNP 100  - Tiang Beton",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3519290,
     "harga_satuan_upah": 364830
   },
   {
@@ -3497,7 +3497,7 @@
     "subsection": "SALURAN UDARA TEGANGAN MENENGAH (SUTM)",
     "description": "Cross Arm Type A3  UNP 100  - Tiang Baja 14 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3545740,
     "harga_satuan_upah": 364830
   },
   {
@@ -3506,7 +3506,7 @@
     "subsection": "SALURAN UDARA TEGANGAN MENENGAH (SUTM)",
     "description": "Cross Arm Type A3  UNP 100  - Tiang Baja 13 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3473290,
     "harga_satuan_upah": 364830
   },
   {
@@ -3515,7 +3515,7 @@
     "subsection": "SALURAN UDARA TEGANGAN MENENGAH (SUTM)",
     "description": "Cross Arm Type A3  UNP 100  - Tiang Baja 12 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3473290,
     "harga_satuan_upah": 364830
   },
   {
@@ -3524,7 +3524,7 @@
     "subsection": "SALURAN UDARA TEGANGAN MENENGAH (SUTM)",
     "description": "Cross Arm Type A3  UNP 100  - Tiang Baja 12 / 200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3435340,
     "harga_satuan_upah": 364830
   },
   {
@@ -3533,7 +3533,7 @@
     "subsection": "SALURAN UDARA TEGANGAN MENENGAH (SUTM)",
     "description": "Cross Arm Type B3 UNP 100 (Segitiga / Jarak Sangat Jauh) - Tiang Beton",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 6586050,
     "harga_satuan_upah": 595970
   },
   {
@@ -3542,7 +3542,7 @@
     "subsection": "SALURAN UDARA TEGANGAN MENENGAH (SUTM)",
     "description": "Cross Arm Type B3  UNP 100 (Segitiga / Jarak Sangat Jauh) - Tiang Baja 14 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 6652750,
     "harga_satuan_upah": 595970
   },
   {
@@ -3551,7 +3551,7 @@
     "subsection": "SALURAN UDARA TEGANGAN MENENGAH (SUTM)",
     "description": "Cross Arm Type B3 UNP 100 (Segitiga / Jarak Sangat Jauh) - Tiang Baja 13 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 6517050,
     "harga_satuan_upah": 595970
   },
   {
@@ -3560,7 +3560,7 @@
     "subsection": "SALURAN UDARA TEGANGAN MENENGAH (SUTM)",
     "description": "Cross Arm Type B3 UNP 100 (Segitiga / Jarak Sangat Jauh) - Tiang Baja 12 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 6517050,
     "harga_satuan_upah": 595970
   },
   {
@@ -3569,7 +3569,7 @@
     "subsection": "SALURAN UDARA TEGANGAN MENENGAH (SUTM)",
     "description": "Cross Arm Type B3 UNP 100 (Segitiga / Jarak Sangat Jauh) - Tiang Baja 12 / 200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 6445750,
     "harga_satuan_upah": 595970
   },
   {
@@ -3578,7 +3578,7 @@
     "subsection": "SALURAN UDARA TEGANGAN MENENGAH (SUTM)",
     "description": "Cross Arm Type B3 UNP 100 (Sejajar / Jarak Cukup Jauh) - Tiang Beton",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3715650,
     "harga_satuan_upah": 510830
   },
   {
@@ -3587,7 +3587,7 @@
     "subsection": "SALURAN UDARA TEGANGAN MENENGAH (SUTM)",
     "description": "Cross Arm Type B3  UNP 100 (Sejajar / Jarak Cukup Jauh) - Tiang Baja 14 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3749000,
     "harga_satuan_upah": 510830
   },
   {
@@ -3596,7 +3596,7 @@
     "subsection": "SALURAN UDARA TEGANGAN MENENGAH (SUTM)",
     "description": "Cross Arm Type B3 UNP 100 (Sejajar / Jarak Cukup Jauh) - Tiang Baja 13 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3681150,
     "harga_satuan_upah": 510830
   },
   {
@@ -3605,7 +3605,7 @@
     "subsection": "SALURAN UDARA TEGANGAN MENENGAH (SUTM)",
     "description": "Cross Arm Type B3 UNP 100 (Sejajar / Jarak Cukup Jauh) - Tiang Baja 12 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3681150,
     "harga_satuan_upah": 510830
   },
   {
@@ -3614,7 +3614,7 @@
     "subsection": "SALURAN UDARA TEGANGAN MENENGAH (SUTM)",
     "description": "Cross Arm Type B3 UNP 100 (Sejajar / Jarak Cukup Jauh) - Tiang Baja 12 / 200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3645500,
     "harga_satuan_upah": 510830
   },
   {
@@ -3623,7 +3623,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Suspension Assembly MVTIC Tiang Beton",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 383530,
     "harga_satuan_upah": 178150
   },
   {
@@ -3632,7 +3632,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Suspension Assembly MVTIC Tiang Baja 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 404800,
     "harga_satuan_upah": 178150
   },
   {
@@ -3641,7 +3641,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Suspension Assembly MVTIC Tiang Baja 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 361680,
     "harga_satuan_upah": 178150
   },
   {
@@ -3650,7 +3650,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Suspension Assembly MVTIC Tiang Baja 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 361680,
     "harga_satuan_upah": 178150
   },
   {
@@ -3659,7 +3659,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Suspension Assembly MVTIC Tiang Baja 12/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 339250,
     "harga_satuan_upah": 178150
   },
   {
@@ -3668,7 +3668,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Large Angle Assembly MVTIC 95mm² Tiang Beton",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1232500,
     "harga_satuan_upah": 222680
   },
   {
@@ -3677,7 +3677,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Large Angle Assembly MVTIC 95mm² Tiang Baja 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1253780,
     "harga_satuan_upah": 222680
   },
   {
@@ -3686,7 +3686,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Large Angle Assembly MVTIC 95mm² Tiang Baja 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1210650,
     "harga_satuan_upah": 222680
   },
   {
@@ -3695,7 +3695,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Large Angle Assembly MVTIC 95mm² Tiang Baja 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1210650,
     "harga_satuan_upah": 222680
   },
   {
@@ -3704,7 +3704,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Large Angle Assembly MVTIC 95mm² Tiang Baja 12/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1188230,
     "harga_satuan_upah": 222680
   },
   {
@@ -3713,7 +3713,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Large Angle Assembly MVTIC 150mm² Tiang Beton",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1289080,
     "harga_satuan_upah": 222680
   },
   {
@@ -3722,7 +3722,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Large Angle Assembly MVTIC 150mm² Tiang Baja 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1310360,
     "harga_satuan_upah": 222680
   },
   {
@@ -3731,7 +3731,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Large Angle Assembly MVTIC 150mm² Tiang Baja 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1267230,
     "harga_satuan_upah": 222680
   },
   {
@@ -3740,7 +3740,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Large Angle Assembly MVTIC 150mm² Tiang Baja 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1267230,
     "harga_satuan_upah": 222680
   },
   {
@@ -3749,7 +3749,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Large Angle Assembly MVTIC 150mm² Tiang Baja 12/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1244810,
     "harga_satuan_upah": 222680
   },
   {
@@ -3758,7 +3758,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Large Angle Assembly MVTIC 240mm² Tiang Beton",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1511810,
     "harga_satuan_upah": 222680
   },
   {
@@ -3767,7 +3767,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Large Angle Assembly MVTIC 240mm² Tiang Baja 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1533090,
     "harga_satuan_upah": 222680
   },
   {
@@ -3776,7 +3776,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Large Angle Assembly MVTIC 240mm² Tiang Baja 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1489960,
     "harga_satuan_upah": 222680
   },
   {
@@ -3785,7 +3785,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Large Angle Assembly MVTIC 240mm² Tiang Baja 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1489960,
     "harga_satuan_upah": 222680
   },
   {
@@ -3794,7 +3794,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Large Angle Assembly MVTIC 240mm² Tiang Baja 12/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1467540,
     "harga_satuan_upah": 222680
   },
   {
@@ -3803,7 +3803,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Dead End Assembly MVTIC 95mm² Tiang Beton",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1198000,
     "harga_satuan_upah": 209580
   },
   {
@@ -3812,7 +3812,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Dead End Assembly MVTIC 95mm² Tiang Baja 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1216980,
     "harga_satuan_upah": 209580
   },
   {
@@ -3821,7 +3821,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Dead End Assembly MVTIC 95mm² Tiang Baja 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1178450,
     "harga_satuan_upah": 209580
   },
   {
@@ -3830,7 +3830,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Dead End Assembly MVTIC 95mm² Tiang Baja 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1178450,
     "harga_satuan_upah": 209580
   },
   {
@@ -3839,7 +3839,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Dead End Assembly MVTIC 95mm² Tiang Baja 12/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1158330,
     "harga_satuan_upah": 209580
   },
   {
@@ -3848,7 +3848,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Dead End Assembly MVTIC 150mm² Tiang Beton",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1254580,
     "harga_satuan_upah": 209580
   },
   {
@@ -3857,7 +3857,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Dead End Assembly MVTIC 150mm² Tiang Baja 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1273560,
     "harga_satuan_upah": 209580
   },
   {
@@ -3866,7 +3866,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Dead End Assembly MVTIC 150mm² Tiang Baja 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1235030,
     "harga_satuan_upah": 209580
   },
   {
@@ -3875,7 +3875,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Dead End Assembly MVTIC 150mm² Tiang Baja 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1235030,
     "harga_satuan_upah": 209580
   },
   {
@@ -3884,7 +3884,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Dead End Assembly MVTIC 150mm² Tiang Baja 12/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1214910,
     "harga_satuan_upah": 209580
   },
   {
@@ -3893,7 +3893,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Dead End Assembly MVTIC 240mm² Tiang Beton",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1477310,
     "harga_satuan_upah": 209580
   },
   {
@@ -3902,7 +3902,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Dead End Assembly MVTIC 240mm² Tiang Baja 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1496290,
     "harga_satuan_upah": 209580
   },
   {
@@ -3911,7 +3911,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Dead End Assembly MVTIC 240mm² Tiang Baja 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1457760,
     "harga_satuan_upah": 209580
   },
   {
@@ -3920,7 +3920,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Dead End Assembly MVTIC 240mm² Tiang Baja 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1457760,
     "harga_satuan_upah": 209580
   },
   {
@@ -3929,7 +3929,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Dead End Assembly MVTIC 240mm² Tiang Baja 12/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1437640,
     "harga_satuan_upah": 209580
   },
   {
@@ -3938,7 +3938,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Asesoris Tiang Penggantung Lurus sd 15º MVTIC - (Wire Hunger Ass.) Single Tiang Beton",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 462300,
     "harga_satuan_upah": 178150
   },
   {
@@ -3947,7 +3947,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Asesoris Tiang Penggantung Lurus sd 15º MVTIC - (Wire Hunger Ass.) Single Tiang Baja 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 483580,
     "harga_satuan_upah": 178150
   },
   {
@@ -3956,7 +3956,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Asesoris Tiang Penggantung Lurus sd 15º MVTIC - (Wire Hunger Ass.) Single Tiang Baja 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 440450,
     "harga_satuan_upah": 178150
   },
   {
@@ -3965,7 +3965,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Asesoris Tiang Penggantung Lurus sd 15º MVTIC - (Wire Hunger Ass.) Single Tiang Baja 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 440450,
     "harga_satuan_upah": 178150
   },
   {
@@ -3974,7 +3974,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Asesoris Tiang Penggantung Lurus sd 15º MVTIC - (Wire Hunger Ass.) Single Tiang Baja 12/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 418030,
     "harga_satuan_upah": 178150
   },
   {
@@ -3983,7 +3983,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Asesoris Tiang Penggantung Sudut >15º MVTIC -  (Wire Hunger Ass.) Single Tiang Beton",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 708400,
     "harga_satuan_upah": 178150
   },
   {
@@ -3992,7 +3992,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Asesoris Tiang Penggantung Sudut >15º MVTIC -  (Wire Hunger Ass.) Single Tiang Baja 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 729680,
     "harga_satuan_upah": 178150
   },
   {
@@ -4001,7 +4001,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Asesoris Tiang Penggantung Sudut >15º MVTIC -  (Wire Hunger Ass.) Single Tiang Baja 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 686550,
     "harga_satuan_upah": 178150
   },
   {
@@ -4010,7 +4010,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Asesoris Tiang Penggantung Sudut >15º MVTIC -  (Wire Hunger Ass.) Single Tiang Baja 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 686550,
     "harga_satuan_upah": 178150
   },
   {
@@ -4019,7 +4019,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Asesoris Tiang Penggantung Sudut >15º MVTIC -  (Wire Hunger Ass.) Single Tiang Baja 12/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 664130,
     "harga_satuan_upah": 178150
   },
   {
@@ -4028,7 +4028,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Asesoris Tiang Penggantung Lurus sd 15º MVTIC - (Wire Hunger Ass.) Double Tiang Beton",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 626750,
     "harga_satuan_upah": 222680
   },
   {
@@ -4037,7 +4037,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Asesoris Tiang Penggantung Lurus sd 15º MVTIC - (Wire Hunger Ass.) Double Tiang Baja 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 648030,
     "harga_satuan_upah": 222680
   },
   {
@@ -4046,7 +4046,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Asesoris Tiang Penggantung Lurus sd 15º MVTIC - (Wire Hunger Ass.) Double Tiang Baja 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 604900,
     "harga_satuan_upah": 222680
   },
   {
@@ -4055,7 +4055,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Asesoris Tiang Penggantung Lurus sd 15º MVTIC - (Wire Hunger Ass.) Double Tiang Baja 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 604900,
     "harga_satuan_upah": 222680
   },
   {
@@ -4064,7 +4064,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Asesoris Tiang Penggantung Lurus sd 15º MVTIC - (Wire Hunger Ass.) Double Tiang Baja 12/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 582480,
     "harga_satuan_upah": 222680
   },
   {
@@ -4073,7 +4073,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Asesoris Tiang Penggantung Sudut >15º MVTIC -  (Wire Hunger Ass.) Double Tiang Beton",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1118950,
     "harga_satuan_upah": 222680
   },
   {
@@ -4082,7 +4082,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Asesoris Tiang Penggantung Sudut >15º MVTIC -  (Wire Hunger Ass.) Double Tiang Baja 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1140230,
     "harga_satuan_upah": 222680
   },
   {
@@ -4091,7 +4091,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Asesoris Tiang Penggantung Sudut >15º MVTIC -  (Wire Hunger Ass.) Double Tiang Baja 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1097100,
     "harga_satuan_upah": 222680
   },
   {
@@ -4100,7 +4100,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Asesoris Tiang Penggantung Sudut >15º MVTIC -  (Wire Hunger Ass.) Double Tiang Baja 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1097100,
     "harga_satuan_upah": 222680
   },
   {
@@ -4109,7 +4109,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Asesoris Tiang Penggantung Sudut >15º MVTIC -  (Wire Hunger Ass.) Double Tiang Baja 12/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1074680,
     "harga_satuan_upah": 222680
   },
   {
@@ -4118,7 +4118,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Asesoris Dudukan Sambungan (Jointing) MVTIC 95mm² Tiang Beton",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3646350,
     "harga_satuan_upah": 324900
   },
   {
@@ -4127,7 +4127,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Asesoris Dudukan Sambungan (Jointing) MVTIC 95mm² Tiang Baja 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3667630,
     "harga_satuan_upah": 324900
   },
   {
@@ -4136,7 +4136,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Asesoris Dudukan Sambungan (Jointing) MVTIC 95mm² Tiang Baja 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3581380,
     "harga_satuan_upah": 324900
   },
   {
@@ -4145,7 +4145,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Asesoris Dudukan Sambungan (Jointing) MVTIC 95mm² Tiang Baja 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3581380,
     "harga_satuan_upah": 324900
   },
   {
@@ -4154,7 +4154,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Asesoris Dudukan Sambungan (Jointing) MVTIC 95mm² Tiang Baja 12/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3536530,
     "harga_satuan_upah": 324900
   },
   {
@@ -4163,7 +4163,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Asesoris Dudukan Sambungan (Jointing) MVTIC 150mm² Tiang Beton",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3702930,
     "harga_satuan_upah": 324900
   },
   {
@@ -4172,7 +4172,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Asesoris Dudukan Sambungan (Jointing) MVTIC 150mm² Tiang Baja 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3724210,
     "harga_satuan_upah": 324900
   },
   {
@@ -4181,7 +4181,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Asesoris Dudukan Sambungan (Jointing) MVTIC 150mm² Tiang Baja 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3637960,
     "harga_satuan_upah": 324900
   },
   {
@@ -4190,7 +4190,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Asesoris Dudukan Sambungan (Jointing) MVTIC 150mm² Tiang Baja 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3637960,
     "harga_satuan_upah": 324900
   },
   {
@@ -4199,7 +4199,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Asesoris Dudukan Sambungan (Jointing) MVTIC 150mm² Tiang Baja 12/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3593110,
     "harga_satuan_upah": 324900
   },
   {
@@ -4208,7 +4208,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Asesoris Dudukan Sambungan (Jointing) MVTIC 240mm² Tiang Beton",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3925660,
     "harga_satuan_upah": 324900
   },
   {
@@ -4217,7 +4217,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Asesoris Dudukan Sambungan (Jointing) MVTIC 240mm² Tiang Baja 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3946940,
     "harga_satuan_upah": 324900
   },
   {
@@ -4226,7 +4226,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Asesoris Dudukan Sambungan (Jointing) MVTIC 240mm² Tiang Baja 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3860690,
     "harga_satuan_upah": 324900
   },
   {
@@ -4235,7 +4235,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Asesoris Dudukan Sambungan (Jointing) MVTIC 240mm² Tiang Baja 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3860690,
     "harga_satuan_upah": 324900
   },
   {
@@ -4244,7 +4244,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Asesoris Dudukan Sambungan (Jointing) MVTIC 240mm² Tiang Baja 12/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3815840,
     "harga_satuan_upah": 324900
   },
   {
@@ -4253,7 +4253,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Asesoris Dudukan Sambungan (Terminasi) MVTIC 95mm² Tiang Beton",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 5231930,
     "harga_satuan_upah": 379060
   },
   {
@@ -4262,7 +4262,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Asesoris Dudukan Sambungan (Terminasi) MVTIC 95mm² Tiang Baja 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 5258950,
     "harga_satuan_upah": 379060
   },
   {
@@ -4271,7 +4271,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Asesoris Dudukan Sambungan (Terminasi) MVTIC 95mm² Tiang Baja 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 5098530,
     "harga_satuan_upah": 379060
   },
   {
@@ -4280,7 +4280,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Asesoris Dudukan Sambungan (Terminasi) MVTIC 95mm² Tiang Baja 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 5098530,
     "harga_satuan_upah": 379060
   },
   {
@@ -4289,7 +4289,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Asesoris Dudukan Sambungan (Terminasi) MVTIC 95mm² Tiang Baja 12/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 5017450,
     "harga_satuan_upah": 379060
   },
   {
@@ -4298,7 +4298,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Asesoris Dudukan Sambungan (Terminasi) MVTIC 150mm² Tiang Beton",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 5376830,
     "harga_satuan_upah": 379060
   },
   {
@@ -4307,7 +4307,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Asesoris Dudukan Sambungan (Terminasi) MVTIC 150mm² Tiang Baja 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 5406150,
     "harga_satuan_upah": 379060
   },
   {
@@ -4316,7 +4316,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Asesoris Dudukan Sambungan (Terminasi) MVTIC 150mm² Tiang Baja 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 5231930,
     "harga_satuan_upah": 379060
   },
   {
@@ -4325,7 +4325,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Asesoris Dudukan Sambungan (Terminasi) MVTIC 150mm² Tiang Baja 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 5231930,
     "harga_satuan_upah": 379060
   },
   {
@@ -4334,7 +4334,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Asesoris Dudukan Sambungan (Terminasi) MVTIC 150mm² Tiang Baja 12/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 5141650,
     "harga_satuan_upah": 379060
   },
   {
@@ -4343,7 +4343,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Asesoris Dudukan Sambungan (Terminasi) MVTIC 240mm² Tiang Beton",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 5694370,
     "harga_satuan_upah": 379060
   },
   {
@@ -4352,7 +4352,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Asesoris Dudukan Sambungan (Terminasi) MVTIC 240mm² Tiang Baja 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 5732190,
     "harga_satuan_upah": 379060
   },
   {
@@ -4361,7 +4361,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Asesoris Dudukan Sambungan (Terminasi) MVTIC 240mm² Tiang Baja 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 5494620,
     "harga_satuan_upah": 379060
   },
   {
@@ -4370,7 +4370,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Asesoris Dudukan Sambungan (Terminasi) MVTIC 240mm² Tiang Baja 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 5494620,
     "harga_satuan_upah": 379060
   },
   {
@@ -4379,7 +4379,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN MENENGAH (SKUTM)",
     "description": "Asesoris Dudukan Sambungan (Terminasi) MVTIC 240mm² Tiang Baja 12/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 5374970,
     "harga_satuan_upah": 379060
   },
   {
@@ -4388,7 +4388,7 @@
     "subsection": "SALURAN KABEL TANAH TEGANGAN MENENGAH (SKTM)",
     "description": "Asesoris Riser Pole (Tiang Awal/Kabel Naik) SKTM 95mm² - Tiang Beton",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3432750,
     "harga_satuan_upah": 324900
   },
   {
@@ -4397,7 +4397,7 @@
     "subsection": "SALURAN KABEL TANAH TEGANGAN MENENGAH (SKTM)",
     "description": "Asesoris Riser Pole (Tiang Awal/Kabel Naik) SKTM 95mm² - Tiang Baja 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3415500,
     "harga_satuan_upah": 324900
   },
   {
@@ -4406,7 +4406,7 @@
     "subsection": "SALURAN KABEL TANAH TEGANGAN MENENGAH (SKTM)",
     "description": "Asesoris Riser Pole (Tiang Awal/Kabel Naik) SKTM 95mm² - Tiang Baja 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3300500,
     "harga_satuan_upah": 324900
   },
   {
@@ -4415,7 +4415,7 @@
     "subsection": "SALURAN KABEL TANAH TEGANGAN MENENGAH (SKTM)",
     "description": "Asesoris Riser Pole (Tiang Awal/Kabel Naik) SKTM 95mm² - Tiang Baja 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3300500,
     "harga_satuan_upah": 324900
   },
   {
@@ -4424,7 +4424,7 @@
     "subsection": "SALURAN KABEL TANAH TEGANGAN MENENGAH (SKTM)",
     "description": "Asesoris Riser Pole (Tiang Awal/Kabel Naik) SKTM 95mm² - Tiang Baja 12/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3237250,
     "harga_satuan_upah": 324900
   },
   {
@@ -4433,7 +4433,7 @@
     "subsection": "SALURAN KABEL TANAH TEGANGAN MENENGAH (SKTM)",
     "description": "Asesoris Riser Pole (Tiang Awal/Kabel Naik) SKTM 120mm² - Tiang Beton",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 4005620,
     "harga_satuan_upah": 324900
   },
   {
@@ -4442,7 +4442,7 @@
     "subsection": "SALURAN KABEL TANAH TEGANGAN MENENGAH (SKTM)",
     "description": "Asesoris Riser Pole (Tiang Awal/Kabel Naik) SKTM 120mm² - Tiang Baja 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3988370,
     "harga_satuan_upah": 324900
   },
   {
@@ -4451,7 +4451,7 @@
     "subsection": "SALURAN KABEL TANAH TEGANGAN MENENGAH (SKTM)",
     "description": "Asesoris Riser Pole (Tiang Awal/Kabel Naik) SKTM 120mm² - Tiang Baja 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3873370,
     "harga_satuan_upah": 324900
   },
   {
@@ -4460,7 +4460,7 @@
     "subsection": "SALURAN KABEL TANAH TEGANGAN MENENGAH (SKTM)",
     "description": "Asesoris Riser Pole (Tiang Awal/Kabel Naik) SKTM 120mm² - Tiang Baja 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3873370,
     "harga_satuan_upah": 324900
   },
   {
@@ -4469,7 +4469,7 @@
     "subsection": "SALURAN KABEL TANAH TEGANGAN MENENGAH (SKTM)",
     "description": "Asesoris Riser Pole (Tiang Awal/Kabel Naik) SKTM 120mm² - Tiang Baja 12/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3810120,
     "harga_satuan_upah": 324900
   },
   {
@@ -4478,7 +4478,7 @@
     "subsection": "SALURAN KABEL TANAH TEGANGAN MENENGAH (SKTM)",
     "description": "Asesoris Riser Pole (Tiang Awal/Kabel Naik) SKTM 150mm² - Tiang Beton",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 4794210,
     "harga_satuan_upah": 324900
   },
   {
@@ -4487,7 +4487,7 @@
     "subsection": "SALURAN KABEL TANAH TEGANGAN MENENGAH (SKTM)",
     "description": "Asesoris Riser Pole (Tiang Awal/Kabel Naik) SKTM 150mm² - Tiang Baja 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 4773510,
     "harga_satuan_upah": 324900
   },
   {
@@ -4496,7 +4496,7 @@
     "subsection": "SALURAN KABEL TANAH TEGANGAN MENENGAH (SKTM)",
     "description": "Asesoris Riser Pole (Tiang Awal/Kabel Naik) SKTM 150mm² - Tiang Baja 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 4619410,
     "harga_satuan_upah": 324900
   },
   {
@@ -4505,7 +4505,7 @@
     "subsection": "SALURAN KABEL TANAH TEGANGAN MENENGAH (SKTM)",
     "description": "Asesoris Riser Pole (Tiang Awal/Kabel Naik) SKTM 150mm² - Tiang Baja 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 4619410,
     "harga_satuan_upah": 324900
   },
   {
@@ -4514,7 +4514,7 @@
     "subsection": "SALURAN KABEL TANAH TEGANGAN MENENGAH (SKTM)",
     "description": "Asesoris Riser Pole (Tiang Awal/Kabel Naik) SKTM 150mm² - Tiang Baja 12/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 4521660,
     "harga_satuan_upah": 324900
   },
   {
@@ -4550,7 +4550,7 @@
     "subsection": "SALURAN KABEL TANAH TEGANGAN MENENGAH (SKTM)",
     "description": "Pengurugan pasir jalur Kabel SKTM",
     "satuan": "m³",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 445500,
     "harga_satuan_upah": 698630
   },
   {
@@ -4568,7 +4568,7 @@
     "subsection": "SALURAN KABEL TANAH TEGANGAN MENENGAH (SKTM)",
     "description": "Pelindung Kabel Tanah TM",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 164740,
     "harga_satuan_upah": 20380
   },
   {
@@ -4577,7 +4577,7 @@
     "subsection": "SALURAN KABEL TANAH TEGANGAN MENENGAH (SKTM)",
     "description": "Patok Beton tanda kabel tanah pada\r\nTanah/Rumput",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 144800,
     "harga_satuan_upah": 19710
   },
   {
@@ -4586,7 +4586,7 @@
     "subsection": "SALURAN KABEL TANAH TEGANGAN MENENGAH (SKTM)",
     "description": "Patok Beton tanda kabel tanah di\r\nTrotoar/Jalan",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 139500,
     "harga_satuan_upah": 19710
   },
   {
@@ -4595,7 +4595,7 @@
     "subsection": "SALURAN KABEL TANAH TEGANGAN MENENGAH (SKTM)",
     "description": "Gorong-gorong Kabel Tanah TM (Ducting)",
     "satuan": "meter",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 2945610,
     "harga_satuan_upah": 108670
   },
   {
@@ -4604,7 +4604,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Cross Arm Dudukan Cut Out di JTM / Gardu 1 Tiang - Tiang Beton",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 2065400,
     "harga_satuan_upah": 252700
   },
   {
@@ -4613,7 +4613,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Cross Arm Dudukan Cut Out di JTM / Gardu 1 Tiang - Tiang Baja 14 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 2071150,
     "harga_satuan_upah": 252700
   },
   {
@@ -4622,7 +4622,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Cross Arm Dudukan Cut Out di JTM / Gardu 1 Tiang - Tiang Baja 13 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 2005600,
     "harga_satuan_upah": 252700
   },
   {
@@ -4631,7 +4631,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Cross Arm Dudukan Cut Out di JTM / Gardu 1 Tiang - Tiang Baja 12 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 2005600,
     "harga_satuan_upah": 252700
   },
   {
@@ -4640,7 +4640,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Cross Arm Dudukan Cut Out di JTM / Gardu 1 Tiang - Tiang Baja 12 / 200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1971100,
     "harga_satuan_upah": 252700
   },
   {
@@ -4649,7 +4649,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Cross Arm Dudukan Cut Out di Gardu 2 Tiang - Tiang Beton",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1237400,
     "harga_satuan_upah": 379060
   },
   {
@@ -4658,7 +4658,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Cross Arm Dudukan Cut Out di Gardu 2 Tiang - Tiang Baja 14 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1248900,
     "harga_satuan_upah": 379060
   },
   {
@@ -4667,7 +4667,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Cross Arm Dudukan Cut Out di Gardu 2 Tiang  - Tiang Baja 13 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1204050,
     "harga_satuan_upah": 379060
   },
   {
@@ -4676,7 +4676,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Cross Arm Dudukan Cut Out di Gardu 2 Tiang  - Tiang Baja 12 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1204050,
     "harga_satuan_upah": 379060
   },
   {
@@ -4685,7 +4685,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Cross Arm Dudukan Cut Out di Gardu 2 Tiang  - Tiang Baja 12 / 200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1179900,
     "harga_satuan_upah": 379060
   },
   {
@@ -4694,7 +4694,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Cross Arm Dudukan Arrester di JTM / Gardu 1 Tiang - Tiang Beton",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1084450,
     "harga_satuan_upah": 252700
   },
   {
@@ -4703,7 +4703,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Cross Arm Dudukan Arrester di JTM / Gardu 1 Tiang - Tiang Baja 14 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1084450,
     "harga_satuan_upah": 252700
   },
   {
@@ -4712,7 +4712,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Cross Arm Dudukan Arrester di JTM / Gardu 1 Tiang - Tiang Baja 13 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1062030,
     "harga_satuan_upah": 252700
   },
   {
@@ -4721,7 +4721,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Cross Arm Dudukan Arrester di JTM / Gardu 1 Tiang - Tiang Baja 12 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1062030,
     "harga_satuan_upah": 252700
   },
   {
@@ -4730,7 +4730,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Cross Arm Dudukan Arrester di JTM / Gardu 1 Tiang - Tiang Baja 12 / 200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1049950,
     "harga_satuan_upah": 252700
   },
   {
@@ -4739,7 +4739,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Cross Arm Dudukan Arrester di Gardu 2 Tiang - Tiang Beton",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1248900,
     "harga_satuan_upah": 379060
   },
   {
@@ -4748,7 +4748,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Cross Arm Dudukan Arrester di Gardu 2 Tiang - Tiang Baja 14 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1248900,
     "harga_satuan_upah": 379060
   },
   {
@@ -4757,7 +4757,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Cross Arm Dudukan Arrester di Gardu 2 Tiang - Tiang Baja 13 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1204050,
     "harga_satuan_upah": 379060
   },
   {
@@ -4766,7 +4766,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Cross Arm Dudukan Arrester di Gardu 2 Tiang - Tiang Baja 12 / 350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1204050,
     "harga_satuan_upah": 379060
   },
   {
@@ -4775,7 +4775,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Cross Arm Dudukan Arrester di Gardu 2 Tiang - Tiang Baja 12 / 200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1179900,
     "harga_satuan_upah": 379060
   },
   {
@@ -4784,7 +4784,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Rangka Dudukan Trafo 3 Phasa Gardu 1 Tiang  Standar  - Tiang Beton 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 4973750,
     "harga_satuan_upah": 758110
   },
   {
@@ -4793,7 +4793,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Rangka Dudukan Trafo 3 Phasa Gardu 1 Tiang  Standar  - Tiang Beton 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 4949600,
     "harga_satuan_upah": 758110
   },
   {
@@ -4802,7 +4802,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Rangka Dudukan Trafo 3 Phasa Gardu 1 Tiang  Standar  - Tiang Beton 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 4928900,
     "harga_satuan_upah": 758110
   },
   {
@@ -4811,7 +4811,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Rangka Dudukan Trafo 3 Phasa Gardu 1 Tiang  Standar  - Tiang Beton 12/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 4928900,
     "harga_satuan_upah": 758110
   },
   {
@@ -4820,7 +4820,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Rangka Dudukan Trafo 3 Phasa Gardu 1 Tiang  Standar  - Tiang Baja 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 4949600,
     "harga_satuan_upah": 758110
   },
   {
@@ -4829,7 +4829,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Rangka Dudukan Trafo 3 Phasa Gardu 1 Tiang  Standar  - Tiang Baja 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 4877150,
     "harga_satuan_upah": 758110
   },
   {
@@ -4838,7 +4838,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Rangka Dudukan Trafo 3 Phasa Gardu 1 Tiang  Standar  - Tiang Baja 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 4877150,
     "harga_satuan_upah": 758110
   },
   {
@@ -4847,7 +4847,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Rangka Dudukan Trafo 3 Phasa Gardu 1 Tiang  Standar  - Tiang Baja 12/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 4798950,
     "harga_satuan_upah": 758110
   },
   {
@@ -4856,7 +4856,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Rangka Dudukan Trafo 3 Phasa Gardu 1 Tiang  (Model Zig Zag)  - Tiang Beton 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 4529510,
     "harga_satuan_upah": 758110
   },
   {
@@ -4865,7 +4865,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Rangka Dudukan Trafo 3 Phasa Gardu 1 Tiang  (Model Zig Zag)  - Tiang Beton 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 4497310,
     "harga_satuan_upah": 758110
   },
   {
@@ -4874,7 +4874,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Rangka Dudukan Trafo 3 Phasa Gardu 1 Tiang  (Model Zig Zag)  - Tiang Beton 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 4464530,
     "harga_satuan_upah": 758110
   },
   {
@@ -4883,7 +4883,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Rangka Dudukan Trafo 3 Phasa Gardu 1 Tiang  (Model Zig Zag)  - Tiang Beton 12/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 4464530,
     "harga_satuan_upah": 758110
   },
   {
@@ -4892,7 +4892,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Rangka Dudukan Trafo 3 Phasa Gardu 1 Tiang  (Model Zig Zag)  - Tiang Baja 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 4495580,
     "harga_satuan_upah": 758110
   },
   {
@@ -4901,7 +4901,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Rangka Dudukan Trafo 3 Phasa Gardu 1 Tiang  (Model Zig Zag)  - Tiang Baja 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 4382310,
     "harga_satuan_upah": 758110
   },
   {
@@ -4910,7 +4910,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Rangka Dudukan Trafo 3 Phasa Gardu 1 Tiang  (Model Zig Zag)  - Tiang Baja 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 4382310,
     "harga_satuan_upah": 758110
   },
   {
@@ -4919,7 +4919,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Rangka Dudukan Trafo 3 Phasa Gardu 1 Tiang  (Model Zig Zag)  - Tiang Baja 12/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 4323080,
     "harga_satuan_upah": 758110
   },
   {
@@ -4928,7 +4928,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Rangka Dudukan Trafo 3 Phasa Gardu 2 Tiang - Tiang Beton 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 13497900,
     "harga_satuan_upah": 1402410
   },
   {
@@ -4937,7 +4937,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Rangka Dudukan Trafo 3 Phasa Gardu 2 Tiang - Tiang Beton 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 13431200,
     "harga_satuan_upah": 1402410
   },
   {
@@ -4946,7 +4946,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Rangka Dudukan Trafo 3 Phasa Gardu 2 Tiang - Tiang Beton 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 13373700,
     "harga_satuan_upah": 1402410
   },
   {
@@ -4955,7 +4955,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Rangka Dudukan Trafo 3 Phasa Gardu 2 Tiang - Tiang Beton 12/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 13373700,
     "harga_satuan_upah": 1402410
   },
   {
@@ -4964,7 +4964,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Rangka Dudukan Trafo 3 Phasa Gardu 2 Tiang - Tiang Baja 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 13454200,
     "harga_satuan_upah": 1402410
   },
   {
@@ -4973,7 +4973,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Rangka Dudukan Trafo 3 Phasa Gardu 2 Tiang - Tiang Baja 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 13246050,
     "harga_satuan_upah": 1402410
   },
   {
@@ -4982,7 +4982,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Rangka Dudukan Trafo 3 Phasa Gardu 2 Tiang - Tiang Baja 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 13246050,
     "harga_satuan_upah": 1402410
   },
   {
@@ -4991,7 +4991,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Rangka Dudukan Trafo 3 Phasa Gardu 2 Tiang - Tiang Baja 12/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 13136800,
     "harga_satuan_upah": 1402410
   },
   {
@@ -5000,7 +5000,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Rangka Dudukan LV Board 1 Tiang - Tiang Beton 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1280530,
     "harga_satuan_upah": 273820
   },
   {
@@ -5009,7 +5009,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Rangka Dudukan LV Board 1 Tiang - Tiang Beton 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1269030,
     "harga_satuan_upah": 273820
   },
   {
@@ -5018,7 +5018,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Rangka Dudukan LV Board 1 Tiang - Tiang Beton 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1269030,
     "harga_satuan_upah": 273820
   },
   {
@@ -5027,7 +5027,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Rangka Dudukan LV Board 1 Tiang - Tiang Beton 12/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1269030,
     "harga_satuan_upah": 273820
   },
   {
@@ -5036,7 +5036,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Rangka Dudukan LV Board 1 Tiang - Tiang Baja 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1274200,
     "harga_satuan_upah": 273820
   },
   {
@@ -5045,7 +5045,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Rangka Dudukan LV Board 1 Tiang - Tiang Baja 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1189100,
     "harga_satuan_upah": 273820
   },
   {
@@ -5054,7 +5054,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Rangka Dudukan LV Board 1 Tiang - Tiang Baja 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1189100,
     "harga_satuan_upah": 273820
   },
   {
@@ -5063,7 +5063,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Rangka Dudukan LV Board 1 Tiang - Tiang Baja 12/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1167250,
     "harga_satuan_upah": 273820
   },
   {
@@ -5072,7 +5072,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Rangka Dudukan LV Board 2 Tiang - Tiang Beton 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3324650,
     "harga_satuan_upah": 379060
   },
   {
@@ -5081,7 +5081,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Rangka Dudukan LV Board 2 Tiang - Tiang Beton 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3301650,
     "harga_satuan_upah": 379060
   },
   {
@@ -5090,7 +5090,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Rangka Dudukan LV Board 2 Tiang - Tiang Beton 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3282100,
     "harga_satuan_upah": 379060
   },
   {
@@ -5099,7 +5099,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Rangka Dudukan LV Board 2 Tiang - Tiang Beton 12/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3282100,
     "harga_satuan_upah": 379060
   },
   {
@@ -5108,7 +5108,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Rangka Dudukan LV Board 2 Tiang - Tiang Baja 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3312000,
     "harga_satuan_upah": 379060
   },
   {
@@ -5117,7 +5117,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Rangka Dudukan LV Board 2 Tiang - Tiang Baja 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3222300,
     "harga_satuan_upah": 379060
   },
   {
@@ -5126,7 +5126,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Rangka Dudukan LV Board 2 Tiang - Tiang Baja 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3222300,
     "harga_satuan_upah": 379060
   },
   {
@@ -5135,7 +5135,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Rangka Dudukan LV Board 2 Tiang - Tiang Baja 12/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3141800,
     "harga_satuan_upah": 379060
   },
   {
@@ -5144,7 +5144,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Pipa In/Outlet Medium B+Invoring 2,5\" + Dudukan (Grd 1 Tiang) 2 Jur. Lubang Bawah - T. Beton 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 7103900,
     "harga_satuan_upah": 547650
   },
   {
@@ -5153,7 +5153,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Pipa In/Outlet Medium B+Invoring 2,5\" + Dudukan (Grd 1 Tiang) 2 Jur. Lubang Bawah - T. Beton 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 7103900,
     "harga_satuan_upah": 547650
   },
   {
@@ -5162,7 +5162,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Pipa In/Outlet Medium B+Invoring 2,5\" + Dudukan (Grd 1 Tiang) 2 Jur. Lubang Bawah - T. Beton 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 6701400,
     "harga_satuan_upah": 547650
   },
   {
@@ -5171,7 +5171,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Pipa In/Outlet Medium B+Invoring 2,5\" + Dudukan (Grd 1 Tiang) 2 Jur. Lubang Bawah - T. Beton 12/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 6701400,
     "harga_satuan_upah": 547650
   },
   {
@@ -5180,7 +5180,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Pipa In/Outlet Medium B+Invoring 2,5\" + Dudukan (Grd 1 Tiang) 2 Jur. Lubang Bawah - T. Baja 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 7100450,
     "harga_satuan_upah": 547650
   },
   {
@@ -5189,7 +5189,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Pipa In/Outlet Medium B+Invoring 2,5\" + Dudukan (Grd 1 Tiang) 2 Jur. Lubang Bawah - T. Baja 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 7037770,
     "harga_satuan_upah": 547650
   },
   {
@@ -5198,7 +5198,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Pipa In/Outlet Medium B+Invoring 2,5\" + Dudukan (Grd 1 Tiang) 2 Jur. Lubang Bawah - T. Baja 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 7037770,
     "harga_satuan_upah": 547650
   },
   {
@@ -5207,7 +5207,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Pipa In/Outlet Medium B+Invoring 2,5\" + Dudukan (Grd 1 Tiang) 2 Jur. Lubang Bawah - T. Baja 12/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 6995800,
     "harga_satuan_upah": 547650
   },
   {
@@ -5216,7 +5216,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Pipa In/Outlet Medium B+Invoring 3\" + Dudukan (Grd 1 Tiang) 2 Jur. Lubang Bawah - T. Beton 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 8258440,
     "harga_satuan_upah": 547650
   },
   {
@@ -5225,7 +5225,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Pipa In/Outlet Medium B+Invoring 3\" + Dudukan (Grd 1 Tiang) 2 Jur. Lubang Bawah - T. Beton 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 8258440,
     "harga_satuan_upah": 547650
   },
   {
@@ -5234,7 +5234,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Pipa In/Outlet Medium B+Invoring 3\" + Dudukan '(Grd 1 Tiang) 2 Jur. Lubang Bawah - T. Beton 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 7855940,
     "harga_satuan_upah": 547650
   },
   {
@@ -5243,7 +5243,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Pipa In/Outlet Medium B+Invoring 3\" + Dudukan (Grd 1 Tiang) 2 Jur. Lubang Bawah - T. Beton 12/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 7855940,
     "harga_satuan_upah": 547650
   },
   {
@@ -5252,7 +5252,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Pipa In/Outlet Medium B+Invoring 3\" + Dudukan (Grd 1 Tiang) 2 Jur. Lubang Bawah - T. Baja 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 8271380,
     "harga_satuan_upah": 547650
   },
   {
@@ -5261,7 +5261,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Pipa In/Outlet Medium B+Invoring 3\" + Dudukan (Grd 1 Tiang) 2 Jur. Lubang Bawah - T. Baja 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 8208700,
     "harga_satuan_upah": 547650
   },
   {
@@ -5270,7 +5270,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Pipa In/Outlet Medium B+Invoring 3\" + Dudukan (Grd 1 Tiang) 2 Jur. Lubang Bawah - T. Baja 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 8208700,
     "harga_satuan_upah": 547650
   },
   {
@@ -5279,7 +5279,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Pipa In/Outlet Medium B+Invoring 3\" + Dudukan (Grd 1 Tiang) 2 Jur. Lubang Bawah - T. Baja 12/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 8166730,
     "harga_satuan_upah": 547650
   },
   {
@@ -5288,7 +5288,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Pipa In/Outlet Medium B+Invoring 2,5\" + Dudukan (Grd 1 Tiang) 2 Jur. Lubang Samping - T. Beton 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 6473580,
     "harga_satuan_upah": 490740
   },
   {
@@ -5297,7 +5297,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Pipa In/Outlet Medium B+Invoring 2,5\" + Dudukan (Grd 1 Tiang) 2 Jur. Lubang Samping - T. Beton 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 6473580,
     "harga_satuan_upah": 490740
   },
   {
@@ -5306,7 +5306,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Pipa In/Outlet Medium B+Invoring 2,5\" + Dudukan (Grd 1 Tiang) 2 Jur. Lubang Samping - T. Beton 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 6071080,
     "harga_satuan_upah": 490740
   },
   {
@@ -5315,7 +5315,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Pipa In/Outlet Medium B+Invoring 2,5\" + Dudukan (Grd 1 Tiang) 2 Jur. Lubang Samping - T. Beton 12/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 6071080,
     "harga_satuan_upah": 490740
   },
   {
@@ -5324,7 +5324,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Pipa In/Outlet Medium B+Invoring 2,5\" + Dudukan (Grd 1 Tiang) 2 Jur. Lubang Samping - T. Baja 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 6470130,
     "harga_satuan_upah": 490740
   },
   {
@@ -5333,7 +5333,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Pipa In/Outlet Medium B+Invoring 2,5\" + Dudukan (Grd 1 Tiang) 2 Jur. Lubang Samping - T. Baja 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 6407460,
     "harga_satuan_upah": 490740
   },
   {
@@ -5342,7 +5342,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Pipa In/Outlet Medium B+Invoring 2,5\" + Dudukan (Grd 1 Tiang) 2 Jur. Lubang Samping - T. Baja 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 6407460,
     "harga_satuan_upah": 490740
   },
   {
@@ -5351,7 +5351,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Pipa In/Outlet Medium B+Invoring 2,5\" + Dudukan (Grd 1 Tiang) 2 Jur. Lubang Samping - T. Baja 12/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 6365480,
     "harga_satuan_upah": 490740
   },
   {
@@ -5360,7 +5360,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Pipa In/Outlet Medium B+Invoring 3\" + Dudukan (Grd 1 Tiang) 2 Jur. Lubang Samping - T. Beton 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 7407150,
     "harga_satuan_upah": 490740
   },
   {
@@ -5369,7 +5369,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Pipa In/Outlet Medium B+Invoring 3\" + Dudukan (Grd 1 Tiang) 2 Jur. Lubang Samping - T. Beton 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 7407150,
     "harga_satuan_upah": 490740
   },
   {
@@ -5378,7 +5378,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Pipa In/Outlet Medium B+Invoring 3\" + Dudukan (Grd 1 Tiang) 2 Jur. Lubang Samping - T. Beton 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 7493690,
     "harga_satuan_upah": 490740
   },
   {
@@ -5387,7 +5387,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Pipa In/Outlet Medium B+Invoring 3\" + Dudukan (Grd 1 Tiang) 2 Jur. Lubang Samping - T. Beton 12/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 7493690,
     "harga_satuan_upah": 490740
   },
   {
@@ -5396,7 +5396,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Pipa In/Outlet Medium B+Invoring 3\" + Dudukan (Grd 1 Tiang) 2 Jur. Lubang Samping - T. Baja 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 7909130,
     "harga_satuan_upah": 490740
   },
   {
@@ -5405,7 +5405,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Pipa In/Outlet Medium B+Invoring 3\" + Dudukan (Grd 1 Tiang) 2 Jur. Lubang Samping - T. Baja 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 7846450,
     "harga_satuan_upah": 490740
   },
   {
@@ -5414,7 +5414,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Pipa In/Outlet Medium B+Invoring 3\" + Dudukan (Grd 1 Tiang) 2 Jur. Lubang Samping - T. Baja 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 7846450,
     "harga_satuan_upah": 490740
   },
   {
@@ -5423,7 +5423,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Pipa In/Outlet Medium B+Invoring 3\" + Dudukan (Grd 1 Tiang) 2 Jur. Lubang Samping - T. Baja 12/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 7804480,
     "harga_satuan_upah": 490740
   },
   {
@@ -5432,7 +5432,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Pipa In/Outlet Medium B+Invoring 2,5\" + Dudukan (Grd 2 Tiang) 4 Jur. Lubang Samping - T. Beton 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 11391330,
     "harga_satuan_upah": 1086710
   },
   {
@@ -5441,7 +5441,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Pipa In/Outlet Medium B+Invoring 2,5\" + Dudukan (Grd 2 Tiang) 4 Jur. Lubang Samping - T. Beton 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 11391330,
     "harga_satuan_upah": 1086710
   },
   {
@@ -5450,7 +5450,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Pipa In/Outlet Medium B+Invoring 2,5\" + Dudukan (Grd 2 Tiang) 4 Jur. Lubang Samping - T. Beton 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 11322330,
     "harga_satuan_upah": 1086710
   },
   {
@@ -5459,7 +5459,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Pipa In/Outlet Medium B+Invoring 2,5\" + Dudukan (Grd 2 Tiang) 4 Jur. Lubang Samping - T. Beton 12/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 11322330,
     "harga_satuan_upah": 1086710
   },
   {
@@ -5468,7 +5468,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Pipa In/Outlet Medium B+Invoring 2,5\" + Dudukan (Grd 2 Tiang) 4 Jur. Lubang Samping - T. Baja 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 11318880,
     "harga_satuan_upah": 1086710
   },
   {
@@ -5477,7 +5477,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Pipa In/Outlet Medium B+Invoring 2,5\" + Dudukan (Grd 2 Tiang) 4 Jur. Lubang Samping - T. Baja 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 11193530,
     "harga_satuan_upah": 1086710
   },
   {
@@ -5486,7 +5486,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Pipa In/Outlet Medium B+Invoring 2,5\" + Dudukan (Grd 2 Tiang) 4 Jur. Lubang Samping - T. Baja 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 11193530,
     "harga_satuan_upah": 1086710
   },
   {
@@ -5495,7 +5495,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Pipa In/Outlet Medium B+Invoring 2,5\" + Dudukan (Grd 2 Tiang) 4 Jur. Lubang Samping - T. Baja 12/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 11109580,
     "harga_satuan_upah": 1086710
   },
   {
@@ -5504,7 +5504,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Pipa In/Outlet Medium B+Invoring 3\" + Dudukan (Grd 2 Tiang) 4 Jur. Lubang Samping - T. Beton 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 12947280,
     "harga_satuan_upah": 1086710
   },
   {
@@ -5513,7 +5513,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Pipa In/Outlet Medium B+Invoring 3\" + Dudukan (Grd 2 Tiang) 4 Jur. Lubang Samping - T. Beton 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 12947280,
     "harga_satuan_upah": 1086710
   },
   {
@@ -5522,7 +5522,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Pipa In/Outlet Medium B+Invoring 3\" + Dudukan (Grd 2 Tiang) 4 Jur. Lubang Samping - T. Beton 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 12878280,
     "harga_satuan_upah": 1086710
   },
   {
@@ -5531,7 +5531,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Pipa In/Outlet Medium B+Invoring 3\" + Dudukan (Grd 2 Tiang) 4 Jur. Lubang Samping - T. Beton 12/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 12878280,
     "harga_satuan_upah": 1086710
   },
   {
@@ -5540,7 +5540,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Pipa In/Outlet Medium B+Invoring 3\" + Dudukan (Grd 2 Tiang) 4 Jur. Lubang Samping - T. Baja 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 12874830,
     "harga_satuan_upah": 1086710
   },
   {
@@ -5549,7 +5549,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Pipa In/Outlet Medium B+Invoring 3\" + Dudukan (Grd 2 Tiang) 4 Jur. Lubang Samping - T. Baja 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 12749480,
     "harga_satuan_upah": 1086710
   },
   {
@@ -5558,7 +5558,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Pipa In/Outlet Medium B+Invoring 3\" + Dudukan (Grd 2 Tiang) 4 Jur. Lubang Samping - T. Baja 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 12749480,
     "harga_satuan_upah": 1086710
   },
   {
@@ -5567,7 +5567,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Pipa In/Outlet Medium B+Invoring 3\" + Dudukan (Grd 2 Tiang) 4 Jur. Lubang Samping - T. Baja 12/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 12665530,
     "harga_satuan_upah": 1086710
   },
   {
@@ -5576,7 +5576,7 @@
     "subsection": "GARDU DISTRIBUSI TEGANGAN MENENGAH",
     "description": "Tanda Kilat Besar (Gardu)",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 153530,
     "harga_satuan_upah": 30800
   },
   {
@@ -5585,7 +5585,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN RENDAH (SKUTR)",
     "description": "Suspension Assembly JTR LVTC",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 139740,
     "harga_satuan_upah": 51340
   },
   {
@@ -5594,7 +5594,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN RENDAH (SKUTR)",
     "description": "Large Angle Assembly JTR LVTC",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 158420,
     "harga_satuan_upah": 60850
   },
   {
@@ -5603,7 +5603,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN RENDAH (SKUTR)",
     "description": "Fixed Dead End Assembly JTR LVTC",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 162050,
     "harga_satuan_upah": 54760
   },
   {
@@ -5612,7 +5612,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN RENDAH (SKUTR)",
     "description": "Adjustable Dead End Assembly JTR LVTC",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 273420,
     "harga_satuan_upah": 60850
   },
   {
@@ -5621,7 +5621,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN RENDAH (SKUTR)",
     "description": "Bundle End Protection Assembly JTR LVTC",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 83120,
     "harga_satuan_upah": 54760
   },
   {
@@ -5630,7 +5630,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN RENDAH (SKUTR)",
     "description": "Sistim Kumisan Kabel NFA2X-T 3x35+1x35 mm²",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 206510,
     "harga_satuan_upah": 61610
   },
   {
@@ -5639,7 +5639,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN RENDAH (SKUTR)",
     "description": "Sistim Kumisan Kabel NFA2X-T 3x50+1x50 mm²",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 207220,
     "harga_satuan_upah": 61610
   },
   {
@@ -5648,7 +5648,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN RENDAH (SKUTR)",
     "description": "Sistim Kumisan Kabel NFA2X-T 3x70+1x70 mm²",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 220570,
     "harga_satuan_upah": 61610
   },
   {
@@ -5657,7 +5657,7 @@
     "subsection": "SALURAN KABEL UDARA TEGANGAN RENDAH (SKUTR)",
     "description": "Tanda Phasa JTR (bendera)",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 40000,
     "harga_satuan_upah": 23470
   },
   {
@@ -5702,7 +5702,7 @@
     "subsection": "SALURAN KABEL TANAH TEGANGAN RENDAH (SKTR)",
     "description": "Pengurugan pasir jalur Kabel SKTR",
     "satuan": "m³",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 445500,
     "harga_satuan_upah": 698630
   },
   {
@@ -5729,7 +5729,7 @@
     "subsection": "SALURAN KABEL TANAH TEGANGAN RENDAH (SKTR)",
     "description": "Pelindung Kabel Tanah TR",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 170720,
     "harga_satuan_upah": 20380
   },
   {
@@ -5738,7 +5738,7 @@
     "subsection": "SALURAN KABEL TANAH TEGANGAN RENDAH (SKTR)",
     "description": "Patok Beton tanda kabel tanah pada\r\nTanah/Rumput",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 144800,
     "harga_satuan_upah": 19710
   },
   {
@@ -5747,7 +5747,7 @@
     "subsection": "SALURAN KABEL TANAH TEGANGAN RENDAH (SKTR)",
     "description": "Patok Beton tanda kabel tanah di\r\nTrotoar/Jalan",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 139500,
     "harga_satuan_upah": 19710
   },
   {
@@ -5756,7 +5756,7 @@
     "subsection": "SALURAN KABEL TANAH TEGANGAN RENDAH (SKTR)",
     "description": "Rangka dudukan PHB SKTR",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 2269870,
     "harga_satuan_upah": 328580
   },
   {
@@ -5765,7 +5765,7 @@
     "subsection": "SALURAN KABEL TANAH TEGANGAN RENDAH (SKTR)",
     "description": "Beton Pondasi PHB SKTR",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 432910,
     "harga_satuan_upah": 246430
   },
   {
@@ -5774,7 +5774,7 @@
     "subsection": "SAMBUNGAN RUMAH (SR) DAN ALAT PEMBATAS & PENGUKUR (APP)",
     "description": "Sambungan Rumah (SR) 1 Phasa melalui saluran udara pada tiang beton 9/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 277450,
     "harga_satuan_upah": 82150
   },
   {
@@ -5783,7 +5783,7 @@
     "subsection": "SAMBUNGAN RUMAH (SR) DAN ALAT PEMBATAS & PENGUKUR (APP)",
     "description": "Sambungan Rumah (SR) 1 Phasa melalui saluran udara pada tiang baja 11/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 241010,
     "harga_satuan_upah": 82150
   },
   {
@@ -5792,7 +5792,7 @@
     "subsection": "SAMBUNGAN RUMAH (SR) DAN ALAT PEMBATAS & PENGUKUR (APP)",
     "description": "Sambungan Rumah (SR) 1 Phasa melalui saluran udara pada tiang baja 9/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 241010,
     "harga_satuan_upah": 82150
   },
   {
@@ -5801,7 +5801,7 @@
     "subsection": "SAMBUNGAN RUMAH (SR) DAN ALAT PEMBATAS & PENGUKUR (APP)",
     "description": "Sambungan Rumah (SR) 1 Phasa melalui saluran udara pada tiang baja 9/100",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 228390,
     "harga_satuan_upah": 82150
   },
   {
@@ -5810,7 +5810,7 @@
     "subsection": "SAMBUNGAN RUMAH (SR) DAN ALAT PEMBATAS & PENGUKUR (APP)",
     "description": "Sambungan Rumah (SR) 3 Phasa melalui saluran udara pada tiang beton 9/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 328850,
     "harga_satuan_upah": 131430
   },
   {
@@ -5819,7 +5819,7 @@
     "subsection": "SAMBUNGAN RUMAH (SR) DAN ALAT PEMBATAS & PENGUKUR (APP)",
     "description": "Sambungan Rumah (SR) 3 Phasa melalui saluran udara pada tiang baja 11/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 292410,
     "harga_satuan_upah": 131430
   },
   {
@@ -5828,7 +5828,7 @@
     "subsection": "SAMBUNGAN RUMAH (SR) DAN ALAT PEMBATAS & PENGUKUR (APP)",
     "description": "Sambungan Rumah (SR) 3 Phasa melalui saluran udara pada tiang baja 9/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 292410,
     "harga_satuan_upah": 131430
   },
   {
@@ -5837,7 +5837,7 @@
     "subsection": "SAMBUNGAN RUMAH (SR) DAN ALAT PEMBATAS & PENGUKUR (APP)",
     "description": "Sambungan Rumah (SR) 3 Phasa melalui saluran udara pada tiang baja 9/100",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 279800,
     "harga_satuan_upah": 131430
   },
   {
@@ -5846,7 +5846,7 @@
     "subsection": "SAMBUNGAN RUMAH (SR) DAN ALAT PEMBATAS & PENGUKUR (APP)",
     "description": "Rangka Dudukan APP - Pasang di tiang beton 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3545910,
     "harga_satuan_upah": 246430
   },
   {
@@ -5855,7 +5855,7 @@
     "subsection": "SAMBUNGAN RUMAH (SR) DAN ALAT PEMBATAS & PENGUKUR (APP)",
     "description": "Rangka Dudukan APP - Pasang di tiang beton 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3533260,
     "harga_satuan_upah": 246430
   },
   {
@@ -5864,7 +5864,7 @@
     "subsection": "SAMBUNGAN RUMAH (SR) DAN ALAT PEMBATAS & PENGUKUR (APP)",
     "description": "Rangka Dudukan APP - Pasang di tiang beton 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3522910,
     "harga_satuan_upah": 246430
   },
   {
@@ -5873,7 +5873,7 @@
     "subsection": "SAMBUNGAN RUMAH (SR) DAN ALAT PEMBATAS & PENGUKUR (APP)",
     "description": "Rangka Dudukan APP - Pasang di tiang beton 9/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3465410,
     "harga_satuan_upah": 246430
   },
   {
@@ -5882,7 +5882,7 @@
     "subsection": "SAMBUNGAN RUMAH (SR) DAN ALAT PEMBATAS & PENGUKUR (APP)",
     "description": "Rangka Dudukan APP - Pasang di tiang baja 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3533260,
     "harga_satuan_upah": 246430
   },
   {
@@ -5891,7 +5891,7 @@
     "subsection": "SAMBUNGAN RUMAH (SR) DAN ALAT PEMBATAS & PENGUKUR (APP)",
     "description": "Rangka Dudukan APP - Pasang di tiang baja 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3488410,
     "harga_satuan_upah": 246430
   },
   {
@@ -5900,7 +5900,7 @@
     "subsection": "SAMBUNGAN RUMAH (SR) DAN ALAT PEMBATAS & PENGUKUR (APP)",
     "description": "Rangka Dudukan APP - Pasang di tiang baja 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3488410,
     "harga_satuan_upah": 246430
   },
   {
@@ -5909,7 +5909,7 @@
     "subsection": "SAMBUNGAN RUMAH (SR) DAN ALAT PEMBATAS & PENGUKUR (APP)",
     "description": "Rangka Dudukan APP - Pasang di tiang baja 12/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3448160,
     "harga_satuan_upah": 246430
   },
   {
@@ -5918,7 +5918,7 @@
     "subsection": "SAMBUNGAN RUMAH (SR) DAN ALAT PEMBATAS & PENGUKUR (APP)",
     "description": "Rangka Dudukan APP - Pasang di tiang baja 11/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3426310,
     "harga_satuan_upah": 246430
   },
   {
@@ -5927,7 +5927,7 @@
     "subsection": "SAMBUNGAN RUMAH (SR) DAN ALAT PEMBATAS & PENGUKUR (APP)",
     "description": "Rangka Dudukan APP - Pasang di tiang baja 9/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3426310,
     "harga_satuan_upah": 246430
   },
   {
@@ -5936,7 +5936,7 @@
     "subsection": "SAMBUNGAN RUMAH (SR) DAN ALAT PEMBATAS & PENGUKUR (APP)",
     "description": "Rangka Dudukan APP - Pasang di tiang baja 9/100",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3414240,
     "harga_satuan_upah": 246430
   },
   {
@@ -5945,7 +5945,7 @@
     "subsection": "SAMBUNGAN RUMAH (SR) DAN ALAT PEMBATAS & PENGUKUR (APP)",
     "description": "Rangka Dudukan APP - Pasang di Tembok",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 86020,
     "harga_satuan_upah": 123220
   },
   {
@@ -5954,7 +5954,7 @@
     "subsection": "PENTANAHAN (GROUNDING)",
     "description": "Arde Arrester JTM dengan BC 50mm², Tiang Beton 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 2415980,
     "harga_satuan_upah": 379060
   },
   {
@@ -5963,7 +5963,7 @@
     "subsection": "PENTANAHAN (GROUNDING)",
     "description": "Arde Arrester JTM dengan BC 50mm², Tiang Beton 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 2289480,
     "harga_satuan_upah": 379060
   },
   {
@@ -5972,7 +5972,7 @@
     "subsection": "PENTANAHAN (GROUNDING)",
     "description": "Arde Arrester JTM dengan BC 50mm², Tiang Beton 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 2226230,
     "harga_satuan_upah": 379060
   },
   {
@@ -5981,7 +5981,7 @@
     "subsection": "PENTANAHAN (GROUNDING)",
     "description": "Arde Arrester JTM dengan BC 50mm², Tiang Beton 12/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 2226230,
     "harga_satuan_upah": 379060
   },
   {
@@ -5990,7 +5990,7 @@
     "subsection": "PENTANAHAN (GROUNDING)",
     "description": "Arde Arrester JTM dengan BC 50mm², Tiang Baja 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 2415980,
     "harga_satuan_upah": 379060
   },
   {
@@ -5999,7 +5999,7 @@
     "subsection": "PENTANAHAN (GROUNDING)",
     "description": "Arde Arrester JTM dengan BC 50mm², Tiang Baja 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 2289480,
     "harga_satuan_upah": 379060
   },
   {
@@ -6008,7 +6008,7 @@
     "subsection": "PENTANAHAN (GROUNDING)",
     "description": "Arde Arrester JTM dengan BC 50mm², Tiang Baja 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 2226230,
     "harga_satuan_upah": 379060
   },
   {
@@ -6017,7 +6017,7 @@
     "subsection": "PENTANAHAN (GROUNDING)",
     "description": "Arde Arrester JTM dengan BC 50mm², Tiang Baja 12/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 2226230,
     "harga_satuan_upah": 379060
   },
   {
@@ -6026,7 +6026,7 @@
     "subsection": "PENTANAHAN (GROUNDING)",
     "description": "Arde Arrester JTM dengan AAAC 70mm², Tiang Beton 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 661880,
     "harga_satuan_upah": 379060
   },
   {
@@ -6035,7 +6035,7 @@
     "subsection": "PENTANAHAN (GROUNDING)",
     "description": "Arde Arrester JTM dengan AAAC 70mm², Tiang Beton 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 644980,
     "harga_satuan_upah": 379060
   },
   {
@@ -6044,7 +6044,7 @@
     "subsection": "PENTANAHAN (GROUNDING)",
     "description": "Arde Arrester JTM dengan AAAC 70mm², Tiang Beton 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 636530,
     "harga_satuan_upah": 379060
   },
   {
@@ -6053,7 +6053,7 @@
     "subsection": "PENTANAHAN (GROUNDING)",
     "description": "Arde Arrester JTM dengan AAAC 70mm², Tiang Beton 12/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 636530,
     "harga_satuan_upah": 379060
   },
   {
@@ -6062,7 +6062,7 @@
     "subsection": "PENTANAHAN (GROUNDING)",
     "description": "Arde Arrester JTM dengan AAAC 70mm², Tiang Baja 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 661880,
     "harga_satuan_upah": 379060
   },
   {
@@ -6071,7 +6071,7 @@
     "subsection": "PENTANAHAN (GROUNDING)",
     "description": "Arde Arrester JTM dengan AAAC 70mm², Tiang Baja 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 644980,
     "harga_satuan_upah": 379060
   },
   {
@@ -6080,7 +6080,7 @@
     "subsection": "PENTANAHAN (GROUNDING)",
     "description": "Arde Arrester JTM dengan AAAC 70mm², Tiang Baja 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 636530,
     "harga_satuan_upah": 379060
   },
   {
@@ -6089,7 +6089,7 @@
     "subsection": "PENTANAHAN (GROUNDING)",
     "description": "Arde Arrester JTM dengan AAAC 70mm², Tiang Baja 12/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 636530,
     "harga_satuan_upah": 379060
   },
   {
@@ -6098,7 +6098,7 @@
     "subsection": "PENTANAHAN (GROUNDING)",
     "description": "Arde Arrester Gardu + Body Trafo + Body LV Board (Kopel), dengan konduktor BC 50mm², Tiang Beton 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3022030,
     "harga_satuan_upah": 433820
   },
   {
@@ -6107,7 +6107,7 @@
     "subsection": "PENTANAHAN (GROUNDING)",
     "description": "Arde Arrester Gardu + Body Trafo + Body LV Board (Kopel), dengan konduktor BC 50mm², Tiang Beton 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 2895530,
     "harga_satuan_upah": 433820
   },
   {
@@ -6116,7 +6116,7 @@
     "subsection": "PENTANAHAN (GROUNDING)",
     "description": "Arde Arrester Gardu + Body Trafo + Body LV Board (Kopel), dengan konduktor BC 50mm², Tiang Beton 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 2832280,
     "harga_satuan_upah": 433820
   },
   {
@@ -6125,7 +6125,7 @@
     "subsection": "PENTANAHAN (GROUNDING)",
     "description": "Arde Arrester Gardu + Body Trafo + Body LV Board (Kopel), dengan konduktor BC 50mm², Tiang Beton 12/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 2832280,
     "harga_satuan_upah": 433820
   },
   {
@@ -6134,7 +6134,7 @@
     "subsection": "PENTANAHAN (GROUNDING)",
     "description": "Arde Arrester Gardu + Body Trafo + Body LV Board (Kopel), dengan konduktor BC 50mm², Tiang Baja 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 3022030,
     "harga_satuan_upah": 433820
   },
   {
@@ -6143,7 +6143,7 @@
     "subsection": "PENTANAHAN (GROUNDING)",
     "description": "Arde Arrester Gardu + Body Trafo + Body LV Board (Kopel), dengan konduktor BC 50mm², Tiang Baja 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 2895530,
     "harga_satuan_upah": 433820
   },
   {
@@ -6152,7 +6152,7 @@
     "subsection": "PENTANAHAN (GROUNDING)",
     "description": "Arde Arrester Gardu + Body Trafo + Body LV Board (Kopel), dengan konduktor BC 50mm², Tiang Baja 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 2832280,
     "harga_satuan_upah": 433820
   },
   {
@@ -6161,7 +6161,7 @@
     "subsection": "PENTANAHAN (GROUNDING)",
     "description": "Arde Arrester Gardu + Body Trafo + Body LV Board (Kopel), dengan konduktor BC 50mm², Tiang Baja 12/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 2832280,
     "harga_satuan_upah": 433820
   },
   {
@@ -6170,7 +6170,7 @@
     "subsection": "PENTANAHAN (GROUNDING)",
     "description": "Arde Arrester Gardu + Body Trafo + Body LV Board (Kopel), dengan konduktor AAAC 70mm², Tiang Beton 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1251030,
     "harga_satuan_upah": 433820
   },
   {
@@ -6179,7 +6179,7 @@
     "subsection": "PENTANAHAN (GROUNDING)",
     "description": "Arde Arrester Gardu + Body Trafo + Body LV Board (Kopel), dengan konduktor AAAC 70mm², Tiang Beton 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1251030,
     "harga_satuan_upah": 433820
   },
   {
@@ -6188,7 +6188,7 @@
     "subsection": "PENTANAHAN (GROUNDING)",
     "description": "Arde Arrester Gardu + Body Trafo + Body LV Board (Kopel), dengan konduktor AAAC 70mm², Tiang Beton 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1251030,
     "harga_satuan_upah": 433820
   },
   {
@@ -6197,7 +6197,7 @@
     "subsection": "PENTANAHAN (GROUNDING)",
     "description": "Arde Arrester Gardu + Body Trafo + Body LV Board (Kopel), dengan konduktor AAAC 70mm², Tiang Beton 12/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1251030,
     "harga_satuan_upah": 433820
   },
   {
@@ -6206,7 +6206,7 @@
     "subsection": "PENTANAHAN (GROUNDING)",
     "description": "Arde Arrester Gardu + Body Trafo + Body LV Board (Kopel), dengan konduktor AAAC 70mm², Tiang Baja 14/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1251030,
     "harga_satuan_upah": 433820
   },
   {
@@ -6215,7 +6215,7 @@
     "subsection": "PENTANAHAN (GROUNDING)",
     "description": "Arde Arrester Gardu + Body Trafo + Body LV Board (Kopel), dengan konduktor AAAC 70mm², Tiang Baja 13/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1251030,
     "harga_satuan_upah": 433820
   },
   {
@@ -6224,7 +6224,7 @@
     "subsection": "PENTANAHAN (GROUNDING)",
     "description": "Arde Arrester Gardu + Body Trafo + Body LV Board (Kopel), dengan konduktor AAAC 70mm², Tiang Baja 12/350",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1251030,
     "harga_satuan_upah": 433820
   },
   {
@@ -6233,7 +6233,7 @@
     "subsection": "PENTANAHAN (GROUNDING)",
     "description": "Arde Arrester Gardu + Body Trafo + Body LV Board (Kopel), dengan konduktor AAAC 70mm², Tiang Baja 12/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1251030,
     "harga_satuan_upah": 433820
   },
   {
@@ -6242,7 +6242,7 @@
     "subsection": "PENTANAHAN (GROUNDING)",
     "description": "Arde TM Kubikel",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1635300,
     "harga_satuan_upah": 246430
   },
   {
@@ -6251,7 +6251,7 @@
     "subsection": "PENTANAHAN (GROUNDING)",
     "description": "Arde GSW pada Tiang 14 Meter",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 797630,
     "harga_satuan_upah": 326010
   },
   {
@@ -6260,7 +6260,7 @@
     "subsection": "PENTANAHAN (GROUNDING)",
     "description": "Arde GSW pada Tiang 13 Meter",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 782220,
     "harga_satuan_upah": 326010
   },
   {
@@ -6269,7 +6269,7 @@
     "subsection": "PENTANAHAN (GROUNDING)",
     "description": "Arde GSW pada Tiang 12 Meter",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 766810,
     "harga_satuan_upah": 326010
   },
   {
@@ -6278,7 +6278,7 @@
     "subsection": "PENTANAHAN (GROUNDING)",
     "description": "Arde Titik Netral Sekunder Trafo pada Gardu, dengan BC 50mm²",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 908500,
     "harga_satuan_upah": 246430
   },
   {
@@ -6287,7 +6287,7 @@
     "subsection": "PENTANAHAN (GROUNDING)",
     "description": "Arde Titik Netral Sekunder Trafo pada Gardu, dengan AAAC 70mm²",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 655500,
     "harga_satuan_upah": 246430
   },
   {
@@ -6296,7 +6296,7 @@
     "subsection": "PENTANAHAN (GROUNDING)",
     "description": "Arde JTR dengan BC, Tiang Beton 9/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1625040,
     "harga_satuan_upah": 271670
   },
   {
@@ -6305,7 +6305,7 @@
     "subsection": "PENTANAHAN (GROUNDING)",
     "description": "Arde JTR dengan BC, Tiang Baja 9/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1625040,
     "harga_satuan_upah": 271670
   },
   {
@@ -6314,7 +6314,7 @@
     "subsection": "PENTANAHAN (GROUNDING)",
     "description": "Arde JTR dengan BC,  Tiang Baja 9/100",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1625040,
     "harga_satuan_upah": 271670
   },
   {
@@ -6323,7 +6323,7 @@
     "subsection": "PENTANAHAN (GROUNDING)",
     "description": "Arde JTR dengan BC, Tiang Baja 11/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1929570,
     "harga_satuan_upah": 271670
   },
   {
@@ -6332,7 +6332,7 @@
     "subsection": "PENTANAHAN (GROUNDING)",
     "description": "Arde JTR dengan BC, Tiang Baja 7/100",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1340420,
     "harga_satuan_upah": 271670
   },
   {
@@ -6341,7 +6341,7 @@
     "subsection": "PENTANAHAN (GROUNDING)",
     "description": "Arde JTR dengan AAACC, Tiang Beton 9/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 621490,
     "harga_satuan_upah": 271670
   },
   {
@@ -6350,7 +6350,7 @@
     "subsection": "PENTANAHAN (GROUNDING)",
     "description": "Arde JTR dengan AAACC, Tiang Baja 9/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 621490,
     "harga_satuan_upah": 271670
   },
   {
@@ -6359,7 +6359,7 @@
     "subsection": "PENTANAHAN (GROUNDING)",
     "description": "Arde JTR dengan AAACC, Tiang Baja 9/100",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 621490,
     "harga_satuan_upah": 271670
   },
   {
@@ -6368,7 +6368,7 @@
     "subsection": "PENTANAHAN (GROUNDING)",
     "description": "Arde JTR dengan AAAC, Tiang Baja 11/200",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 664570,
     "harga_satuan_upah": 271670
   },
   {
@@ -6377,7 +6377,7 @@
     "subsection": "PENTANAHAN (GROUNDING)",
     "description": "Arde JTR dengan AAAC, Tiang Baja 7/100",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 581420,
     "harga_satuan_upah": 271670
   },
   {
@@ -6386,7 +6386,7 @@
     "subsection": "TERMINATING DAN JOINTING",
     "description": "Terminating Cold Srink 1  Core  Indoor 95-120 mm²",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 6200000,
     "harga_satuan_upah": 1630030
   },
   {
@@ -6395,7 +6395,7 @@
     "subsection": "TERMINATING DAN JOINTING",
     "description": "Terminating Cold Srink 1  Core  Indoor 150-300 mm²",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 6435000,
     "harga_satuan_upah": 1630030
   },
   {
@@ -6404,7 +6404,7 @@
     "subsection": "TERMINATING DAN JOINTING",
     "description": "Terminating Cold Srink 1  Core  Outdoor 95-120 mm²",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 6975000,
     "harga_satuan_upah": 1630030
   },
   {
@@ -6413,7 +6413,7 @@
     "subsection": "TERMINATING DAN JOINTING",
     "description": "Terminating Cold Srink 1  Core  Outdoor 150-300 mm²",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 6975000,
     "harga_satuan_upah": 1630030
   },
   {
@@ -6422,7 +6422,7 @@
     "subsection": "TERMINATING DAN JOINTING",
     "description": "Terminating Cold Srink 3  Core  Indoor 95-120 mm²",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 7590000,
     "harga_satuan_upah": 2274330
   },
   {
@@ -6431,7 +6431,7 @@
     "subsection": "TERMINATING DAN JOINTING",
     "description": "Terminating Cold Srink 3  Core  Indoor 150-300 mm²",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 7679000,
     "harga_satuan_upah": 2274330
   },
   {
@@ -6440,7 +6440,7 @@
     "subsection": "TERMINATING DAN JOINTING",
     "description": "Terminating Cold Srink 3  Core  Outdoor 95-120 mm²",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 7950000,
     "harga_satuan_upah": 2274330
   },
   {
@@ -6449,7 +6449,7 @@
     "subsection": "TERMINATING DAN JOINTING",
     "description": "Terminating Cold Srink 3  Core  Outdoor 150-300 mm²",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 8080000,
     "harga_satuan_upah": 2274330
   },
   {
@@ -6458,7 +6458,7 @@
     "subsection": "TERMINATING DAN JOINTING",
     "description": "Jointing Cold Shrink 1  Core  70-95 mm²",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 10179000,
     "harga_satuan_upah": 1314340
   },
   {
@@ -6467,7 +6467,7 @@
     "subsection": "TERMINATING DAN JOINTING",
     "description": "Jointing Cold Shrink 1  Core  120-185 mm²",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 10300000,
     "harga_satuan_upah": 1314340
   },
   {
@@ -6476,7 +6476,7 @@
     "subsection": "TERMINATING DAN JOINTING",
     "description": "Jointing Cold Shrink 1  Core  240 -300 mm²",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 11800000,
     "harga_satuan_upah": 1314340
   },
   {
@@ -6485,7 +6485,7 @@
     "subsection": "TERMINATING DAN JOINTING",
     "description": "Jointing Cold Shrink 3  Core  70-95 mm²",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 12950000,
     "harga_satuan_upah": 2274330
   },
   {
@@ -6494,7 +6494,7 @@
     "subsection": "TERMINATING DAN JOINTING",
     "description": "Jointing Cold Shrink 3  Core  120-185 mm²",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 13075000,
     "harga_satuan_upah": 2274330
   },
   {
@@ -6503,7 +6503,7 @@
     "subsection": "TERMINATING DAN JOINTING",
     "description": "Jointing Cold Shrink 3  Core  240 -300 mm²",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 14000000,
     "harga_satuan_upah": 2274330
   },
   {
@@ -6512,7 +6512,7 @@
     "subsection": "TERMINATING DAN JOINTING",
     "description": "Sparabel Connection 1 core  150 mm²",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 14475000,
     "harga_satuan_upah": 1630030
   },
   {
@@ -6521,7 +6521,7 @@
     "subsection": "TERMINATING DAN JOINTING",
     "description": "Sparabel Connection 1 core  240 mm²",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 14130000,
     "harga_satuan_upah": 1630030
   },
   {
@@ -6530,7 +6530,7 @@
     "subsection": "TERMINATING DAN JOINTING",
     "description": "Sparabel Connection 3 Core  150 mm²",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 14475000,
     "harga_satuan_upah": 2274330
   },
   {
@@ -6539,7 +6539,7 @@
     "subsection": "TERMINATING DAN JOINTING",
     "description": "Sparabel Connection 3 Core 240 mm²",
     "satuan": "set",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 14130000,
     "harga_satuan_upah": 2274330
   },
   {
@@ -6548,7 +6548,7 @@
     "subsection": "TERMINATING DAN JOINTING",
     "description": "Plat Tembaga Connector Terminasi 5mm x 3mm x 1000mm - Lubang Double Baut",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 1690000,
     "harga_satuan_upah": 47860
   },
   {
@@ -6557,7 +6557,7 @@
     "subsection": "PEKERJAAN FINISHING",
     "description": "Pondasi tiang type A (batu kerikil+tanah) - Tiang Baja 14/350 (0,558m³)",
     "satuan": "batang",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 219030,
     "harga_satuan_upah": 197150
   },
   {
@@ -6566,7 +6566,7 @@
     "subsection": "PEKERJAAN FINISHING",
     "description": "Pondasi tiang type A (batu kerikil+tanah) - Tiang Baja 13/350 (0,365m³)",
     "satuan": "batang",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 143360,
     "harga_satuan_upah": 197150
   },
   {
@@ -6575,7 +6575,7 @@
     "subsection": "PEKERJAAN FINISHING",
     "description": "Pondasi tiang type A (batu kerikil+tanah) - Tiang Baja 12/350 (0,337m³)",
     "satuan": "batang",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 132330,
     "harga_satuan_upah": 197150
   },
   {
@@ -6584,7 +6584,7 @@
     "subsection": "PEKERJAAN FINISHING",
     "description": "Pondasi tiang type A (batu kerikil+tanah) - Tiang Baja 12/200 (0,220m³)",
     "satuan": "batang",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 86580,
     "harga_satuan_upah": 197150
   },
   {
@@ -6593,7 +6593,7 @@
     "subsection": "PEKERJAAN FINISHING",
     "description": "Pondasi tiang type A (batu kerikil+tanah) - Tiang Baja 11/200 (0,157m³)",
     "satuan": "batang",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 61690,
     "harga_satuan_upah": 197150
   },
   {
@@ -6602,7 +6602,7 @@
     "subsection": "PEKERJAAN FINISHING",
     "description": "Pondasi tiang type A (batu kerikil+tanah) - Tiang Baja 9/200 (0,129m³)",
     "satuan": "batang",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 50480,
     "harga_satuan_upah": 197150
   },
   {
@@ -6611,7 +6611,7 @@
     "subsection": "PEKERJAAN FINISHING",
     "description": "Pondasi tiang type B (batu koral+tanah) - Tiang Baja 14/350 (0,558m³)",
     "satuan": "batang",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 333190,
     "harga_satuan_upah": 197150
   },
   {
@@ -6620,7 +6620,7 @@
     "subsection": "PEKERJAAN FINISHING",
     "description": "Pondasi tiang type B (batu koral+tanah) - Tiang Baja 13/350 (0,365m³)",
     "satuan": "batang",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 218080,
     "harga_satuan_upah": 197150
   },
   {
@@ -6629,7 +6629,7 @@
     "subsection": "PEKERJAAN FINISHING",
     "description": "Pondasi tiang type B (batu koral+tanah) - Tiang Baja 12/350 (0,337m³)",
     "satuan": "batang",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 201300,
     "harga_satuan_upah": 197150
   },
   {
@@ -6638,7 +6638,7 @@
     "subsection": "PEKERJAAN FINISHING",
     "description": "Pondasi tiang type B (batu koral+tanah) - Tiang Baja 12/200 (0,220m³)",
     "satuan": "batang",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 131720,
     "harga_satuan_upah": 197150
   },
   {
@@ -6647,7 +6647,7 @@
     "subsection": "PEKERJAAN FINISHING",
     "description": "Pondasi tiang type B (batu koral+tanah) - Tiang Baja 11/200 (0,157m³)",
     "satuan": "batang",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 93850,
     "harga_satuan_upah": 197150
   },
   {
@@ -6656,7 +6656,7 @@
     "subsection": "PEKERJAAN FINISHING",
     "description": "Pondasi tiang type B (batu koral+tanah) - Tiang Baja 9/200 (0,129m³)",
     "satuan": "batang",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 76790,
     "harga_satuan_upah": 197150
   },
   {
@@ -6665,7 +6665,7 @@
     "subsection": "PEKERJAAN FINISHING",
     "description": "Pondasi type C (Campuran beton) - Tiang Baja 14/350 (0,558m³)",
     "satuan": "batang",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 745180,
     "harga_satuan_upah": 197150
   },
   {
@@ -6674,7 +6674,7 @@
     "subsection": "PEKERJAAN FINISHING",
     "description": "Pondasi type C (Campuran beton) - Tiang Baja 13/350 (0,365m³)",
     "satuan": "batang",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 487730,
     "harga_satuan_upah": 197150
   },
   {
@@ -6683,7 +6683,7 @@
     "subsection": "PEKERJAAN FINISHING",
     "description": "Pondasi type C (Campuran beton) - Tiang Baja 12/350 (0,337m³)",
     "satuan": "batang",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 450210,
     "harga_satuan_upah": 197150
   },
   {
@@ -6692,7 +6692,7 @@
     "subsection": "PEKERJAAN FINISHING",
     "description": "Pondasi type C (Campuran beton) - Tiang Baja 12/200 (0,220m³)",
     "satuan": "batang",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 294580,
     "harga_satuan_upah": 197150
   },
   {
@@ -6701,7 +6701,7 @@
     "subsection": "PEKERJAAN FINISHING",
     "description": "Pondasi type C (Campuran beton) - Tiang Baja 11/200 (0,157m³)",
     "satuan": "batang",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 209900,
     "harga_satuan_upah": 197150
   },
   {
@@ -6710,7 +6710,7 @@
     "subsection": "PEKERJAAN FINISHING",
     "description": "Pondasi type C (Campuran beton) - Tiang Baja 9/200 (0,129m³)",
     "satuan": "batang",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 171730,
     "harga_satuan_upah": 197150
   },
   {
@@ -6719,7 +6719,7 @@
     "subsection": "PEKERJAAN FINISHING",
     "description": "Pondasi type D (Campuran beton) - Tiang Baja 14/350 (0,558m³)",
     "satuan": "batang",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 745180,
     "harga_satuan_upah": 197150
   },
   {
@@ -6728,7 +6728,7 @@
     "subsection": "PEKERJAAN FINISHING",
     "description": "Pondasi type D (Campuran beton) - Tiang Baja 13/350 (0,365m³)",
     "satuan": "batang",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 487730,
     "harga_satuan_upah": 197150
   },
   {
@@ -6737,7 +6737,7 @@
     "subsection": "PEKERJAAN FINISHING",
     "description": "Pondasi type D (Campuran beton) - Tiang Baja 12/350 (0,337m³)",
     "satuan": "batang",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 450210,
     "harga_satuan_upah": 197150
   },
   {
@@ -6746,7 +6746,7 @@
     "subsection": "PEKERJAAN FINISHING",
     "description": "Pondasi type D (Campuran beton) - Tiang Baja 12/200 (0,220m³)",
     "satuan": "batang",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 294580,
     "harga_satuan_upah": 197150
   },
   {
@@ -6755,7 +6755,7 @@
     "subsection": "PEKERJAAN FINISHING",
     "description": "Pondasi type D (Campuran beton) - Tiang Baja 11/200 (0,157m³)",
     "satuan": "batang",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 209900,
     "harga_satuan_upah": 197150
   },
   {
@@ -6764,7 +6764,7 @@
     "subsection": "PEKERJAAN FINISHING",
     "description": "Pondasi type D (Campuran beton) - Tiang Baja 9/200 (0,129m³)",
     "satuan": "batang",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 171730,
     "harga_satuan_upah": 197150
   },
   {
@@ -6773,7 +6773,7 @@
     "subsection": "PEKERJAAN FINISHING",
     "description": "Pondasi Lantai Kerja Gardu 1 Tiang (120cm x 100 cm x 20 cm) = 0,240m³",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 320680,
     "harga_satuan_upah": 650720
   },
   {
@@ -6782,7 +6782,7 @@
     "subsection": "PEKERJAAN FINISHING",
     "description": "Pondasi Lantai Kerja Gardu 2 Tiang (200cm x 125 cm x 20 cm) = 0,500m³",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 668080,
     "harga_satuan_upah": 1130710
   },
   {
@@ -6791,7 +6791,7 @@
     "subsection": "PEKERJAAN FINISHING",
     "description": "Pengecatan Tiang Baja 14/350",
     "satuan": "batang",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 391870,
     "harga_satuan_upah": 166440
   },
   {
@@ -6800,7 +6800,7 @@
     "subsection": "PEKERJAAN FINISHING",
     "description": "Pengecatan Tiang Baja 13/350",
     "satuan": "batang",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 306280,
     "harga_satuan_upah": 142660
   },
   {
@@ -6809,7 +6809,7 @@
     "subsection": "PEKERJAAN FINISHING",
     "description": "Pengecatan Tiang Baja 12/350",
     "satuan": "batang",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 283370,
     "harga_satuan_upah": 124830
   },
   {
@@ -6818,7 +6818,7 @@
     "subsection": "PEKERJAAN FINISHING",
     "description": "Pengecatan Tiang Baja 12/200",
     "satuan": "batang",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 237310,
     "harga_satuan_upah": 124830
   },
   {
@@ -6827,7 +6827,7 @@
     "subsection": "PEKERJAAN FINISHING",
     "description": "Pengecatan Tiang Baja 11/200",
     "satuan": "batang",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 185730,
     "harga_satuan_upah": 99860
   },
   {
@@ -6836,7 +6836,7 @@
     "subsection": "PEKERJAAN FINISHING",
     "description": "Pengecatan Tiang Baja 9/200",
     "satuan": "batang",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 146230,
     "harga_satuan_upah": 76820
   },
   {
@@ -6845,7 +6845,7 @@
     "subsection": "PEKERJAAN FINISHING",
     "description": "Pengecatan LV Board 4 Jurusan (3,36m²)",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 133040,
     "harga_satuan_upah": 142660
   },
   {
@@ -6854,7 +6854,7 @@
     "subsection": "PEKERJAAN FINISHING",
     "description": "Pengecatan LV Board 2 Jurusan (2,38m²)",
     "satuan": "buah",
-    "harga_satuan_bahan": null,
+    "harga_satuan_bahan": 94080,
     "harga_satuan_upah": 110960
   },
   {

@@ -2,8 +2,9 @@
 
 import { useState, useMemo, useRef, useEffect } from "react";
 import { createPortal } from "react-dom";
-import type { RabSummary, RabItemResult, RabCategory } from "../../lib/rab/types";
+import type { RabSummary } from "../../lib/rab/types";
 import { exportRabToExcel, triggerExcelDownload } from "../../lib/rab/rabExcelExporter";
+import { formatRupiah } from "../sidebar/RabSummaryPanel";
 
 interface Props {
   open: boolean;
@@ -62,19 +63,16 @@ export default function RabExportModal({
   };
 
   const handleExport = async () => {
-    if (!uploadedFile) {
-      setExportError("Silakan upload file template RAB terlebih dahulu (Template_RAB_KHS_2026_UP3_Kupang.xlsx).");
-      fileInputRef.current?.click();
-      return;
-    }
-
     setIsExporting(true);
     setExportError(null);
     setExportSuccess(false);
 
     try {
-      console.log("[RabExportModal] Memulai ekspor dengan file template:", uploadedFile.name);
-      const buffer = await uploadedFile.arrayBuffer();
+      const buffer = uploadedFile ? await uploadedFile.arrayBuffer() : null;
+      console.log(
+        "[RabExportModal] Memulai ekspor:",
+        uploadedFile ? `custom template (${uploadedFile.name})` : "template bawaan KHS 2026 UP3 Kupang"
+      );
 
       const timestamp = new Date().toISOString().slice(0, 10);
       const filename = `RAB_PLN_UP3_Kupang_${projectName.replace(/\s+/g, "_")}_${timestamp}.xlsx`;
@@ -83,9 +81,9 @@ export default function RabExportModal({
       triggerExcelDownload(excelBlob, filename);
       setExportSuccess(true);
       setTimeout(() => setExportSuccess(false), 5000);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("[RabExportModal] Export error:", err);
-      setExportError(err?.message || "Gagal melakukan ekspor Excel. Pastikan template valid.");
+      setExportError(err instanceof Error ? err.message : "Gagal melakukan ekspor Excel.");
     } finally {
       setIsExporting(false);
     }
@@ -110,14 +108,14 @@ export default function RabExportModal({
               <div>
                 <div className="flex items-center gap-2">
                   <h2 className="text-lg sm:text-xl font-black tracking-tight text-white">
-                    RAB Auto-Fill UP3 Kupang
+                    Ekspor RAB UP3 Kupang
                   </h2>
                   <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-500/25 text-emerald-300 border border-emerald-400/30 uppercase tracking-wide">
                     KHS 2026
                   </span>
                 </div>
                 <p className="text-xs text-emerald-200/80 font-medium mt-0.5">
-                  Perhitungan otomatis volume item RAB berdasarkan geometri peta & atribut jaringan listrik
+                  Perhitungan otomatis database KHS 2026 UP3 Kupang — siap ekspor langsung tanpa upload manual
                 </p>
               </div>
             </div>
@@ -135,53 +133,56 @@ export default function RabExportModal({
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mt-5">
             <div className="bg-white/10 backdrop-blur-sm rounded-2xl p-3 border border-white/10">
               <span className="text-[10px] uppercase tracking-wider text-emerald-200/90 font-bold block">
-                Total Item RAB
+                Estimasi Total ({rabSummary.items.length} baris)
               </span>
               <div className="flex items-baseline gap-1.5 mt-1">
-                <span className="text-2xl font-black text-white">{rabSummary.items.length}</span>
-                <span className="text-xs text-emerald-300 font-semibold">baris</span>
+                <span className="text-base sm:text-lg font-black text-white truncate" title={formatRupiah(rabSummary.grandTotal)}>
+                  {formatRupiah(rabSummary.grandTotal)}
+                </span>
               </div>
             </div>
 
             <div className="bg-blue-500/15 backdrop-blur-sm rounded-2xl p-3 border border-blue-400/20">
               <span className="text-[10px] uppercase tracking-wider text-blue-200 font-bold block">
-                JTM (Kolom F)
+                JTM (Kolom F · {rabSummary.totalJtmItems} item)
               </span>
               <div className="flex items-baseline gap-1.5 mt-1">
-                <span className="text-2xl font-black text-blue-200">{rabSummary.totalJtmItems}</span>
-                <span className="text-xs text-blue-300/80 font-semibold">item</span>
+                <span className="text-sm sm:text-base font-black text-blue-100 truncate" title={formatRupiah(rabSummary.subtotalJtm)}>
+                  {formatRupiah(rabSummary.subtotalJtm)}
+                </span>
               </div>
             </div>
 
             <div className="bg-purple-500/15 backdrop-blur-sm rounded-2xl p-3 border border-purple-400/20">
               <span className="text-[10px] uppercase tracking-wider text-purple-200 font-bold block">
-                Gardu (Kolom G)
+                Gardu (Kolom G · {rabSummary.totalGarduItems} item)
               </span>
               <div className="flex items-baseline gap-1.5 mt-1">
-                <span className="text-2xl font-black text-purple-200">{rabSummary.totalGarduItems}</span>
-                <span className="text-xs text-purple-300/80 font-semibold">item</span>
+                <span className="text-sm sm:text-base font-black text-purple-100 truncate" title={formatRupiah(rabSummary.subtotalGardu)}>
+                  {formatRupiah(rabSummary.subtotalGardu)}
+                </span>
               </div>
             </div>
 
             <div className="bg-amber-500/15 backdrop-blur-sm rounded-2xl p-3 border border-amber-400/20">
               <span className="text-[10px] uppercase tracking-wider text-amber-200 font-bold block">
-                JTR (Kolom H)
+                JTR (Kolom H · {rabSummary.totalJtrItems} item)
               </span>
               <div className="flex items-baseline gap-1.5 mt-1">
-                <span className="text-2xl font-black text-amber-200">{rabSummary.totalJtrItems}</span>
-                <span className="text-xs text-amber-300/80 font-semibold">item</span>
+                <span className="text-sm sm:text-base font-black text-amber-100 truncate" title={formatRupiah(rabSummary.subtotalJtr)}>
+                  {formatRupiah(rabSummary.subtotalJtr)}
+                </span>
               </div>
             </div>
           </div>
         </div>
 
         {/* ─── Transparency Notice Banner ─── */}
-        <div className="bg-amber-50/90 border-b border-amber-200/80 px-6 py-2.5 flex items-center justify-between text-xs text-amber-900 gap-3">
+        <div className="bg-emerald-50/90 border-b border-emerald-200/80 px-6 py-2.5 flex items-center justify-between text-xs text-emerald-950 gap-3">
           <div className="flex items-center gap-2">
-            <span className="text-base flex-shrink-0">ℹ️</span>
+            <span className="text-base flex-shrink-0">✅</span>
             <span>
-              <strong>Transparansi KHS:</strong> Hanya kolom volume <strong>F (JTM)</strong>, <strong>G (Gardu)</strong>, &amp; <strong>H (JTR)</strong> yang diisi.
-              Section B (Material Non-Utama) &amp; Section C (Persiapan/Transport) sengaja kosong untuk diisi manual di Excel.
+              <strong>Dasar KHS 2026 Terintegrasi:</strong> Volume <strong>F (JTM)</strong>, <strong>G (Gardu)</strong>, &amp; <strong>H (JTR)</strong> diekspor langsung ke template resmi 15 sheet UP3 Kupang; Section B/C/REKAP &amp; PPN 12% dihitung otomatis oleh rumus Excel.
             </span>
           </div>
           {rabSummary.warnings.length > 0 && (
@@ -284,9 +285,10 @@ export default function RabExportModal({
                       <th className="py-2.5 px-3 w-16 text-center">Row</th>
                       <th className="py-2.5 px-3">Uraian Material / Pekerjaan</th>
                       <th className="py-2.5 px-2 w-16 text-center">Satuan</th>
-                      <th className="py-2.5 px-3 w-24 text-right text-blue-700 bg-blue-50/50">JTM (F)</th>
-                      <th className="py-2.5 px-3 w-24 text-right text-purple-700 bg-purple-50/50">Gardu (G)</th>
-                      <th className="py-2.5 px-3 w-24 text-right text-amber-700 bg-amber-50/50">JTR (H)</th>
+                      <th className="py-2.5 px-3 w-20 text-right text-blue-700 bg-blue-50/50">JTM (F)</th>
+                      <th className="py-2.5 px-3 w-20 text-right text-purple-700 bg-purple-50/50">Gardu (G)</th>
+                      <th className="py-2.5 px-3 w-20 text-right text-amber-700 bg-amber-50/50">JTR (H)</th>
+                      <th className="py-2.5 px-3 w-32 text-right text-emerald-800 bg-emerald-50/50">Jumlah (Rp)</th>
                       <th className="py-2.5 px-3">Sumber Geometri</th>
                     </tr>
                   </thead>
@@ -315,6 +317,9 @@ export default function RabExportModal({
                         </td>
                         <td className="py-2 px-3 text-right font-mono font-bold text-amber-700 bg-amber-50/30">
                           {item.volJtr > 0 ? item.volJtr.toLocaleString("id-ID") : "—"}
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono font-bold text-emerald-800 bg-emerald-50/30">
+                          {item.jumlahHarga !== null ? formatRupiah(item.jumlahHarga) : "—"}
                         </td>
                         <td className="py-2 px-3 text-[11px] text-slate-500 max-w-xs truncate" title={item.details.join("; ")}>
                           {item.details.slice(0, 2).join(", ")}
@@ -362,7 +367,7 @@ export default function RabExportModal({
           )}
 
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
-            {/* Template Selection */}
+            {/* Template Selection (Opsional — Template KHS 2026 sudah terpasang otomatis) */}
             <div className="flex flex-wrap items-center gap-2.5">
               <input
                 type="file"
@@ -372,39 +377,46 @@ export default function RabExportModal({
                 accept=".xlsx,.xls"
                 className="hidden"
               />
-              <button
-                onClick={() => fileInputRef.current?.click()}
-                className={`px-3.5 py-2 rounded-xl text-xs font-bold border flex items-center gap-2 transition shadow-sm ${
-                  uploadedFile
-                    ? "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
-                    : "border-amber-400 bg-amber-50 text-amber-900 hover:bg-amber-100 animate-pulse"
-                }`}
-              >
-                <span>📁</span>
-                {uploadedFile ? "Ganti Template Excel..." : "Upload Template Excel (Template_RAB_KHS_2026_UP3_Kupang.xlsx)"}
-              </button>
 
               {uploadedFile ? (
-                <div className="flex items-center gap-1.5 text-xs text-emerald-800 font-semibold bg-emerald-50 px-3 py-1.5 rounded-xl border border-emerald-300">
-                  <span>✓</span>
-                  <span className="truncate max-w-[200px] sm:max-w-[280px]" title={uploadedFile.name}>
-                    {uploadedFile.name}
-                  </span>
-                  <span className="text-[10px] text-emerald-600">
-                    ({Math.round(uploadedFile.size / 1024)} KB)
-                  </span>
+                <>
+                  <div className="flex items-center gap-1.5 text-xs text-emerald-800 font-semibold bg-emerald-50 px-3 py-1.5 rounded-xl border border-emerald-300">
+                    <span>✓</span>
+                    <span className="truncate max-w-[200px] sm:max-w-[260px]" title={uploadedFile.name}>
+                      Custom: {uploadedFile.name}
+                    </span>
+                    <span className="text-[10px] text-emerald-600">
+                      ({Math.round(uploadedFile.size / 1024)} KB)
+                    </span>
+                    <button
+                      onClick={() => { setUploadedFile(null); setExportError(null); }}
+                      className="text-slate-400 hover:text-red-500 ml-1 font-bold"
+                      title="Kembali ke template bawaan KHS 2026"
+                    >
+                      ✕
+                    </button>
+                  </div>
                   <button
-                    onClick={() => { setUploadedFile(null); setExportError(null); }}
-                    className="text-slate-400 hover:text-red-500 ml-1 font-bold"
-                    title="Hapus template"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="px-3 py-1.5 rounded-xl text-[11px] font-bold border border-slate-300 bg-white text-slate-600 hover:bg-slate-100 transition cursor-pointer"
                   >
-                    ✕
+                    Ganti File
                   </button>
-                </div>
+                </>
               ) : (
-                <span className="text-[11px] text-amber-700 font-semibold flex items-center gap-1">
-                  <span>⚠️</span> Wajib upload template 15 sheet sebelum ekspor
-                </span>
+                <>
+                  <div className="flex items-center gap-1.5 text-xs text-emerald-800 font-bold bg-emerald-50 px-3 py-1.5 rounded-xl border border-emerald-300">
+                    <span>📊</span>
+                    <span>Template KHS 2026 UP3 Kupang Siap (Tanpa Upload)</span>
+                  </div>
+                  <button
+                    onClick={() => fileInputRef.current?.click()}
+                    className="px-3 py-1.5 rounded-xl text-[11px] font-semibold border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 transition cursor-pointer"
+                    title="Opsional: gunakan file template .xlsx khusus lainnya"
+                  >
+                    Pakai Template Custom...
+                  </button>
+                </>
               )}
             </div>
 
@@ -419,10 +431,10 @@ export default function RabExportModal({
 
               <button
                 onClick={handleExport}
-                disabled={isExporting || rabSummary.items.length === 0 || !uploadedFile}
-                title={!uploadedFile ? "Silakan upload file template RAB terlebih dahulu" : "Ekspor volume ke template Excel"}
+                disabled={isExporting || rabSummary.items.length === 0}
+                title={rabSummary.items.length === 0 ? "Belum ada item RAB untuk diekspor" : "Ekspor langsung ke Template RAB KHS 2026 UP3 Kupang"}
                 className={`px-5 py-2.5 rounded-xl text-xs font-bold text-white flex items-center gap-2 transition shadow-lg ${
-                  isExporting || rabSummary.items.length === 0 || !uploadedFile
+                  isExporting || rabSummary.items.length === 0
                     ? "bg-slate-300 cursor-not-allowed shadow-none"
                     : "bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 shadow-emerald-600/30 hover:shadow-emerald-600/50 hover:-translate-y-0.5 active:translate-y-0 cursor-pointer"
                 }`}
@@ -438,7 +450,7 @@ export default function RabExportModal({
                 ) : (
                   <>
                     <span>📥</span>
-                    <span>Ekspor Excel RAB Terisi</span>
+                    <span>Ekspor Excel RAB</span>
                   </>
                 )}
               </button>

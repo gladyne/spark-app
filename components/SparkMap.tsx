@@ -4329,7 +4329,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
             }`}
         >
           <span className="text-base">📊</span>
-          Auto-Fill RAB Excel (UP3 Kupang)
+          Ekspor RAB Excel (KHS 2026)
         </button>
 
         {/* Panel Ringkasan RAB Real-Time (Estimasi Biaya) */}

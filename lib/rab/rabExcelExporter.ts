@@ -1,26 +1,35 @@
 import JSZip from "jszip";
 import type { RabSummary } from "./types";
 
+export const DEFAULT_RAB_TEMPLATE_URL = "/templates/Template_RAB_KHS_2026_UP3_Kupang.xlsx";
+
+function stripNonNumericCellAttrs(openTag: string): string {
+  return openTag
+    .replace(/\s+t="[^"]*"/g, "")
+    .replace(/\s+cm="[^"]*"/g, "");
+}
+
 /**
  * Mengupdate atau menyisipkan cell (F, G, atau H) pada baris XML tertentu.
- * Mempertahankan atribut style (s="..."), baris lain, formula, dan urutan kolom.
+ * Mempertahankan atribut style (s="..."), membersihkan t="s"/t="str"/cm/formula lama
+ * (misal cell placeholder "-" atau formula spill), dan menjaga urutan kolom.
  */
 function updateCellInRow(rowContent: string, col: string, rowNumber: number, value: number): string {
   const cellRef = `${col}${rowNumber}`;
 
-  // Kasus 1: Self-closing tag yang sudah ada di template, misal: <c r="F21" s="535"/>
-  const selfClosingRegex = new RegExp(`(<c\\s+[^>]*r="${cellRef}"[^>]*?)\\/>`);
+  // Kasus 1: Self-closing tag yang sudah ada di template, misal: <c r="F21" s="535"/> atau <c r="F32" s="524" t="s"/>
+  const selfClosingRegex = new RegExp(`(<c\\s+[^>]*\\br="${cellRef}"[^>]*?)\\/>`);
   if (selfClosingRegex.test(rowContent)) {
-    return rowContent.replace(selfClosingRegex, `$1><v>${value}</v></c>`);
+    return rowContent.replace(selfClosingRegex, (_m, openTag) => {
+      return `${stripNonNumericCellAttrs(openTag)}><v>${value}</v></c>`;
+    });
   }
 
-  // Kasus 2: Tag dengan isi, misal: <c r="F21" s="535">...</c>
-  const openTagRegex = new RegExp(`(<c\\s+[^>]*r="${cellRef}"[^>]*>)([\\s\\S]*?)(<\\/c>)`);
+  // Kasus 2: Tag dengan isi, misal: <c r="H83" s="524" t="s"><v>71</v></c> atau <c r="F1047" ...><f ...>...</f><v>0</v></c>
+  const openTagRegex = new RegExp(`(<c\\s+[^>]*\\br="${cellRef}"[^>]*>)([\\s\\S]*?)(<\\/c>)`);
   if (openTagRegex.test(rowContent)) {
-    return rowContent.replace(openTagRegex, (_match, openTag, inner, closeTag) => {
-      // Bersihkan nilai <v> lama jika ada
-      const cleanInner = inner.replace(/<v>[\s\S]*?<\/v>/g, "");
-      return `${openTag}${cleanInner}<v>${value}</v>${closeTag}`;
+    return rowContent.replace(openTagRegex, (_match, openTag, _inner, closeTag) => {
+      return `${stripNonNumericCellAttrs(openTag)}<v>${value}</v>${closeTag}`;
     });
   }
 
@@ -49,6 +58,18 @@ function updateCellInRow(rowContent: string, col: string, rowNumber: number, val
 }
 
 /**
+ * Membersihkan anak spill/dynamic array formula (seperti F1048/F1049 milik F1047:F1049)
+ * jika induknya ditimpa angka dan baris anak tidak terisi volume.
+ */
+function clearArrayChildCellInSheet(sheetXml: string, col: string, rowNumber: number): string {
+  const cellRef = `${col}${rowNumber}`;
+  const openTagRegex = new RegExp(`(<c\\s+[^>]*\\br="${cellRef}"[^>]*>)[\\s\\S]*?<\\/c>`);
+  return sheetXml.replace(openTagRegex, (_match, openTag) => {
+    return `${stripNonNumericCellAttrs(openTag).replace(/>$/, "")}/>`;
+  });
+}
+
+/**
  * Mengisi volume ke template Excel RAB KHS PLN UP3 Kupang asli via manipulasi XML langsung (JSZip).
  * 
  * KEUNGGULAN UTAMA:
@@ -60,19 +81,28 @@ function updateCellInRow(rowContent: string, col: string, rowNumber: number, val
  *   seluruh rumus (kolom I, L, M, N, dan sheet REKAP) secara presisi tanpa perlu Ctrl+Alt+F9 manual.
  */
 export async function exportRabToExcel(
-  templateBuffer: ArrayBuffer | null,
+  templateBuffer: ArrayBuffer | null | undefined,
   rabSummary: RabSummary,
   projectName: string = "SPARK_RAB"
 ): Promise<Blob> {
-  // ─── Validasi: Template Wajib Diunggah ────────────────────────────────────
-  if (!templateBuffer || templateBuffer.byteLength === 0) {
-    throw new Error(
-      "File template RAB wajib diunggah. Silakan upload file Template_RAB_KHS_2026_UP3_Kupang.xlsx terlebih dahulu."
-    );
+  // ─── Gunakan custom buffer jika ada, atau muat otomatis template bawaan KHS 2026 ─
+  let resolvedBuffer = templateBuffer;
+  if (!resolvedBuffer || resolvedBuffer.byteLength === 0) {
+    if (typeof fetch === "undefined") {
+      throw new Error("Template RAB default tidak dapat dimuat di lingkungan non-browser tanpa buffer.");
+    }
+    console.log(`[exportRabToExcel] Memuat template bawaan KHS 2026 untuk "${projectName}" dari ${DEFAULT_RAB_TEMPLATE_URL}...`);
+    const res = await fetch(DEFAULT_RAB_TEMPLATE_URL);
+    if (!res.ok) {
+      throw new Error(
+        `Gagal memuat template bawaan KHS 2026 (${res.status} ${res.statusText}). Silakan coba lagi atau unggah file template secara manual.`
+      );
+    }
+    resolvedBuffer = await res.arrayBuffer();
   }
 
-  console.log(`[exportRabToExcel] Membaca file template via JSZip (${templateBuffer.byteLength} bytes)...`);
-  const zip = await JSZip.loadAsync(templateBuffer);
+  console.log(`[exportRabToExcel] Membaca template Excel via JSZip (${resolvedBuffer.byteLength} bytes)...`);
+  const zip = await JSZip.loadAsync(resolvedBuffer);
 
   // ─── 1. Baca xl/workbook.xml untuk mencari sheet "RAB Pasang" ─────────────────
   const wbXml = await zip.file("xl/workbook.xml")?.async("text");
@@ -114,7 +144,7 @@ export async function exportRabToExcel(
     throw new Error(`Target file worksheet untuk "${targetSheet.name}" tidak ditemukan di workbook.xml.rels.`);
   }
 
-  const sheetPath = "xl/" + relMatch[1].replace(/^\//, "");
+  const sheetPath = "xl/" + relMatch[1].replace(/^\/?xl\//, "").replace(/^\//, "");
   let sheetXml = await zip.file(sheetPath)?.async("text");
   if (!sheetXml) {
     throw new Error(`File worksheet XML "${sheetPath}" tidak ditemukan di dalam arsip template.`);
@@ -149,24 +179,38 @@ export async function exportRabToExcel(
     }
   }
 
+  // Bersihkan child dynamic array spill F1047:F1049 jika F1047 ditimpa namun F1048/F1049 tidak diisi,
+  // serta cegah rumus template yang tertukar/ganda pada G1040/G1041 dan G1047 saat sel pasangannya diisi mapper
+  if (updatesByRow.get(1047)?.f !== undefined) {
+    for (const childRow of [1048, 1049]) {
+      if (updatesByRow.get(childRow)?.f === undefined) {
+        sheetXml = clearArrayChildCellInSheet(sheetXml, "F", childRow);
+      }
+    }
+    if (updatesByRow.get(1047)?.g === undefined) {
+      sheetXml = clearArrayChildCellInSheet(sheetXml, "G", 1047);
+    }
+  }
+  if (updatesByRow.has(1040) && updatesByRow.get(1041)?.g === undefined) {
+    sheetXml = clearArrayChildCellInSheet(sheetXml, "G", 1041);
+  }
+  if (updatesByRow.has(1041) && updatesByRow.get(1040)?.g === undefined) {
+    sheetXml = clearArrayChildCellInSheet(sheetXml, "G", 1040);
+  }
+
   // Perbarui file XML worksheet di dalam zip (semua file drawing, media, sheet lain TETAP 100% ASLI)
   zip.file(sheetPath, sheetXml);
 
   // ─── Update workbook.xml: Pastikan fullCalcOnLoad="1" (Pertahankan calcMode="manual") ─
   let updatedWbXml = (await zip.file("xl/workbook.xml")?.async("text")) || "";
   if (updatedWbXml) {
-    if (updatedWbXml.includes('<calcPr calcId="191029" calcMode="manual"/>')) {
-      updatedWbXml = updatedWbXml.replace(
-        '<calcPr calcId="191029" calcMode="manual"/>',
-        '<calcPr calcId="191029" calcMode="manual" fullCalcOnLoad="1"/>'
-      );
-    } else if (/<calcPr[\s>]/i.test(updatedWbXml)) {
+    if (/<calcPr[\s>]/i.test(updatedWbXml)) {
       updatedWbXml = updatedWbXml.replace(/<calcPr(\s+[^>]*?)?(\/?)>/i, (_match, attrs = "") => {
         let cleanAttrs = (attrs || "").replace(/\/$/, "").trim();
         if (/fullCalcOnLoad="[^"]*"/i.test(cleanAttrs)) {
           cleanAttrs = cleanAttrs.replace(/fullCalcOnLoad="[^"]*"/i, 'fullCalcOnLoad="1"');
         } else {
-          cleanAttrs = `${cleanAttrs} fullCalcOnLoad="1"`;
+          cleanAttrs = cleanAttrs ? `${cleanAttrs} fullCalcOnLoad="1"` : 'fullCalcOnLoad="1"';
         }
         return `<calcPr ${cleanAttrs}/>`;
       });
@@ -197,7 +241,7 @@ export async function exportRabToExcel(
     compressionOptions: { level: 6 },
   });
 
-  console.log(`[exportRabToExcel] File Excel berhasil digenerate (${outBuffer.byteLength} bytes, fullCalcOnLoad aktif, logo & gambar 100% utuh).`);
+  console.log(`[exportRabToExcel] File Excel berhasil digenerate (${outBuffer.byteLength} bytes, ${filledCellsCount} sel F/G/H terisi, fullCalcOnLoad aktif, logo & gambar 100% utuh).`);
 
   return new Blob([outBuffer as unknown as BlobPart], {
     type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
