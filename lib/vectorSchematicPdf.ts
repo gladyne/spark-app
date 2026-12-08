@@ -2832,7 +2832,7 @@ type DetailPageEntry =
       detailLine: string | null;
       heightMm: number;
     }
-  | { kind: "totals"; heightMm: number; tiangBaja: number; tiangBeton: number };
+  | { kind: "totals"; heightMm: number; tiangBaja: number; tiangBeton: number; schoorTiang: number };
 
 /** Item yang tidak termasuk "List Material" (angkutan & pekerjaan finishing/administrasi). */
 function isListMaterialItem(it: RabItemResult): boolean {
@@ -2842,9 +2842,9 @@ function isListMaterialItem(it: RabItemResult): boolean {
   return true;
 }
 
-/** Drukschoor / Treckschoor / Kontramast dihitung per tiang penopang. */
-function isSchoorItem(it: RabItemResult): boolean {
-  return /druk\s?schoor|druck\s?schoor|treck\s?shoor|treck\s?schoor|kontramast/i.test(it.description);
+/** Drukschoor (543-555) dan Kontramast (582-594) menggunakan tiang tambahan; Treckschoor tidak. */
+function isPoleSchoorItem(it: RabItemResult): boolean {
+  return (it.row >= 543 && it.row <= 555) || (it.row >= 582 && it.row <= 594);
 }
 
 function formatRabQty(v: number): string {
@@ -2858,12 +2858,18 @@ function buildDetailMaterialPages(rabSummary: RabSummary): DetailPageEntry[][] {
   const materialItems = rabSummary.items.filter(isListMaterialItem);
   if (materialItems.length === 0) return [];
 
-  // Rekap jumlah tiang (Mendirikan Tiang Baja/Beton = KHS row 19-31)
+  // Rekap jumlah tiang (Mendirikan Tiang KHS row 19-31 + tiang Druck Schoor & Kontramast)
   let tiangBeton = 0;
   let tiangBaja = 0;
+  let schoorTiang = 0;
   for (const it of materialItems) {
     if (it.row >= 19 && it.row <= 23) tiangBeton += it.totalVolume;
     else if (it.row >= 24 && it.row <= 31) tiangBaja += it.totalVolume;
+    else if (isPoleSchoorItem(it)) {
+      schoorTiang += it.totalVolume;
+      if (it.description.toLowerCase().includes("baja")) tiangBaja += it.totalVolume;
+      else tiangBeton += it.totalVolume;
+    }
   }
 
   const grouped = new Map<string, Map<string, RabItemResult[]>>();
@@ -2911,6 +2917,7 @@ function buildDetailMaterialPages(rabSummary: RabSummary): DetailPageEntry[][] {
     heightMm: 11.5,
     tiangBaja,
     tiangBeton,
+    schoorTiang,
   });
 
   // Paginasi A4 Landscape (tabel muat antara tableTopY..196mm)
@@ -3120,8 +3127,12 @@ function renderDetailMaterialPages(
         pdf.setTextColor(6, 78, 59);
         pdf.text("TOTAL TIANG", TABLE_X + 2.5, curY + boxH / 2, { align: "left", baseline: "middle" });
         const totalTiang = entry.tiangBaja + entry.tiangBeton;
+        const schoorNote =
+          entry.schoorTiang > 0
+            ? `  •  Termasuk ${formatRabQty(entry.schoorTiang)} tiang Druck Schoor / Kontramast`
+            : "";
         pdf.text(
-          `${formatRabQty(totalTiang)} batang  (Baja: ${formatRabQty(entry.tiangBaja)}  •  Beton: ${formatRabQty(entry.tiangBeton)})`,
+          `${formatRabQty(totalTiang)} batang  (Baja: ${formatRabQty(entry.tiangBaja)}  •  Beton: ${formatRabQty(entry.tiangBeton)}${schoorNote})`,
           TABLE_X + TABLE_W - 2.5,
           curY + boxH / 2,
           { align: "right", baseline: "middle" }
@@ -3170,7 +3181,7 @@ function renderDetailMaterialPages(
           pdf.setFont("helvetica", "normal");
           pdf.setFontSize(5.8);
           pdf.setTextColor(51, 65, 85);
-          pdf.text(isSchoorItem(item) ? "tiang" : item.satuan || "-", x + col.w / 2, midY, { align: "center", baseline: "middle" });
+          pdf.text(isPoleSchoorItem(item) ? "tiang" : item.satuan || "-", x + col.w / 2, midY, { align: "center", baseline: "middle" });
         } else if (col.key === "jtm" || col.key === "gd" || col.key === "jtr") {
           const val = col.key === "jtm" ? item.volJtm : col.key === "gd" ? item.volGardu : item.volJtr;
           pdf.setFont("helvetica", val > 0 ? "bold" : "normal");
