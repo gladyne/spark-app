@@ -2852,24 +2852,93 @@ function formatRabQty(v: number): string {
   return Number.isInteger(v) ? String(v) : Number(v.toFixed(3)).toString();
 }
 
+function formatListMaterialDesc(it: RabItemResult): string {
+  if (it.row >= 19 && it.row <= 31) {
+    return it.description
+      .replace(/^Mendirikan\s+/i, "")
+      .replace(/(\d+)\s*meter\b/gi, "$1m")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+  return it.description;
+}
+
+function parsePoleSpecFromText(desc: string): { mat: "Baja" | "Beton"; height: string | null; daN: string | null } {
+  const mat: "Baja" | "Beton" = /baja|besi/i.test(desc) ? "Baja" : "Beton";
+  const hMatch = desc.match(/\b(7|9|11|12|13|14)\s*(?:m|meter)?\b/i);
+  const dMatch = desc.match(/\b(100|200|350|500)\b/);
+  return { mat, height: hMatch ? hMatch[1] : null, daN: dMatch ? dMatch[1] : null };
+}
+
 function buildDetailMaterialPages(rabSummary: RabSummary): DetailPageEntry[][] {
   if (!rabSummary || rabSummary.items.length === 0) return [];
 
-  const materialItems = rabSummary.items.filter(isListMaterialItem);
-  if (materialItems.length === 0) return [];
+  const rawMaterialItems = rabSummary.items.filter(isListMaterialItem);
+  if (rawMaterialItems.length === 0) return [];
 
-  // Rekap jumlah tiang (Mendirikan Tiang KHS row 19-31 + tiang Druck Schoor & Kontramast)
+  // Kloning item agar bisa menggabungkan jumlah tiang Druck Schoor & Kontramast ke baris Tiang utama
+  const materialItems: RabItemResult[] = rawMaterialItems.map((it) => ({
+    ...it,
+    description: formatListMaterialDesc(it),
+    details: [...(it.details || [])],
+  }));
+
+  let schoorTiang = 0;
+  for (const it of rawMaterialItems) {
+    if (!isPoleSchoorItem(it) || it.totalVolume <= 0) continue;
+    schoorTiang += it.totalVolume;
+
+    const schSpec = parsePoleSpecFromText(it.description);
+    const schKind = /kontramast/i.test(it.description) ? "Kontramast" : "Druck Schoor";
+
+    // Cari baris Tiang utama yang cocok (material + tinggi + daN, atau fallback material + tinggi, atau fallback material)
+    const poleCandidates = materialItems.filter((p) => p.row >= 19 && p.row <= 31);
+    const target =
+      poleCandidates.find((p) => {
+        const ps = parsePoleSpecFromText(p.description);
+        return ps.mat === schSpec.mat && (!schSpec.height || ps.height === schSpec.height) && (!schSpec.daN || ps.daN === schSpec.daN);
+      }) ||
+      poleCandidates.find((p) => {
+        const ps = parsePoleSpecFromText(p.description);
+        return ps.mat === schSpec.mat && (!schSpec.height || ps.height === schSpec.height);
+      }) ||
+      poleCandidates.find((p) => parsePoleSpecFromText(p.description).mat === schSpec.mat);
+
+    if (target) {
+      target.volJtm += it.volJtm;
+      target.volGardu += it.volGardu;
+      target.volJtr += it.volJtr;
+      target.totalVolume += it.totalVolume;
+      target.details.push(`+${formatRabQty(it.totalVolume)} tiang ${schKind}`);
+    } else {
+      const hStr = schSpec.height || "9";
+      const dStr = schSpec.daN || "200";
+      materialItems.unshift({
+        row: schSpec.mat === "Baja" ? 26 : 19,
+        section: "MATERIAL UTAMA (Disediakan PLN)",
+        subsection: "",
+        description: `Tiang ${schSpec.mat} ${hStr}m ${dStr} daN`,
+        satuan: "batang",
+        volJtm: it.volJtm,
+        volGardu: it.volGardu,
+        volJtr: it.volJtr,
+        totalVolume: it.totalVolume,
+        hargaSatuanBahan: null,
+        hargaSatuanUpah: null,
+        hargaBahan: null,
+        hargaUpah: null,
+        jumlahHarga: null,
+        details: [`+${formatRabQty(it.totalVolume)} tiang ${schKind}`],
+      });
+    }
+  }
+
+  // Rekap jumlah tiang total (baris Tiang sudah mencakup Druck Schoor & Kontramast)
   let tiangBeton = 0;
   let tiangBaja = 0;
-  let schoorTiang = 0;
   for (const it of materialItems) {
     if (it.row >= 19 && it.row <= 23) tiangBeton += it.totalVolume;
     else if (it.row >= 24 && it.row <= 31) tiangBaja += it.totalVolume;
-    else if (isPoleSchoorItem(it)) {
-      schoorTiang += it.totalVolume;
-      if (it.description.toLowerCase().includes("baja")) tiangBaja += it.totalVolume;
-      else tiangBeton += it.totalVolume;
-    }
   }
 
   const grouped = new Map<string, Map<string, RabItemResult[]>>();
@@ -3181,7 +3250,7 @@ function renderDetailMaterialPages(
           pdf.setFont("helvetica", "normal");
           pdf.setFontSize(5.8);
           pdf.setTextColor(51, 65, 85);
-          pdf.text(isPoleSchoorItem(item) ? "tiang" : item.satuan || "-", x + col.w / 2, midY, { align: "center", baseline: "middle" });
+          pdf.text(item.satuan || "-", x + col.w / 2, midY, { align: "center", baseline: "middle" });
         } else if (col.key === "jtm" || col.key === "gd" || col.key === "jtr") {
           const val = col.key === "jtm" ? item.volJtm : col.key === "gd" ? item.volGardu : item.volJtr;
           pdf.setFont("helvetica", val > 0 ? "bold" : "normal");
