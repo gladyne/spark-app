@@ -1,7 +1,7 @@
 import type { NetworkLayer, JunctionInfo, GarduConfig, SisipPoleConfig } from "../types/spark";
 import { haversineMeters } from "./geo";
 import { computePoleTypes, computeGroundedIndices, countPoleTypes, isDualSutmSkutr, parseDualKonstruksiOverride } from "./computePoleData";
-import type { LayerStat } from "../components/modals/RekapModal";
+import type { LayerStat, PoleSpecStat } from "../components/modals/RekapModal";
 
 export interface BranchTapSpec {
   poleIdx: number;
@@ -389,7 +389,44 @@ export function buildUnifiedSavedLayerStats(
     let groundingCount = 0;
     const gardusDetail: Array<{ jenis: GarduConfig["jenis"]; trafo: string }> = [];
     const conductorSpecs: Array<{ jenisJaringan: string; ukuran: number; lengthM: number; statusJaringan: string }> = [];
-    const poleSpecsMap = new Map<string, { material: string; tinggi: number; count: number }>();
+    const poleSpecsMap = new Map<string, PoleSpecStat>();
+    let basePolesTotal = 0;
+    let sisipPolesTotal = 0;
+    let druckPolesTotal = 0;
+    let kontramastPolesTotal = 0;
+    let existingPolesTotal = 0;
+
+    const addPoleSpecCount = (
+      key: string,
+      material: string,
+      tinggi: number,
+      kind: "base" | "sisip" | "druck" | "kontramast"
+    ) => {
+      const prev = poleSpecsMap.get(key) ?? {
+        material,
+        tinggi,
+        count: 0,
+        baseCount: 0,
+        sisipCount: 0,
+        druckCount: 0,
+        kontramastCount: 0,
+      };
+      prev.count += 1;
+      if (kind === "base") {
+        prev.baseCount = (prev.baseCount ?? 0) + 1;
+        basePolesTotal++;
+      } else if (kind === "sisip") {
+        prev.sisipCount = (prev.sisipCount ?? 0) + 1;
+        sisipPolesTotal++;
+      } else if (kind === "druck") {
+        prev.druckCount = (prev.druckCount ?? 0) + 1;
+        druckPolesTotal++;
+      } else if (kind === "kontramast") {
+        prev.kontramastCount = (prev.kontramastCount ?? 0) + 1;
+        kontramastPolesTotal++;
+      }
+      poleSpecsMap.set(key, prev);
+    };
 
     const jenisSet = new Set<string>();
     const statusSet = new Set<string>();
@@ -413,22 +450,24 @@ export function buildUnifiedSavedLayerStats(
       const isKt = l.jenisJaringan === "SKTM" || l.jenisJaringan === "SKTR";
       const isExistLayer = Boolean(l.statusJaringan?.toLowerCase().includes("exist"));
       if (!isKt && !l.underbuildHost && visiblePolesCount > 0) {
-        if (isExistLayer) {
-          l.poles.forEach((_, pi) => {
-            if (branchIdxs.has(pi)) return;
-            const sCfg = l.sisipPoles?.[pi];
-            if (!sCfg) return;
+        l.poles.forEach((_, pi) => {
+          if (branchIdxs.has(pi)) return;
+          const sCfg = l.sisipPoles?.[pi];
+          if (isExistLayer) {
+            if (!sCfg) {
+              existingPolesTotal++;
+              return;
+            }
             const pKey = `${sCfg.material}__${sCfg.tinggi} (Sisip)`;
-            const prev = poleSpecsMap.get(pKey);
-            if (prev) prev.count += 1;
-            else poleSpecsMap.set(pKey, { material: `${sCfg.material} (Sisip)`, tinggi: sCfg.tinggi, count: 1 });
-          });
-        } else {
-          const pKey = `${l.materialTiang}__${l.tinggiTiang}`;
-          const prev = poleSpecsMap.get(pKey);
-          if (prev) prev.count += visiblePolesCount;
-          else poleSpecsMap.set(pKey, { material: l.materialTiang, tinggi: l.tinggiTiang, count: visiblePolesCount });
-        }
+            addPoleSpecCount(pKey, `${sCfg.material} (Sisip)`, sCfg.tinggi, "sisip");
+          } else if (sCfg) {
+            const pKey = `${sCfg.material}__${sCfg.tinggi} (Sisip)`;
+            addPoleSpecCount(pKey, `${sCfg.material} (Sisip)`, sCfg.tinggi, "sisip");
+          } else {
+            const pKey = `${l.materialTiang}__${l.tinggiTiang}`;
+            addPoleSpecCount(pKey, l.materialTiang, l.tinggiTiang, "base");
+          }
+        });
       }
 
       // Count construction types skipping deduplicated branch junction poles
@@ -438,12 +477,22 @@ export function buildUnifiedSavedLayerStats(
         konstruksiTypes[k].count += v.count;
       }
 
-      // Schoors
-      for (const sch of Object.values(l.schoors || {})) {
+      // Schoors (Druck & Kontramast ikut dihitung sebagai tiang penopang tambahan untuk tiang baru / sisip)
+      for (const [poleIdxStr, sch] of Object.entries(l.schoors || {})) {
+        const poleIdx = Number(poleIdxStr);
+        if (branchIdxs.has(poleIdx)) continue;
         totalSchoor++;
         if (sch.jenis === "Treck") treck++;
         else if (sch.jenis === "Druck") druck++;
         else if (sch.jenis === "Kontramast") kontramast++;
+
+        if (!isKt && (!isExistLayer || Boolean(l.sisipPoles?.[poleIdx])) && (sch.jenis === "Druck" || sch.jenis === "Kontramast")) {
+          const sCfg = l.sisipPoles?.[poleIdx];
+          const pMat = sCfg ? `${sCfg.material} (Sisip)` : l.materialTiang;
+          const pTinggi = sCfg ? sCfg.tinggi : l.tinggiTiang;
+          const pKey = sCfg ? `${sCfg.material}__${sCfg.tinggi} (Sisip)` : `${l.materialTiang}__${l.tinggiTiang}`;
+          addPoleSpecCount(pKey, pMat, pTinggi, sch.jenis === "Druck" ? "druck" : "kontramast");
+        }
       }
 
       // Gardus
@@ -471,12 +520,14 @@ export function buildUnifiedSavedLayerStats(
     const combinedJenis = Array.from(jenisSet).join(" + ");
     const combinedStatus = Array.from(statusSet).join(" / ");
 
+    const totalComputedPoles = basePolesTotal + sisipPolesTotal + druckPolesTotal + kontramastPolesTotal;
+
     return {
       id: first?.id ?? Date.now(),
       label: group.displayName,
       jenisJaringan: combinedJenis || first?.jenisJaringan || "SUTM",
       statusJaringan: combinedStatus || first?.statusJaringan || "Perluasan",
-      polesCount: group.totalPoles,
+      polesCount: totalComputedPoles > 0 || existingPolesTotal > 0 ? totalComputedPoles : group.totalPoles,
       lengthM: group.totalLengthM,
       schoors: { treck, druck, kontramast, total: totalSchoor },
       garduCount,
@@ -489,6 +540,13 @@ export function buildUnifiedSavedLayerStats(
       segmentLabels: group.layers.map(l => l.label),
       conductorSpecs,
       poleSpecs: Array.from(poleSpecsMap.values()),
+      poleBreakdown: {
+        utama: basePolesTotal,
+        sisip: sisipPolesTotal,
+        druck: druckPolesTotal,
+        kontramast: kontramastPolesTotal,
+        existing: existingPolesTotal,
+      },
       gardusDetail,
       arresterCount,
       groundingCount,

@@ -356,6 +356,7 @@ export function calculateRabVolumes(
     if (layer.schoors) {
       for (const [poleIdxStr, sch] of Object.entries(layer.schoors)) {
         const poleIdx = Number(poleIdxStr);
+        if (suppressedSet.has(poleIdx)) continue;
         if (isExistingLayer && !sisipMap[poleIdx]) continue;
         const spec = getPoleSpecAt(poleIdx);
         const pMat = spec.mat;
@@ -363,6 +364,7 @@ export function calculateRabVolumes(
         const pDaN = spec.daN;
         let schRow: number | null = null;
         const isJtrSchoor = spec.isSisip ? !spec.supportsJtm && isJtrBase : defaultLayerCat === "JTR";
+        const schCat: RabCategory = isJtrSchoor ? "JTR" : defaultLayerCat;
 
         if (sch.jenis === "Druck") {
           if (isJtrSchoor) {
@@ -438,7 +440,15 @@ export function calculateRabVolumes(
         }
 
         if (schRow) {
-          addVolume(schRow, 1, isJtrSchoor ? "JTR" : defaultLayerCat, `Schoor ${sch.jenis} pada Tiang #${poleIdx + 1} (${layer.label})`);
+          addVolume(schRow, 1, schCat, `Schoor ${sch.jenis} pada Tiang #${poleIdx + 1} (${layer.label})`);
+        }
+
+        // Druck Schoor & Kontramast membutuhkan 1 tiang penopang tambahan (Treck Schoor hanya kawat/angkur)
+        if (isOverhead && (sch.jenis === "Druck" || sch.jenis === "Kontramast")) {
+          const warnKey = `schoor-tiang-${pMat.toLowerCase()}-warn-${layer.id}-${pHeight}-${pDaN}`;
+          const schTiangRow = resolveTiangKhsRow(pMat, pHeight, pDaN, warnings, warnKey, layer.label);
+          const schLabel = sch.jenis === "Druck" ? "Druck Schoor" : "Kontramast";
+          addVolume(schTiangRow, 1, schCat, `Tiang ${schLabel} pada Tiang #${poleIdx + 1} (${layer.label})`);
         }
       }
     }

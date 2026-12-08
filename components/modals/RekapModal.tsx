@@ -4,6 +4,24 @@ import type { PoleData, SchoorConfig, GarduConfig } from "../../types/spark";
 import type { RabSummary } from "../../lib/rab/types";
 import { formatRupiah } from "../sidebar/RabSummaryPanel";
 
+export interface PoleSpecStat {
+  material: string;
+  tinggi: number;
+  count: number;
+  baseCount?: number;
+  sisipCount?: number;
+  druckCount?: number;
+  kontramastCount?: number;
+}
+
+export interface PoleBreakdownStat {
+  utama: number;
+  sisip: number;
+  druck: number;
+  kontramast: number;
+  existing?: number;
+}
+
 export interface LayerStat {
   id: number;
   label: string;
@@ -21,10 +39,24 @@ export interface LayerStat {
   segmentCount?: number;
   segmentLabels?: string[];
   conductorSpecs?: Array<{ jenisJaringan: string; ukuran: number; lengthM: number; statusJaringan: string }>;
-  poleSpecs?: Array<{ material: string; tinggi: number; count: number }>;
+  poleSpecs?: PoleSpecStat[];
+  poleBreakdown?: PoleBreakdownStat;
   gardusDetail?: Array<{ jenis: GarduConfig["jenis"]; trafo: string }>;
   arresterCount?: number;
   groundingCount?: number;
+}
+
+function formatPoleBreakdownParts(b: Partial<PoleBreakdownStat> & { baseCount?: number; sisipCount?: number; druckCount?: number; kontramastCount?: number }): string[] {
+  const utama = b.utama ?? b.baseCount ?? 0;
+  const sisip = b.sisip ?? b.sisipCount ?? 0;
+  const druck = b.druck ?? b.druckCount ?? 0;
+  const kontramast = b.kontramast ?? b.kontramastCount ?? 0;
+  const parts: string[] = [];
+  if (utama > 0) parts.push(`${utama} utama`);
+  if (sisip > 0) parts.push(`${sisip} sisip`);
+  if (druck > 0) parts.push(`${druck} Druck Schoor`);
+  if (kontramast > 0) parts.push(`${kontramast} Kontramast`);
+  return parts;
 }
 
 const CONDUCTOR_TIPE: Record<string, string> = {
@@ -169,24 +201,51 @@ export default function RekapModal({
 
   const draftGardusDetail = Object.values(gardus).map(g => ({ jenis: g.jenis, trafo: g.trafo }));
   const draftPolesVisible = Math.max(0, poles.length - activeBranchCount);
+  const isDraftKt = jenisJaringan === "SKTM" || jenisJaringan === "SKTR";
+  const isDraftExist = Boolean(statusJaringan?.toLowerCase().includes("exist"));
+  const activeDraftSchoors = Object.entries(effectiveSchoors)
+    .filter(([idxStr]) => !activeBranchIdxs?.has(Number(idxStr)))
+    .map(([, s]) => s);
+  const draftTreckCount = activeDraftSchoors.filter(s => s.jenis === "Treck").length;
+  const draftDruckCount = activeDraftSchoors.filter(s => s.jenis === "Druck").length;
+  const draftKontramastCount = activeDraftSchoors.filter(s => s.jenis === "Kontramast").length;
+  const draftBasePoles = !isDraftKt && !isDraftExist ? draftPolesVisible : 0;
+  const draftDruckPoles = !isDraftKt && !isDraftExist ? draftDruckCount : 0;
+  const draftKontramastPoles = !isDraftKt && !isDraftExist ? draftKontramastCount : 0;
+  const draftTotalPolesWithSchoor = draftBasePoles + draftDruckPoles + draftKontramastPoles;
 
   const draftStat: LayerStat = {
     id: -1, label: "Draft Aktif",
     jenisJaringan, statusJaringan,
-    polesCount: draftPolesVisible, lengthM: totalLengthM,
+    polesCount: draftTotalPolesWithSchoor, lengthM: totalLengthM,
     schoors: {
-      treck: Object.values(effectiveSchoors).filter(s => s.jenis === "Treck").length,
-      druck: Object.values(effectiveSchoors).filter(s => s.jenis === "Druck").length,
-      kontramast: Object.values(effectiveSchoors).filter(s => s.jenis === "Kontramast").length,
-      total: Object.keys(effectiveSchoors).length,
+      treck: draftTreckCount,
+      druck: draftDruckCount,
+      kontramast: draftKontramastCount,
+      total: activeDraftSchoors.length,
     },
     garduCount: draftGardusDetail.length,
     kondukturUkuran, tinggiTiang, materialTiang,
     konstruksiTypes: draftKonstruksiTypes,
     conductorSpecs: totalLengthM > 0 ? [{ jenisJaringan, ukuran: kondukturUkuran, lengthM: totalLengthM, statusJaringan }] : [],
-    poleSpecs: !(jenisJaringan === "SKTM" || jenisJaringan === "SKTR") && draftPolesVisible > 0
-      ? [{ material: materialTiang, tinggi: tinggiTiang, count: draftPolesVisible }]
+    poleSpecs: draftTotalPolesWithSchoor > 0
+      ? [{
+          material: materialTiang,
+          tinggi: tinggiTiang,
+          count: draftTotalPolesWithSchoor,
+          baseCount: draftBasePoles,
+          sisipCount: 0,
+          druckCount: draftDruckPoles,
+          kontramastCount: draftKontramastPoles,
+        }]
       : [],
+    poleBreakdown: {
+      utama: draftBasePoles,
+      sisip: 0,
+      druck: draftDruckPoles,
+      kontramast: draftKontramastPoles,
+      existing: isDraftExist && !isDraftKt ? draftPolesVisible : 0,
+    },
     gardusDetail: draftGardusDetail,
     arresterCount: draftArresterCount,
     groundingCount: draftGroundingCount,
@@ -199,6 +258,23 @@ export default function RekapModal({
   const totalTreck     = allStats.reduce((s, l) => s + l.schoors.treck,     0);
   const totalDruck     = allStats.reduce((s, l) => s + l.schoors.druck,     0);
   const totalKontramast= allStats.reduce((s, l) => s + l.schoors.kontramast,0);
+  const totalBreakdown: PoleBreakdownStat = allStats.reduce(
+    (acc, l) => {
+      const b = l.poleBreakdown;
+      if (b) {
+        acc.utama += b.utama;
+        acc.sisip += b.sisip;
+        acc.druck += b.druck;
+        acc.kontramast += b.kontramast;
+        acc.existing = (acc.existing ?? 0) + (b.existing ?? 0);
+      } else {
+        acc.utama += l.polesCount;
+      }
+      return acc;
+    },
+    { utama: 0, sisip: 0, druck: 0, kontramast: 0, existing: 0 }
+  );
+  const totalBreakdownParts = formatPoleBreakdownParts(totalBreakdown);
   const totalGardu     = allStats.reduce((s, l) => s + l.garduCount,        0);
   const totalArrester  = allStats.reduce((s, l) => s + (l.arresterCount ?? 0), 0);
   const totalGrounding = allStats.reduce((s, l) => s + (l.groundingCount ?? 0), 0);
@@ -236,7 +312,8 @@ export default function RekapModal({
               <div>
                 <h2 className="text-white font-black text-lg tracking-tight leading-none">Rekap Material &amp; Konstruksi Gambar</h2>
                 <p className="text-blue-300 text-[11px] font-medium mt-1">
-                  {allStats.length} jaringan · {totalPoles} tiang · {formatKm(totalLength)}
+                  {allStats.length} jaringan · {totalPoles} tiang
+                  {totalBreakdownParts.length > 0 ? ` (${totalBreakdownParts.join(", ")})` : ""} · {formatKm(totalLength)}
                   {materialItems.length > 0 ? ` · ${materialItems.length} item material KHS` : ""}
                 </p>
               </div>
@@ -272,7 +349,9 @@ export default function RekapModal({
                   </tr>
                 </thead>
                 <tbody>
-                  {allStats.map((l, idx) => (
+                  {allStats.map((l, idx) => {
+                    const rowPoleParts = l.poleBreakdown ? formatPoleBreakdownParts(l.poleBreakdown) : [];
+                    return (
                     <tr key={`${l.id}-${idx}`} className="border-b border-slate-50 hover:bg-slate-50/50 transition-colors">
                       <td className="px-4 py-2.5">
                         <div className="flex items-center gap-1.5 flex-wrap">
@@ -291,10 +370,18 @@ export default function RekapModal({
                         )}
                       </td>
                       <td className="px-3 py-2.5 text-slate-500">{l.jenisJaringan}</td>
-                      <td className="px-3 py-2.5 text-right font-bold text-slate-800">{l.polesCount}</td>
+                      <td className="px-3 py-2.5 text-right">
+                        <span className="font-bold text-slate-800 block">{l.polesCount}</span>
+                        {rowPoleParts.length > 0 && (
+                          <span className="text-[10px] text-slate-400 font-medium block mt-0.5">
+                            {rowPoleParts.join(" · ")}
+                          </span>
+                        )}
+                      </td>
                       <td className="px-3 py-2.5 text-right text-slate-600">{formatKm(l.lengthM)}</td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
                 <tfoot>
                   <tr className="border-t-2 border-slate-200 bg-gradient-to-r from-blue-50 to-indigo-50">
@@ -304,6 +391,11 @@ export default function RekapModal({
                     <td className="px-3 py-2.5 text-right">
                       <span className="font-black text-blue-700">{totalPoles}</span>
                       <span className="text-blue-500 font-bold"> tiang</span>
+                      {totalBreakdownParts.length > 0 && (
+                        <span className="text-[10px] text-blue-600/80 font-semibold block mt-0.5">
+                          {totalBreakdownParts.join(" · ")}
+                        </span>
+                      )}
                     </td>
                     <td className="px-3 py-2.5 text-right font-black text-blue-700">{formatKm(totalLength)}</td>
                   </tr>
@@ -484,15 +576,40 @@ export default function RekapModal({
                       ))}
                     </tbody>
                     <tfoot>
-                      {poleSpecList.map((ps, pi) => (
-                        <tr key={`pole-${pi}`} className="border-t border-slate-200 bg-slate-50">
-                          <td className="px-4 py-2.5">
-                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-black text-white bg-gradient-to-r from-slate-500 to-slate-600 shadow-sm">Tiang</span>
-                          </td>
-                          <td className="px-3 py-2.5 text-slate-500">{ps.material} {ps.tinggi}m</td>
-                          <td className="px-3 py-2.5 text-right font-black text-slate-700">{ps.count} tiang</td>
-                        </tr>
-                      ))}
+                      {poleSpecList.map((ps, pi) => {
+                        const specParts = formatPoleBreakdownParts(ps);
+                        return (
+                          <tr key={`pole-${pi}`} className="border-t border-slate-200 bg-slate-50">
+                            <td className="px-4 py-2.5 align-top">
+                              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-black text-white bg-gradient-to-r from-slate-500 to-slate-600 shadow-sm">Tiang</span>
+                            </td>
+                            <td className="px-3 py-2.5">
+                              <span className="font-semibold text-slate-700 block">{ps.material} {ps.tinggi}m</span>
+                              {specParts.length > 0 && (
+                                <span className="text-[10px] text-slate-500 font-medium block mt-0.5">
+                                  Rincian: {specParts.join(" · ")}
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-3 py-2.5 text-right font-black text-slate-700 align-top">{ps.count} tiang</td>
+                          </tr>
+                        );
+                      })}
+                      {poleSpecList.length > 0 && (() => {
+                        const cardPoleTotal = poleSpecList.reduce((acc, p) => acc + p.count, 0);
+                        const cardParts = l.poleBreakdown ? formatPoleBreakdownParts(l.poleBreakdown) : [];
+                        return (
+                          <tr className="border-t border-slate-200 bg-slate-100/80">
+                            <td className="px-4 py-2">
+                              <span className="text-[10px] font-black text-slate-600 uppercase tracking-wider">Total Tiang</span>
+                            </td>
+                            <td className="px-3 py-2 text-[11px] font-semibold text-slate-600">
+                              {cardParts.length > 0 ? `Rincian: ${cardParts.join(" · ")}` : "Termasuk Druck Schoor & Kontramast"}
+                            </td>
+                            <td className="px-3 py-2 text-right font-black text-slate-900">{cardPoleTotal} tiang</td>
+                          </tr>
+                        );
+                      })()}
                       {condSpecList.map((cs, ci) => (
                         <tr key={`cond-${ci}`} className="border-t border-slate-100 bg-gradient-to-r from-sky-50 to-blue-50">
                           <td className="px-4 py-2.5">

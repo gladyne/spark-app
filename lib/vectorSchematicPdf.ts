@@ -931,6 +931,18 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
       const prev = poleGroups.get(key);
       if (prev) prev.count += 1;
       else poleGroups.set(key, { isExisting: poleIsExist, isBaja: poleMat === "Baja", count: 1, desc });
+
+      // Druck Schoor & Kontramast ikut menambah kebutuhan tiang baru pada legenda BOM
+      const sch = l.schoors?.[idx] ?? (l.id === -1 ? input.effectiveSchoors?.[idx] : undefined);
+      if (!poleIsExist && sch && (sch.jenis === "Druck" || sch.jenis === "Kontramast")) {
+        const schKey = `${sisipCfg ? "SP" : "RN"}_${poleMat}_${poleTinggi}`;
+        const schDesc = sisipCfg
+          ? `Tiang Sisipan ${poleMat} ${poleTinggi}m`
+          : `Tiang Rencana ${poleMat} ${poleTinggi}m`;
+        const schPrev = poleGroups.get(schKey);
+        if (schPrev) schPrev.count += 1;
+        else poleGroups.set(schKey, { isExisting: false, isBaja: poleMat === "Baja", count: 1, desc: schDesc });
+      }
     });
   });
 
@@ -3057,10 +3069,20 @@ function buildDetailMaterialPages(rabSummary: RabSummary): DetailPageEntry[][] {
     details: [...(it.details || [])],
   }));
 
+  // rabMapper.ts sudah memasukkan tiang tambahan Druck Schoor & Kontramast ke baris 19-31;
+  // cegah penghitungan ganda dan tetap hitung jumlahnya untuk ringkasan PDF.
+  const hasMapperSchoorPoles = rawMaterialItems.some(
+    (p) =>
+      p.row >= 19 &&
+      p.row <= 31 &&
+      (p.details || []).some((d) => /Tiang\s+(Druck Schoor|Kontramast)/i.test(d))
+  );
+
   let schoorTiang = 0;
   for (const it of rawMaterialItems) {
     if (!isPoleSchoorItem(it) || it.totalVolume <= 0) continue;
     schoorTiang += it.totalVolume;
+    if (hasMapperSchoorPoles) continue;
 
     const schSpec = parsePoleSpecFromText(it.description);
     const schKind = /kontramast/i.test(it.description) ? "Kontramast" : "Druck Schoor";
