@@ -12,7 +12,7 @@ import type {
   JunctionInfo,
   Connection,
 } from "../../types/spark";
-import { computePoleTypes, resolveHostJunctionDisplayCode } from "../computePoleData";
+import { computeGroundedIndices, computePoleTypes, resolveHostJunctionDisplayCode } from "../computePoleData";
 import { buildBranchTapSpecsForLayer, getLayerJunctionSets, resolveJunctionSets } from "../networkGrouping";
 import { haversineMeters } from "../geo";
 import { parseKva } from "../assetStyles";
@@ -309,6 +309,8 @@ export function buildMapSyncPlan(
     schoor?: NetworkLayer["schoors"][number];
     poleAttributes?: NetworkLayer["poleAttributes"];
     isStartPoint?: boolean;
+    autoArrester?: boolean;
+    autoGrounding?: boolean;
   }
 
   const mapPolesMap = new Map<string, ExtractedPole>();
@@ -346,6 +348,8 @@ export function buildMapSyncPlan(
       l.konstruksiOverrides ?? {},
       branchIdxs
     );
+    const isUnderground = l.jenisJaringan === "SKTM" || l.jenisJaringan === "SKTR";
+    const layerGrounded = !isUnderground ? computeGroundedIndices(l.poles, layerPoleTypes) : new Set<number>();
 
     l.poles.forEach((p, idx) => {
       const canonicalId = getCanonicalKey(l.id, idx);
@@ -455,6 +459,8 @@ export function buildMapSyncPlan(
       if (!mapPolesMap.has(canonicalId)) {
         const sisipCfg = l.sisipPoles?.[idx];
         const effStatus = sisipCfg ? "Perluasan" : (l.statusJaringan || "Rencana");
+        const isEffExist = effStatus.toLowerCase().includes("exist");
+        const isAutoGroundedPole = !isEffExist && !isUnderground && layerGrounded.has(idx);
         const effMat = sisipCfg?.material ?? mat;
         const effTinggi = sisipCfg?.tinggi ?? (l.tinggiTiang || (isTM ? 12 : 9));
         const effKekuatan = sisipCfg?.kekuatan ?? (l.kekuatanTiang || 200);
@@ -477,6 +483,8 @@ export function buildMapSyncPlan(
           schoor: resolvedSchoor,
           poleAttributes: l.poleAttributes,
           isStartPoint: titikPengambilanKeys.has(`${l.id}-${idx}`),
+          autoArrester: isTM && isAutoGroundedPole,
+          autoGrounding: !isTM && isAutoGroundedPole,
         });
       } else {
         // Jika sudah ada (junction host atau endpoint snap), gabungkan atribut terkuat
@@ -566,8 +574,8 @@ export function buildMapSyncPlan(
     const perPoleAttr = pole.poleAttributes?.[pole.poleIdx];
     const isArresterNet =
       pole.jenisJaringan.includes("SUTM") || pole.jenisJaringan === "SKUTM";
-    const hasArrester = perPoleAttr?.hasArrester ?? (isArresterNet && !!pole.gardu);
-    const hasGrounding = perPoleAttr?.hasGrounding ?? false;
+    const hasArrester = perPoleAttr?.hasArrester ?? Boolean((isArresterNet && !!pole.gardu) || pole.autoArrester);
+    const hasGrounding = perPoleAttr?.hasGrounding ?? Boolean(pole.autoGrounding);
     const hasCutOut = perPoleAttr?.hasCutOut ?? !!pole.gardu;
 
     if (!existing) {

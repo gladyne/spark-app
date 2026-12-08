@@ -443,14 +443,18 @@ export function buildUnifiedSavedLayerStats(
         gardusDetail.push({ jenis: g.jenis, trafo: g.trafo });
       }
 
-      // Arrester / Grounding across saved layers (skip suppressed branch junction poles)
-      const pTypes = computePoleTypes(l.poles, l.jenisJaringan, l.konstruksiOverrides ?? {}, branchIdxs, hostIdxs);
-      const grounded = computeGroundedIndices(l.poles, pTypes);
-      const isArrester = l.jenisJaringan.includes("SUTM") || l.jenisJaringan === "SKUTM";
-      for (const gi of grounded) {
-        if (branchIdxs.has(gi)) continue;
-        if (isArrester) arresterCount++;
-        else groundingCount++;
+      // Arrester / Grounding across saved layers (skip Existing context poles, underground cables & suppressed junction poles)
+      const isExistingLayer = (l.statusJaringan || "").toLowerCase().includes("exist");
+      const isUnderground = l.jenisJaringan === "SKTM" || l.jenisJaringan === "SKTR";
+      if (!isExistingLayer && !isUnderground) {
+        const pTypes = computePoleTypes(l.poles, l.jenisJaringan, l.konstruksiOverrides ?? {}, branchIdxs, hostIdxs);
+        const grounded = computeGroundedIndices(l.poles, pTypes);
+        const isArrester = l.jenisJaringan.includes("SUTM") || l.jenisJaringan === "SKUTM";
+        for (const gi of grounded) {
+          if (branchIdxs.has(gi)) continue;
+          if (isArrester) arresterCount++;
+          else groundingCount++;
+        }
       }
     }
 

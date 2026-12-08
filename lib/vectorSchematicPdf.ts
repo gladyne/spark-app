@@ -16,7 +16,7 @@ import type {
   MapNote,
 } from "../types/spark";
 import { DEFAULT_NOTE_OFFSET, getMapNoteStyle } from "./mapNoteStyles";
-import { resolveHostJunctionDisplayCode, type PoleTypeResult } from "./computePoleData";
+import { computeGroundedIndices, resolveHostJunctionDisplayCode, type PoleTypeResult } from "./computePoleData";
 import { resolveJunctionSets } from "./networkGrouping";
 import type { LayerStat } from "../components/modals/RekapModal";
 import { haversineMeters } from "./geo";
@@ -986,7 +986,10 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
   let groundingCount = 0;
 
   input.layers.forEach((l) => {
+    const isExist = (l.statusJaringan || "").toLowerCase().includes("exist");
+    const isKT = l.jenisJaringan === "SKTM" || l.jenisJaringan === "SKTR";
     const isArresterNet = l.jenisJaringan.includes("SUTM") || l.jenisJaringan === "SKUTM";
+    const fallbackGrounded = l.poleData ? null : computeGroundedIndices(l.poles, l.poleTypes);
     l.poles.forEach((_, idx) => {
       if (suppressedKeys.has(`${l.id}-${idx}`)) return;
       const pt = l.poleTypes[idx];
@@ -1009,8 +1012,11 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
         else garduPortalCount++;
       }
 
+      const sisipCfg = l.sisipPoles?.[idx];
+      const poleIsExist = isExist && !sisipCfg;
       const pd = l.poleData?.[idx] ?? (l.id === -1 ? input.poleData?.[idx] : undefined);
-      if (pd?.isGrounded) {
+      const isGroundedPole = !poleIsExist && !isKT && (pd ? pd.isGrounded : Boolean(fallbackGrounded?.has(idx)));
+      if (isGroundedPole) {
         if (isArresterNet) arresterCount++;
         else groundingCount++;
       }
@@ -1347,6 +1353,7 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
     const isSkutm = l.jenisJaringan === "SKUTM";
     const isArresterNet = l.jenisJaringan.includes("SUTM") || isSkutm;
     const projectedPoles = l.poles.map((p) => project(p[0], p[1]));
+    const fallbackGrounded = l.poleData ? null : computeGroundedIndices(l.poles, l.poleTypes);
 
     l.poles.forEach((pos, idx) => {
       if (suppressedKeys.has(`${l.id}-${idx}`)) return;
@@ -1387,7 +1394,8 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
 
       let groundingKind: VectorNodeItem["groundingKind"] | undefined;
       let groundingAngleDeg: number | undefined;
-      if (pd?.isGrounded || isSkutmTrm) {
+      const isGroundedPole = !poleIsExist && !isKT && (pd ? pd.isGrounded : Boolean(fallbackGrounded?.has(idx)));
+      if (isGroundedPole || isSkutmTrm) {
         groundingKind = isArresterNet ? "arrester" : "grounding";
         const pA = idx > 0 ? projectedPoles[idx - 1] : pt;
         const pB = idx < projectedPoles.length - 1 ? projectedPoles[idx + 1] : pt;

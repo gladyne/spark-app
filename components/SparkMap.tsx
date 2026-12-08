@@ -2668,8 +2668,8 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     return { jtrTypeShort, jtrTypeLong, jtmTypeShort, jtmTypeLong, kabelTypeShort, kabelTypeLong, skutmTypeShort, skutmTypeLong, isGrounded: false, angle, turnSign };
   });
 
-  // Grounding logic
-  if (poles.length > 0) {
+  // Grounding logic (hanya untuk jaringan baru/perluasan, bukan Existing)
+  if (poles.length > 0 && !statusJaringan.toLowerCase().includes("exist")) {
     const groundedIndices = computeGroundedIndices(
       poles,
       poleData.map(pd => ({

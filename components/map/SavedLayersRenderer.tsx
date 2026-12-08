@@ -5,9 +5,10 @@ import L from "leaflet";
 import * as turf from "@turf/turf";
 import type { NetworkLayer, Connection, ConnectFirstState, JunctionInfo, DragSource, DragTarget, GarduConfig } from "../../types/spark";
 import { getLayerColor } from "../../lib/layerColors";
-import { resolveJunctionSets } from "../../lib/networkGrouping";
 import { buildSchoorSvg, buildGarduSvg } from "../../lib/svgUtils";
 import { getPoleStyle } from "../../lib/assetStyles";
+import { computePoleTypes, computeGroundedIndices } from "../../lib/computePoleData";
+import { getLayerJunctionSets, resolveJunctionSets } from "../../lib/networkGrouping";
 
 interface Props {
   savedLayers: NetworkLayer[];
@@ -311,6 +312,20 @@ export default function SavedLayersRenderer({
         const lc = getLayerColor(layer.jenisJaringan, layer.statusJaringan);
         const isDash = layer.jenisJaringan === "SKUTR";
 
+        const { branchIdxs: layerBranchIdxs, hostIdxs: layerHostIdxs } = getLayerJunctionSets(
+          layer.id,
+          resolvedJunctions,
+          allLayersForJunctions
+        );
+        const layerPoleTypes = computePoleTypes(
+          layer.poles,
+          layer.jenisJaringan,
+          layer.konstruksiOverrides ?? {},
+          layerBranchIdxs,
+          layerHostIdxs
+        );
+        const groundedSet = computeGroundedIndices(layer.poles, layerPoleTypes);
+
         // Pre-compute cumulative distances untuk SKUTM
         const skutmCumDists: number[] = [];
         if (isSkutm && layer.poles.length > 0) {
@@ -437,6 +452,11 @@ export default function SavedLayersRenderer({
               // ── Sudut dan span — dihitung lebih awal agar bisa dipakai SKUTM dan poleBodyHtml ──
               const ptCurrent = turf.point([pos[1], pos[0]]);
               let maxSpan = 0; let angle = 0;
+              let poleBearing = 0;
+              if (layer.poles.length > 1) {
+                if (idx === 0) poleBearing = turf.bearing(ptCurrent, turf.point([layer.poles[1][1], layer.poles[1][0]]));
+                else poleBearing = turf.bearing(turf.point([layer.poles[idx - 1][1], layer.poles[idx - 1][0]]), ptCurrent);
+              }
               if (idx < layer.poles.length - 1) maxSpan = Math.max(maxSpan, turf.distance(ptCurrent, turf.point([layer.poles[idx + 1][1], layer.poles[idx + 1][0]]), { units: "meters" }));
               if (idx > 0) maxSpan = Math.max(maxSpan, turf.distance(ptCurrent, turf.point([layer.poles[idx - 1][1], layer.poles[idx - 1][0]]), { units: "meters" }));
               if (idx > 0 && idx < layer.poles.length - 1) {
@@ -603,6 +623,19 @@ export default function SavedLayersRenderer({
                 : "";
                 
               const garduHtml = gardu ? buildGarduSvg(gardu, sz, bd, poleStyle.isLast) : "";
+              const isArresterLayer = layer.jenisJaringan.includes("SUTM") || isSkutm;
+              const isPoleGrounded = !isEffectiveExisting && !isKT && (isSkutmTerminasi || groundedSet.has(idx));
+              const outwardAngleGrounding = poleBearing + (layer.offsetSide > 0 ? 90 : -90);
+              const groundingOffset = sz / 2 + 9;
+              const groundingHtml = isSkutmTerminasi
+                ? `<div style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%) rotate(${outwardAngleGrounding}deg) translateY(-${groundingOffset}px); color: black; pointer-events: none; z-index: 5;"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="${lc}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="filter: drop-shadow(1px 1px 0px white);"><path d="M12 24v-6"/><path d="M8 18h8"/><path d="M8 14h8"/><path d="M12 14v-4"/><path d="M4 10h16"/><path d="M7 6h10"/><path d="M10 2h4"/></svg></div>`
+                : isPoleGrounded
+                ? `<div style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%) rotate(${outwardAngleGrounding}deg) translateY(-${groundingOffset}px); color: black; pointer-events: none; z-index: 5;">${
+                    isArresterLayer
+                      ? `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="filter: drop-shadow(1px 1px 0px white);"><path d="M12 24v-6"/><path d="M8 18h8"/><path d="M8 14h8"/><path d="M12 14v-4"/><path d="M4 10h16"/><path d="M7 6h10"/><path d="M10 2h4"/></svg>`
+                      : `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="filter: drop-shadow(1px 1px 0px white);"><path d="M12 24v-10"/><path d="M4 14h16"/><path d="M7 10h10"/><path d="M10 6h4"/></svg>`
+                  }</div>`
+                : "";
 
               const finalIcon = isDragSrc
                 ? L.divIcon({
@@ -651,7 +684,7 @@ export default function SavedLayersRenderer({
                         : "";
                       return `<div style="position:relative;width:${sz}px;height:${sz}px;cursor:${isDraggablePole ? "grab" : "pointer"}">
                                 ${isJunctionHost ? `<div style="position:absolute;top:-5px;left:-5px;width:${sz+10}px;height:${sz+10}px;border:2.5px solid #7c3aed;border-radius:50%;opacity:0.9;pointer-events:none;z-index:15;"></div>` : ""}
-                                ${highlightRing}${schoorHtml}${garduHtml}${poleBodyHtml}${labelDiv}
+                                ${highlightRing}${schoorHtml}${garduHtml}${groundingHtml}${poleBodyHtml}${labelDiv}
                               </div>`;
                     })(),
                     iconSize: [sz, sz], iconAnchor: [sz / 2, sz / 2],
@@ -860,6 +893,11 @@ export default function SavedLayersRenderer({
                             {schoor.rotation !== undefined ? ` — ${schoor.rotation}° (manual)` : " — Auto arah"}
                             <br />
                             <span className="text-emerald-500 font-normal">Drag ujung simbol schoor untuk putar</span>
+                          </div>
+                        )}
+                        {isPoleGrounded && (
+                          <div className="bg-slate-100 border border-slate-300 rounded px-2 py-1 text-[10px] text-slate-800 font-semibold mb-1.5">
+                            ⚡ {isArresterLayer || isSkutmTerminasi ? "Arrester 24 kV (Auto)" : "Grounding / Arde (Auto)"}
                           </div>
                         )}
 
