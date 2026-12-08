@@ -1,6 +1,6 @@
 import type { NetworkLayer, JunctionInfo, GarduConfig, SisipPoleConfig } from "../types/spark";
 import { haversineMeters } from "./geo";
-import { computePoleTypes, computeGroundedIndices, countPoleTypes } from "./computePoleData";
+import { computePoleTypes, computeGroundedIndices, countPoleTypes, isDualSutmSkutr, parseDualKonstruksiOverride } from "./computePoleData";
 import type { LayerStat } from "../components/modals/RekapModal";
 
 export interface BranchTapSpec {
@@ -57,7 +57,11 @@ export function buildBranchTapSpecsForLayer(
       branchIdxs,
       hostIdxs
     );
-    const rawCode = bLayer.konstruksiOverrides?.[j.branchPoleIdx] || bTypes[j.branchPoleIdx]?.short || "";
+    const rawManual = bLayer.konstruksiOverrides?.[j.branchPoleIdx];
+    const parsedManual = parseDualKonstruksiOverride(bLayer.jenisJaringan, rawManual);
+    const rawCode = isDualSutmSkutr(bLayer.jenisJaringan)
+      ? (parsedManual.jtrOverride || bTypes[j.branchPoleIdx]?.short || "")
+      : (rawManual || bTypes[j.branchPoleIdx]?.short || "");
 
     specs.push({
       poleIdx: j.hostPoleIdx,

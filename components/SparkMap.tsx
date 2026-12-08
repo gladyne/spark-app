@@ -11,7 +11,7 @@ import { useSearch } from "../hooks/useSearch";
 import type { GarduConfig, SchoorConfig, NetworkLayer, Connection, SnapInfo, ConnectFirstState, JunctionInfo, DragSource, DragTarget, MapNote, MapNoteColor, SisipPoleConfig } from "../types/spark";
 import { haversineMeters } from "../lib/geo";
 import { DEFAULT_NOTE_OFFSET } from "../lib/mapNoteStyles";
-import { countPoleTypes, computePoleTypes, computeGroundedIndices } from "../lib/computePoleData";
+import { countPoleTypes, computePoleTypes, computeGroundedIndices, isDualSutmSkutr, parseDualKonstruksiOverride, buildAffiliatedKonstruksiEntries, buildUpdatedOverridesPerLayer } from "../lib/computePoleData";
 import { buildBranchTapSpecsForLayer, buildUnifiedSavedLayerStats, getLayerJunctionSets, resolveJunctionSets, sanitizeJunctions } from "../lib/networkGrouping";
 import { buildGarduSvg, buildSchoorSvg } from "../lib/svgUtils";
 import { getValidTiangCombo, getPoleStyle, handleTiangMaterialChange } from "../lib/assetStyles";
@@ -218,35 +218,6 @@ function getJtmConstruction(poles: [number, number][], idx: number): string {
 function computeJtmTypeForIndex(layer: NetworkLayer, idx: number): string {
   if (!layer.jenisJaringan.includes("SUTM")) return "";
   return getJtmConstruction(layer.poles, idx);
-}
-
-// Hitung tipe konstruksi otomatis (short) untuk sembarang layer tersimpan
-function computeKonstruksiShort(layer: NetworkLayer, idx: number): string {
-  const { jenisJaringan, poles } = layer;
-  const isLast = idx === poles.length - 1;
-  let angle = 0;
-  if (idx > 0 && idx < poles.length - 1) {
-    const b1 = turf.bearing(turf.point([poles[idx-1][1], poles[idx-1][0]]), turf.point([poles[idx][1], poles[idx][0]]));
-    const b2 = turf.bearing(turf.point([poles[idx][1], poles[idx][0]]), turf.point([poles[idx+1][1], poles[idx+1][0]]));
-    let diff = Math.abs(b2 - b1); if (diff > 180) diff = 360 - diff; angle = diff;
-  }
-  if (jenisJaringan.includes("SUTM")) return getJtmConstruction(poles, idx);
-  if (jenisJaringan.includes("SKUTR") || jenisJaringan.includes("Underbuild")) {
-    if (idx === 0) return "FDE";
-    if (isLast) return "BDL+DE";
-    if (angle > 15) return "LA";
-    return "S";
-  }
-  if (jenisJaringan === "SKUTM") {
-    if (idx === 0 || isLast) return "Trm";
-    if (angle > 75) return "2xTrm";
-    if (angle > 5) return "LA";
-    return "S";
-  }
-  if (jenisJaringan === "SKTM" || jenisJaringan === "SKTR") {
-    return idx === 0 || isLast ? "TRM" : "JNT";
-  }
-  return "";
 }
 
 type HistorySnapshot = {
@@ -3043,13 +3014,19 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
         else { skutmTypeShort = "S"; skutmTypeLong = "Suspension (S)"; }
       }
     }
-    // Terapkan override konstruksi jika ada
-    const override = konstruksiOverrides[idx];
-    if (override) {
-      if (jenisJaringan.includes("SUTM")) { jtmTypeShort = override; jtmTypeLong = override; }
-      else if (jenisJaringan.includes("SKUTR") || jenisJaringan.includes("Underbuild")) { jtrTypeShort = override; jtrTypeLong = override; }
-      else if (jenisJaringan === "SKUTM") { skutmTypeShort = override; skutmTypeLong = override; }
-      else if (jenisJaringan === "SKTM" || jenisJaringan === "SKTR") { kabelTypeShort = override; kabelTypeLong = override; }
+    // Terapkan override konstruksi jika ada (dukung dual SUTM + SKUTR & single layer)
+    const rawOverride = konstruksiOverrides[idx];
+    if (rawOverride) {
+      const parsedOv = parseDualKonstruksiOverride(jenisJaringan, rawOverride);
+      if (isDualSutmSkutr(jenisJaringan)) {
+        if (parsedOv.jtmOverride) { jtmTypeShort = parsedOv.jtmOverride; jtmTypeLong = parsedOv.jtmOverride; }
+        if (parsedOv.jtrOverride) { jtrTypeShort = parsedOv.jtrOverride; jtrTypeLong = parsedOv.jtrOverride; }
+      } else {
+        if (jenisJaringan.includes("SUTM")) { jtmTypeShort = rawOverride; jtmTypeLong = rawOverride; }
+        else if (jenisJaringan.includes("SKUTR") || jenisJaringan.includes("Underbuild")) { jtrTypeShort = rawOverride; jtrTypeLong = rawOverride; }
+        else if (jenisJaringan === "SKUTM") { skutmTypeShort = rawOverride; skutmTypeLong = rawOverride; }
+        else if (jenisJaringan === "SKTM" || jenisJaringan === "SKTR") { kabelTypeShort = rawOverride; kabelTypeLong = rawOverride; }
+      }
     }
     return { jtrTypeShort, jtrTypeLong, jtmTypeShort, jtmTypeLong, kabelTypeShort, kabelTypeLong, skutmTypeShort, skutmTypeLong, isGrounded: false, angle, turnSign };
   });
@@ -4016,7 +3993,10 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                         {(pData.jtmTypeShort || pData.jtrTypeShort || pData.skutmTypeShort || pData.kabelTypeShort) && (
                           <div className="mt-2 flex flex-wrap gap-1.5 justify-center">
                             <button
-                              onClick={() => setSelectedKonstruksiIdx(idx)}
+                              onClick={() => {
+                                mapRef.current?.closePopup();
+                                setSelectedKonstruksiIdx(idx);
+                              }}
                               className="text-[11px] bg-orange-500 text-white px-3 py-1 rounded-full font-bold hover:bg-orange-600 cursor-pointer"
                             >
                               ✏️ Konstruksi{konstruksiOverrides[idx] ? " (override)" : ""}
@@ -4515,58 +4495,95 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
         />
       )}
 
-      {/* Modal edit konstruksi — active layer */}
-      {selectedKonstruksiIdx !== null && (() => {
-        const pd = poleData[selectedKonstruksiIdx];
-        if (!pd) return null;
-        const computedShort = pd.jtmTypeShort || pd.jtrTypeShort || pd.skutmTypeShort || pd.kabelTypeShort;
-        const computedLong = pd.jtmTypeLong || pd.jtrTypeLong || pd.skutmTypeLong || pd.kabelTypeLong;
-        if (!computedShort) return null;
-        return (
-          <KonstruksiModal
-            jenisJaringan={jenisJaringan}
-            computedShort={computedShort}
-            computedLong={computedLong}
-            overrideValue={konstruksiOverrides[selectedKonstruksiIdx]}
-            onSave={(val) => {
-              commitHistory(`Edit konstruksi tiang #${selectedKonstruksiIdx + 1}`);
-              setKonstruksiOverrides(prev => {
-                const next = { ...prev };
-                if (val === undefined) delete next[selectedKonstruksiIdx];
-                else next[selectedKonstruksiIdx] = val;
-                return next;
-              });
-              setSelectedKonstruksiIdx(null);
-            }}
-            onClose={() => setSelectedKonstruksiIdx(null)}
-          />
-        );
-      })()}
+      {/* Modal edit konstruksi — draft & saved layer beserta seluruh jaringan terafiliasi */}
+      {(selectedKonstruksiIdx !== null || selectedKonstruksiSaved !== null) && (() => {
+        const isDraftTarget = selectedKonstruksiIdx !== null;
+        const targetLayerId = isDraftTarget ? activeTargetLayerId : selectedKonstruksiSaved!.layerId;
+        const targetPoleIdx = isDraftTarget ? selectedKonstruksiIdx! : selectedKonstruksiSaved!.poleIdx;
 
-      {/* Modal edit konstruksi — saved layer */}
-      {selectedKonstruksiSaved !== null && (() => {
-        const layer = savedLayers.find(l => l.id === selectedKonstruksiSaved.layerId);
-        if (!layer) return null;
-        const computedShort = computeKonstruksiShort(layer, selectedKonstruksiSaved.poleIdx);
-        if (!computedShort) return null;
+        const allLayersForModal = [
+          ...(poles.length > 0
+            ? [{
+                id: activeTargetLayerId,
+                label: saveName.trim() || `Draft ${jenisJaringan}`,
+                poles,
+                jenisJaringan,
+                statusJaringan,
+                konstruksiOverrides,
+              }]
+            : []),
+          ...savedLayers.filter(l => !(poles.length > 0 && l.id === activeTargetLayerId)),
+        ];
+
+        const extraSnapJunctions = [
+          ...activeResolvedJunctions.resolvedJunctions,
+          ...(poles.length > 0 && snapStart && !snapStart.isMidLine && snapStart.poleIdx !== undefined
+            ? [{ hostLayerId: snapStart.layerId, hostPoleIdx: snapStart.poleIdx, branchLayerId: activeTargetLayerId, branchPoleIdx: 0 }]
+            : []),
+          ...(poles.length > 0 && snapEnd && !snapEnd.isMidLine && snapEnd.poleIdx !== undefined
+            ? [{ hostLayerId: snapEnd.layerId, hostPoleIdx: snapEnd.poleIdx, branchLayerId: activeTargetLayerId, branchPoleIdx: poles.length - 1 }]
+            : []),
+        ];
+
+        const modalEntries = buildAffiliatedKonstruksiEntries({
+          targetLayerId,
+          targetPoleIdx,
+          allLayers: allLayersForModal,
+          resolvedJunctions: extraSnapJunctions,
+        });
+        if (modalEntries.length === 0) return null;
+
+        const targetLayerObj = allLayersForModal.find(l => l.id === targetLayerId);
+        const poleTitle = targetLayerObj
+          ? `${targetLayerObj.label} • Tiang #${targetPoleIdx + 1} (${modalEntries.length} konstruksi)`
+          : undefined;
+
+        const closeKonstruksiModal = () => {
+          setSelectedKonstruksiIdx(null);
+          setSelectedKonstruksiSaved(null);
+        };
+
         return (
           <KonstruksiModal
-            jenisJaringan={layer.jenisJaringan}
-            computedShort={computedShort}
-            computedLong={computedShort}
-            overrideValue={(layer.konstruksiOverrides ?? {})[selectedKonstruksiSaved.poleIdx]}
-            onSave={(val) => {
-              commitHistory(`Edit konstruksi tiang tersimpan #${selectedKonstruksiSaved.poleIdx + 1}`);
-              setSavedLayers(prev => prev.map(l => {
-                if (l.id !== selectedKonstruksiSaved.layerId) return l;
-                const overrides = { ...(l.konstruksiOverrides ?? {}) };
-                if (val === undefined) delete overrides[selectedKonstruksiSaved.poleIdx];
-                else overrides[selectedKonstruksiSaved.poleIdx] = val;
-                return { ...l, konstruksiOverrides: overrides };
-              }));
-              setSelectedKonstruksiSaved(null);
+            poleTitle={poleTitle}
+            entries={modalEntries}
+            onSave={(valuesByKey) => {
+              const updatesByLayerId = buildUpdatedOverridesPerLayer(modalEntries, valuesByKey);
+              commitHistory(`Edit konstruksi tiang #${targetPoleIdx + 1}`);
+
+              if (poles.length > 0 && updatesByLayerId.has(activeTargetLayerId)) {
+                const draftUpdates = updatesByLayerId.get(activeTargetLayerId)!;
+                setKonstruksiOverrides(prev => {
+                  const next = { ...prev };
+                  Object.entries(draftUpdates).forEach(([idxStr, val]) => {
+                    const i = Number(idxStr);
+                    if (val === undefined) delete next[i];
+                    else next[i] = val;
+                  });
+                  return next;
+                });
+              }
+
+              const hasSavedUpdates = Array.from(updatesByLayerId.keys()).some(
+                id => !(poles.length > 0 && id === activeTargetLayerId) || savedLayers.some(l => l.id === id)
+              );
+              if (hasSavedUpdates) {
+                setSavedLayers(prev => prev.map(l => {
+                  const upd = updatesByLayerId.get(l.id);
+                  if (!upd) return l;
+                  const overrides = { ...(l.konstruksiOverrides ?? {}) };
+                  Object.entries(upd).forEach(([idxStr, val]) => {
+                    const i = Number(idxStr);
+                    if (val === undefined) delete overrides[i];
+                    else overrides[i] = val;
+                  });
+                  return { ...l, konstruksiOverrides: overrides };
+                }));
+              }
+
+              closeKonstruksiModal();
             }}
-            onClose={() => setSelectedKonstruksiSaved(null)}
+            onClose={closeKonstruksiModal}
           />
         );
       })()}

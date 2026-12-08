@@ -18,6 +18,9 @@ import type {
 import { DEFAULT_NOTE_OFFSET, getMapNoteStyle } from "./mapNoteStyles";
 import {
   computeGroundedIndices,
+  computePoleTypes,
+  isDualSutmSkutr,
+  parseDualKonstruksiOverride,
   resolveHostJunctionDisplayCode,
   resolveHostJunctionDisplayParts,
   type PoleTypeResult,
@@ -1413,13 +1416,20 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
       ? (l.poleData ? null : computeGroundedIndices(l.poles, l.poleTypes))
       : null;
 
+    const isDualUb = isDualSutmSkutr(l.jenisJaringan);
     l.poles.forEach((_, ui) => {
       const hostIdx = l.underbuildHost!.startPoleIdx + step * ui;
       const isUbLast = ui === l.poles.length - 1;
-      const code =
+      let code =
         l.konstruksiOverrides?.[ui] ||
         l.poleTypes[ui]?.short ||
         (ui === 0 ? "FDE" : isUbLast ? "BDL+DE" : "S");
+      if (isDualUb) {
+        const parsedUb = parseDualKonstruksiOverride(l.jenisJaringan, l.konstruksiOverrides?.[ui]);
+        const ubTm = parsedUb.jtmOverride || (ui === 0 || isUbLast ? "A3 Pole" : "A1");
+        const ubTr = parsedUb.jtrOverride || l.poleTypes[ui]?.short || (ui === 0 ? "FDE" : isUbLast ? "BDL+DE" : "S");
+        code = `${ubTm} / ${ubTr}`;
+      }
       const isGrd = !isExistUb && Boolean(ubGrounded?.has(ui));
       const key = `${l.underbuildHost!.hostLayerId}-${hostIdx}`;
       const list = underbuildAtHostPole.get(key) || [];
@@ -1435,6 +1445,25 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
     const isKT = l.jenisJaringan === "SKTM" || l.jenisJaringan === "SKTR";
     const isSkutm = l.jenisJaringan === "SKUTM";
     const isArresterNet = l.jenisJaringan.includes("SUTM") || isSkutm;
+    const isDualNet = isDualSutmSkutr(l.jenisJaringan);
+    const dualJtmTypes = isDualNet
+      ? (() => {
+          const jtmOvMap: Record<number, string> = {};
+          if (l.konstruksiOverrides) {
+            Object.entries(l.konstruksiOverrides).forEach(([k, v]) => {
+              const p = parseDualKonstruksiOverride(l.jenisJaringan, v);
+              if (p.jtmOverride) jtmOvMap[Number(k)] = p.jtmOverride;
+            });
+          }
+          const brSet = new Set<number>();
+          const hSet = new Set<number>();
+          resolvedJunctions.forEach((j) => {
+            if (j.branchLayerId === l.id) brSet.add(j.branchPoleIdx);
+            if (j.hostLayerId === l.id) hSet.add(j.hostPoleIdx);
+          });
+          return computePoleTypes(l.poles, "SUTM", jtmOvMap, brSet, hSet);
+        })()
+      : null;
     const projectedPoles = l.poles.map((p) => project(p[0], p[1]));
     const fallbackGrounded = l.poleData ? null : computeGroundedIndices(l.poles, l.poleTypes);
 
@@ -1444,9 +1473,17 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
       const pt = projectedPoles[idx];
       const isLast = idx === l.poles.length - 1;
       const isStartPoint = titikPengambilanKeys.has(`${l.id}-${idx}`);
-      const rawShort = l.poleTypes[idx]?.short || (isLast || idx === 0 ? "A3 Pole" : "A1");
+      const rawShort = isDualNet
+        ? (dualJtmTypes?.[idx]?.short || (isLast || idx === 0 ? "A3 Pole" : "A1"))
+        : (l.poleTypes[idx]?.short || (isLast || idx === 0 ? "A3 Pole" : "A1"));
       const kParts = resolveHostJunctionDisplayParts(l, idx, rawShort, input.layers, resolvedJunctions);
       const kShort = kParts.fullCode;
+      const dualTrShort = isDualNet
+        ? (l.poleData?.[idx]?.jtrTypeShort ||
+           parseDualKonstruksiOverride(l.jenisJaringan, l.konstruksiOverrides?.[idx]).jtrOverride ||
+           l.poleTypes[idx]?.short ||
+           "")
+        : "";
 
       const grd = l.gardus?.[idx] ?? (l.id === -1 ? input.gardus?.[idx] : undefined);
       const sch = l.schoors?.[idx] ?? (l.id === -1 ? input.effectiveSchoors?.[idx] : undefined);
@@ -1576,6 +1613,14 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
             bold: true,
           });
         }
+      }
+      if (dualTrShort) {
+        labelLines.push({
+          text: dualTrShort,
+          color: poleIsExist ? "#0f172a" : "#c2410c",
+          fontSizePt: 5.8,
+          bold: true,
+        });
       }
       if (sisipCfg) {
         labelLines.push({

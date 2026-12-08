@@ -1,6 +1,57 @@
 import * as turf from "@turf/turf";
 import { haversineMeters } from "./geo";
 
+export function isDualSutmSkutr(jenisJaringan: string): boolean {
+  return (
+    jenisJaringan.includes("SUTM") &&
+    (jenisJaringan.includes("SKUTR") || jenisJaringan.includes("Underbuild"))
+  );
+}
+
+const JTM_CODE_RE = /^(2x)?(A[123]|B3)(\s+(Pole|Branch))?$/i;
+
+/**
+ * Memecah string override konstruksi menjadi komponen JTM (sisi atas) dan JTR/SKUTR (sisi bawah).
+ * Mendukung format gabungan "A2||FDE" maupun nilai tunggal legacy ("A2" atau "FDE").
+ */
+export function parseDualKonstruksiOverride(
+  jenisJaringan: string,
+  rawOverride?: string
+): { jtmOverride?: string; jtrOverride?: string } {
+  const raw = (rawOverride || "").trim();
+  if (!raw) return {};
+
+  if (raw.includes("||")) {
+    const [tmPart, trPart] = raw.split("||");
+    return {
+      jtmOverride: tmPart.trim() || undefined,
+      jtrOverride: trPart.trim() || undefined,
+    };
+  }
+
+  if (isDualSutmSkutr(jenisJaringan)) {
+    if (JTM_CODE_RE.test(raw)) return { jtmOverride: raw };
+    return { jtrOverride: raw };
+  }
+
+  if (jenisJaringan.includes("SUTM")) return { jtmOverride: raw };
+  return { jtrOverride: raw };
+}
+
+/**
+ * Menggabungkan override JTM dan JTR menjadi satu nilai `konstruksiOverrides[idx]`.
+ */
+export function formatDualKonstruksiOverride(
+  jtmOverride?: string,
+  jtrOverride?: string
+): string | undefined {
+  const tm = (jtmOverride || "").trim();
+  const tr = (jtrOverride || "").trim();
+  if (!tm && !tr) return undefined;
+  if (tm && tr) return `${tm}||${tr}`;
+  return tm || tr;
+}
+
 export interface PoleTypeResult {
   short: string;
   long: string;
@@ -78,7 +129,10 @@ export function computePoleTypes(
       }
     }
 
-    const override = konstruksiOverrides[idx];
+    const rawOv = konstruksiOverrides[idx];
+    const override = isDualSutmSkutr(jenisJaringan)
+      ? parseDualKonstruksiOverride(jenisJaringan, rawOv).jtrOverride
+      : rawOv;
     if (override) { short = override; long = override; }
 
     return { short, long };
@@ -164,7 +218,10 @@ export function resolveHostJunctionDisplayParts(
 ): JunctionDisplayParts {
   const isExistLayer = Boolean(layer.statusJaringan?.toLowerCase().includes("exist"));
   const poleIsExisting = isExistLayer && !layer.sisipPoles?.[idx];
-  const manualOverride = layer.konstruksiOverrides?.[idx];
+  const parsedManual = parseDualKonstruksiOverride(layer.jenisJaringan, layer.konstruksiOverrides?.[idx]);
+  const manualOverride = isDualSutmSkutr(layer.jenisJaringan)
+    ? parsedManual.jtmOverride
+    : layer.konstruksiOverrides?.[idx];
 
   const hostJunctions = junctions.filter(
     (j) => j.hostLayerId === layer.id && j.hostPoleIdx === idx
@@ -242,4 +299,238 @@ export function resolveHostJunctionDisplayCode(
   junctions: { hostLayerId: number; hostPoleIdx: number; branchLayerId: number; branchPoleIdx: number }[]
 ): string {
   return resolveHostJunctionDisplayParts(layer, idx, baseCode, allLayers, junctions).fullCode;
+}
+
+export interface AffiliatedKonstruksiLayerLike {
+  id: number;
+  label: string;
+  poles: [number, number][];
+  jenisJaringan: string;
+  statusJaringan: string;
+  konstruksiOverrides?: Record<number, string>;
+  underbuildHost?: {
+    hostLayerId: number;
+    startPoleIdx: number;
+    endPoleIdx: number;
+    circuits?: 1 | 2 | 3;
+  };
+}
+
+export interface AffiliatedKonstruksiEntry {
+  key: string;
+  targetLayerId: number;
+  targetPoleIdx: number;
+  role: "tm" | "tr" | "single";
+  badge: string;
+  layerLabel: string;
+  parentJenisJaringan: string;
+  jenisJaringan: string;
+  computedShort: string;
+  computedLong: string;
+  overrideValue: string | undefined;
+}
+
+/**
+ * Mengumpulkan seluruh konstruksi yang menempel pada satu titik tiang fisik:
+ * - Sisi atas (SUTM) dan sisi bawah (SKUTR) bila jaringan bertipe ganda (SUTM + SKUTR),
+ * - Seluruh layer Underbuild yang menumpang pada tiang host ini,
+ * - Seluruh ujung jaringan cabang/host yang tersambung melalui junction di titik ini.
+ */
+export function buildAffiliatedKonstruksiEntries(params: {
+  targetLayerId: number;
+  targetPoleIdx: number;
+  allLayers: AffiliatedKonstruksiLayerLike[];
+  resolvedJunctions: { hostLayerId: number; hostPoleIdx: number; branchLayerId: number; branchPoleIdx: number }[];
+}): AffiliatedKonstruksiEntry[] {
+  const { targetLayerId, targetPoleIdx, allLayers, resolvedJunctions } = params;
+  const clicked = allLayers.find((l) => l.id === targetLayerId);
+  if (!clicked || !clicked.poles[targetPoleIdx]) return [];
+
+  let physicalLayer = clicked;
+  let physicalIdx = targetPoleIdx;
+  if (clicked.underbuildHost) {
+    const host = allLayers.find((l) => l.id === clicked.underbuildHost!.hostLayerId);
+    if (host) {
+      const step = clicked.underbuildHost.endPoleIdx >= clicked.underbuildHost.startPoleIdx ? 1 : -1;
+      const mappedIdx = clicked.underbuildHost.startPoleIdx + step * targetPoleIdx;
+      if (mappedIdx >= 0 && mappedIdx < host.poles.length) {
+        physicalLayer = host;
+        physicalIdx = mappedIdx;
+      }
+    }
+  }
+
+  const entries: AffiliatedKonstruksiEntry[] = [];
+  const seenKeys = new Set<string>();
+
+  const getLayerJuncSets = (layerId: number) => {
+    const branchIdxs = new Set<number>();
+    const hostIdxs = new Set<number>();
+    resolvedJunctions.forEach((j) => {
+      if (j.branchLayerId === layerId) branchIdxs.add(j.branchPoleIdx);
+      if (j.hostLayerId === layerId) hostIdxs.add(j.hostPoleIdx);
+    });
+    return { branchIdxs, hostIdxs };
+  };
+
+  const pushLayerPoleEntries = (
+    layer: AffiliatedKonstruksiLayerLike,
+    idx: number,
+    badgePrefix: string
+  ) => {
+    if (idx < 0 || idx >= layer.poles.length) return;
+    const { branchIdxs, hostIdxs } = getLayerJuncSets(layer.id);
+    const rawOv = layer.konstruksiOverrides?.[idx];
+
+    if (isDualSutmSkutr(layer.jenisJaringan)) {
+      const parsed = parseDualKonstruksiOverride(layer.jenisJaringan, rawOv);
+      const tmTypes = computePoleTypes(layer.poles, "SUTM", {}, branchIdxs, hostIdxs);
+      const trTypes = computePoleTypes(layer.poles, "SKUTR", {}, branchIdxs, hostIdxs);
+      const tmRes = tmTypes[idx] ?? { short: "A1", long: "A1" };
+      const trRes = trTypes[idx] ?? { short: "S", long: "Suspension Assy (S)" };
+
+      const tmKey = `${layer.id}:${idx}:tm`;
+      if (!seenKeys.has(tmKey)) {
+        seenKeys.add(tmKey);
+        entries.push({
+          key: tmKey,
+          targetLayerId: layer.id,
+          targetPoleIdx: idx,
+          role: "tm",
+          badge: badgePrefix ? `${badgePrefix} • Sisi Atas (SUTM)` : "Sisi Atas • JTM (SUTM)",
+          layerLabel: layer.label,
+          parentJenisJaringan: layer.jenisJaringan,
+          jenisJaringan: "SUTM",
+          computedShort: tmRes.short,
+          computedLong: tmRes.long,
+          overrideValue: parsed.jtmOverride,
+        });
+      }
+
+      const trKey = `${layer.id}:${idx}:tr`;
+      if (!seenKeys.has(trKey)) {
+        seenKeys.add(trKey);
+        entries.push({
+          key: trKey,
+          targetLayerId: layer.id,
+          targetPoleIdx: idx,
+          role: "tr",
+          badge: badgePrefix ? `${badgePrefix} • Sisi Bawah (SKUTR)` : "Sisi Bawah • JTR (SKUTR)",
+          layerLabel: layer.label,
+          parentJenisJaringan: layer.jenisJaringan,
+          jenisJaringan: "SKUTR",
+          computedShort: trRes.short,
+          computedLong: trRes.long,
+          overrideValue: parsed.jtrOverride,
+        });
+      }
+      return;
+    }
+
+    const types = computePoleTypes(layer.poles, layer.jenisJaringan, {}, branchIdxs, hostIdxs);
+    const res = types[idx];
+    if (!res?.short) return;
+    const singleKey = `${layer.id}:${idx}:single`;
+    if (seenKeys.has(singleKey)) return;
+    seenKeys.add(singleKey);
+    entries.push({
+      key: singleKey,
+      targetLayerId: layer.id,
+      targetPoleIdx: idx,
+      role: "single",
+      badge: badgePrefix || layer.jenisJaringan,
+      layerLabel: layer.label,
+      parentJenisJaringan: layer.jenisJaringan,
+      jenisJaringan: layer.jenisJaringan,
+      computedShort: res.short,
+      computedLong: res.long,
+      overrideValue: rawOv,
+    });
+  };
+
+  const pushUnderbuildsOnHost = (host: AffiliatedKonstruksiLayerLike, hostIdx: number) => {
+    allLayers.forEach((ub) => {
+      if (!ub.underbuildHost || ub.underbuildHost.hostLayerId !== host.id) return;
+      const startIdx = ub.underbuildHost.startPoleIdx;
+      const endIdx = ub.underbuildHost.endPoleIdx;
+      const lo = Math.min(startIdx, endIdx);
+      const hi = Math.max(startIdx, endIdx);
+      if (hostIdx < lo || hostIdx > hi) return;
+      const step = endIdx >= startIdx ? 1 : -1;
+      const ubIdx = (hostIdx - startIdx) * step;
+      if (ubIdx < 0 || ubIdx >= ub.poles.length) return;
+      const isExistUb = (ub.statusJaringan || "").toLowerCase().includes("exist");
+      const circuits = ub.underbuildHost.circuits ?? 1;
+      const badge = `${isExistUb ? "Underbuild Existing" : "Underbuild Baru"} • ${ub.jenisJaringan}${circuits > 1 ? ` (${circuits}x)` : ""}`;
+      pushLayerPoleEntries(ub, ubIdx, badge);
+    });
+  };
+
+  pushLayerPoleEntries(physicalLayer, physicalIdx, "");
+  pushUnderbuildsOnHost(physicalLayer, physicalIdx);
+
+  resolvedJunctions.forEach((j) => {
+    if (j.hostLayerId === physicalLayer.id && j.hostPoleIdx === physicalIdx) {
+      const br = allLayers.find((l) => l.id === j.branchLayerId);
+      if (br && !br.underbuildHost) {
+        pushLayerPoleEntries(br, j.branchPoleIdx, `Cabang Tersambung • ${br.jenisJaringan}`);
+      }
+    } else if (j.branchLayerId === physicalLayer.id && j.branchPoleIdx === physicalIdx) {
+      const host = allLayers.find((l) => l.id === j.hostLayerId);
+      if (host && !host.underbuildHost) {
+        pushLayerPoleEntries(host, j.hostPoleIdx, `Jaringan Induk • ${host.jenisJaringan}`);
+        pushUnderbuildsOnHost(host, j.hostPoleIdx);
+      }
+    }
+  });
+
+  return entries;
+}
+
+/**
+ * Menggabungkan perubahan dari beberapa entri KonstruksiModal menjadi peta update per layerId & poleIdx.
+ */
+export function buildUpdatedOverridesPerLayer(
+  entries: AffiliatedKonstruksiEntry[],
+  valuesByKey: Record<string, string | undefined>
+): Map<number, Record<number, string | undefined>> {
+  const byLayerPole = new Map<string, { layerId: number; poleIdx: number; parentJenis: string; tm?: string; tr?: string; single?: string; hasDual: boolean }>();
+
+  entries.forEach((entry) => {
+    const val = valuesByKey[entry.key];
+    const lpKey = `${entry.targetLayerId}:${entry.targetPoleIdx}`;
+    let rec = byLayerPole.get(lpKey);
+    if (!rec) {
+      rec = {
+        layerId: entry.targetLayerId,
+        poleIdx: entry.targetPoleIdx,
+        parentJenis: entry.parentJenisJaringan,
+        hasDual: entry.role === "tm" || entry.role === "tr",
+      };
+      byLayerPole.set(lpKey, rec);
+    }
+    if (entry.role === "tm") {
+      rec.tm = val;
+      rec.hasDual = true;
+    } else if (entry.role === "tr") {
+      rec.tr = val;
+      rec.hasDual = true;
+    } else {
+      rec.single = val;
+    }
+  });
+
+  const out = new Map<number, Record<number, string | undefined>>();
+  byLayerPole.forEach((rec) => {
+    let layerUpdates = out.get(rec.layerId);
+    if (!layerUpdates) {
+      layerUpdates = {};
+      out.set(rec.layerId, layerUpdates);
+    }
+    layerUpdates[rec.poleIdx] = rec.hasDual
+      ? formatDualKonstruksiOverride(rec.tm, rec.tr)
+      : rec.single;
+  });
+
+  return out;
 }

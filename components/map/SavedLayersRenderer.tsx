@@ -7,7 +7,7 @@ import type { NetworkLayer, Connection, ConnectFirstState, JunctionInfo, DragSou
 import { getLayerColor } from "../../lib/layerColors";
 import { buildSchoorSvg, buildGarduSvg } from "../../lib/svgUtils";
 import { getPoleStyle } from "../../lib/assetStyles";
-import { computePoleTypes, computeGroundedIndices, resolveHostJunctionDisplayParts } from "../../lib/computePoleData";
+import { computePoleTypes, computeGroundedIndices, isDualSutmSkutr, parseDualKonstruksiOverride, resolveHostJunctionDisplayParts } from "../../lib/computePoleData";
 import { getLayerJunctionSets, resolveJunctionSets } from "../../lib/networkGrouping";
 import { offsetCartesianPolyline } from "../../lib/underbuildUtils";
 
@@ -339,12 +339,20 @@ export default function SavedLayersRenderer({
     if (!ub.underbuildHost || !savedLayerIdSet.has(ub.underbuildHost.hostLayerId)) return;
     const isUbExist = (ub.statusJaringan || "").toLowerCase().includes("exist");
     const isUbArrester = ub.jenisJaringan.includes("SUTM") || ub.jenisJaringan === "SKUTM";
-    const ubTypes = computePoleTypes(ub.poles, ub.jenisJaringan, ub.konstruksiOverrides ?? {}, new Set(), new Set());
+    const isDualUb = isDualSutmSkutr(ub.jenisJaringan);
+    const ubTmTypes = isDualUb ? computePoleTypes(ub.poles, "SUTM", {}, new Set(), new Set()) : null;
+    const ubTypes = computePoleTypes(ub.poles, isDualUb ? "SKUTR" : ub.jenisJaringan, ub.konstruksiOverrides ?? {}, new Set(), new Set());
     const ubGrd = !isUbExist ? computeGroundedIndices(ub.poles, ubTypes) : new Set<number>();
     const step = ub.underbuildHost.endPoleIdx >= ub.underbuildHost.startPoleIdx ? 1 : -1;
     ub.poles.forEach((_, ui) => {
       const hIdx = ub.underbuildHost!.startPoleIdx + step * ui;
-      const code = ub.konstruksiOverrides?.[ui] || ubTypes[ui]?.short || (ui === 0 ? "FDE" : ui === ub.poles.length - 1 ? "BDL+DE" : "S");
+      let code = ub.konstruksiOverrides?.[ui] || ubTypes[ui]?.short || (ui === 0 ? "FDE" : ui === ub.poles.length - 1 ? "BDL+DE" : "S");
+      if (isDualUb) {
+        const parsedUb = parseDualKonstruksiOverride(ub.jenisJaringan, ub.konstruksiOverrides?.[ui]);
+        const ubTm = parsedUb.jtmOverride || ubTmTypes?.[ui]?.short || "A1";
+        const ubTr = parsedUb.jtrOverride || ubTypes[ui]?.short || "S";
+        code = `${ubTm} / ${ubTr}`;
+      }
       const key = `${ub.underbuildHost!.hostLayerId}-${hIdx}`;
       const arr = underbuildAtHostPole.get(key) || [];
       arr.push({ code, isExisting: isUbExist, isGrounded: ubGrd.has(ui), isArrester: isUbArrester });
@@ -615,12 +623,17 @@ export default function SavedLayersRenderer({
                 else jtmType = "A1";
               }
 
-              // Terapkan override konstruksi jika ada
+              // Terapkan override konstruksi jika ada (dukung dual SUTM + SKUTR dan single layer)
               const konstruksiOverride = (layer.konstruksiOverrides ?? {})[idx];
-              if (konstruksiOverride) {
-                if (layer.jenisJaringan.includes("SUTM")) jtmType = konstruksiOverride;
-                else if (layer.jenisJaringan.includes("SKUTR") || layer.jenisJaringan.includes("Underbuild")) jtrType = konstruksiOverride;
-                else if (layer.jenisJaringan === "SKUTM") skutmType = konstruksiOverride;
+              const parsedOv = parseDualKonstruksiOverride(layer.jenisJaringan, konstruksiOverride);
+              if (parsedOv.jtmOverride && layer.jenisJaringan.includes("SUTM")) {
+                jtmType = parsedOv.jtmOverride;
+              }
+              if (parsedOv.jtrOverride && (layer.jenisJaringan.includes("SKUTR") || layer.jenisJaringan.includes("Underbuild"))) {
+                jtrType = parsedOv.jtrOverride;
+              }
+              if (konstruksiOverride && layer.jenisJaringan === "SKUTM") {
+                skutmType = konstruksiOverride;
               }
               
               // Hitung konstruksi gabungan untuk junction host (semua jenis jaringan)
@@ -637,8 +650,13 @@ export default function SavedLayersRenderer({
                   const bIsEnd = bIdx === 0 || bIdx === bPoles.length - 1;
 
                   // Hormati override konstruksi pada branch layer
-                  const bOverride = (bLayer.konstruksiOverrides ?? {})[bIdx];
-                  if (bOverride) return bOverride;
+                  const rawBOverride = (bLayer.konstruksiOverrides ?? {})[bIdx];
+                  if (rawBOverride) {
+                    const parsedBOv = parseDualKonstruksiOverride(bLayer.jenisJaringan, rawBOverride);
+                    return isDualSutmSkutr(bLayer.jenisJaringan)
+                      ? [parsedBOv.jtmOverride, parsedBOv.jtrOverride].filter(Boolean).join("/") || rawBOverride
+                      : rawBOverride;
+                  }
 
                   const bPt = turf.point([bPoles[bIdx][1], bPoles[bIdx][0]]);
                   let bAngle = 0;
@@ -996,13 +1014,22 @@ export default function SavedLayersRenderer({
                             <span className="font-semibold">{layer.poles.length} {isKT ? "titik" : "tiang"}</span>
                           </div>
                           {/* Konstruksi tiang */}
-                          {(jtmType || jtrType || skutmType || isKT) && (() => {
+                          {(jtmType || jtrType || skutmType || isKT || ubOverlaysAtPole.length > 0) && (() => {
                             const ktDisplay = konstruksiOverride && isKT ? konstruksiOverride : (isTerminasi ? "TRM" : "JNT");
-                            const display = jtmType || jtrType || skutmType || ktDisplay;
+                            const parts: string[] = [];
+                            if (jtmType && jtrType) {
+                              parts.push(`TM: ${jtmType}`, `TR: ${jtrType}`);
+                            } else if (jtmType || jtrType || skutmType || isKT) {
+                              parts.push(jtmType || jtrType || skutmType || ktDisplay);
+                            }
+                            if (ubOverlaysAtPole.length > 0) {
+                              parts.push(`UB: ${ubOverlaysAtPole.map(u => u.code).join(", ")}`);
+                            }
+                            const display = parts.join(" • ");
                             return (
                               <div className="flex justify-between items-center border-t border-gray-200 mt-0.5 pt-0.5">
                                 <span className="text-gray-500">Konstruksi</span>
-                                <span className="font-bold text-orange-700 flex items-center gap-1">
+                                <span className="font-bold text-orange-700 flex items-center gap-1 text-right">
                                   {display}
                                   {konstruksiOverride && (
                                     <span className="bg-orange-100 text-orange-700 text-[8px] px-1 rounded-full border border-orange-300">✏️</span>
@@ -1052,7 +1079,10 @@ export default function SavedLayersRenderer({
                           )}
                           {onEditKonstruksi && (jtmType || jtrType || skutmType || isKT) && (
                             <button
-                              onClick={() => onEditKonstruksi(layer.id, idx)}
+                              onClick={() => {
+                                map.closePopup();
+                                onEditKonstruksi(layer.id, idx);
+                              }}
                               className="text-[11px] bg-orange-500 text-white px-3 py-1 rounded-full font-bold hover:bg-orange-600 cursor-pointer"
                             >
                               ✏️ Konstruksi

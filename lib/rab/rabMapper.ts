@@ -8,7 +8,7 @@ import type {
 } from "./types";
 import type { PoleData, GarduConfig, SchoorConfig, SisipPoleConfig, UnderbuildHostRef } from "../../types/spark";
 import { haversineMeters } from "../geo";
-import { computePoleTypes, computeGroundedIndices } from "../computePoleData";
+import { computePoleTypes, computeGroundedIndices, isDualSutmSkutr, parseDualKonstruksiOverride } from "../computePoleData";
 import type { BranchTapSpec } from "../networkGrouping";
 
 export interface LayerInputData {
@@ -572,9 +572,12 @@ export function calculateRabVolumes(
           )
         : hostSet;
       const jtmOverrides: Record<number, string> = {};
+      const jtrOverrides: Record<number, string> = {};
       if (layer.konstruksiOverrides) {
         for (const [k, v] of Object.entries(layer.konstruksiOverrides)) {
-          if (/^(2x)?(A[123]|B3)/i.test(v)) jtmOverrides[Number(k)] = v;
+          const parsed = parseDualKonstruksiOverride(layer.jenisJaringan, v);
+          if (parsed.jtmOverride) jtmOverrides[Number(k)] = parsed.jtmOverride;
+          if (parsed.jtrOverride) jtrOverrides[Number(k)] = parsed.jtrOverride;
         }
       }
       const jtmPoleTypes = layer.jenisJaringan.includes("SUTM")
@@ -599,7 +602,7 @@ export function calculateRabVolumes(
         // Pada jaringan Existing, hanya hitung aksesoris untuk tiang sisipan (tiang baru);
         // untuk konstruksi sambungan manual "+FDE"/"BDL+DE"/"LA" di tiang existing tetap hitung material barunya.
         if (isExistingLayer && !spec.isSisip) {
-          const ov = (layer.konstruksiOverrides?.[i] || "").trim();
+          const ov = (jtrOverrides[i] ?? layer.konstruksiOverrides?.[i] ?? "").trim();
           const tapSuffixMatch =
             ov && ov.toUpperCase() !== "BDL+DE"
               ? ov.match(/\+(FDE|BDL\+DE|LA)$/i)
@@ -698,9 +701,9 @@ export function calculateRabVolumes(
 
         // Aksesoris SKUTR / JTR (termasuk jalur gabungan SUTM+SKUTR, Underbuild, dan tiang sisipan JTR)
         if (isJtrBase && isOverhead) {
-          const jtrCode = layer.jenisJaringan.includes("SUTM")
-            ? (layer.konstruksiOverrides?.[i] || computePoleTypes(layer.poles, "SKUTR", {}, suppressedSet, hostSet)[i]?.short || "S")
-            : (kCode || ((i === 0 || i === layer.poles.length - 1) ? "FDE" : "S"));
+          const jtrCode = isDualSutmSkutr(layer.jenisJaringan) || layer.jenisJaringan.includes("SUTM")
+            ? (jtrOverrides[i] || computePoleTypes(layer.poles, "SKUTR", {}, suppressedSet, hostSet)[i]?.short || "S")
+            : (jtrOverrides[i] || kCode || ((i === 0 || i === layer.poles.length - 1) ? "FDE" : "S"));
 
           if (jtrCode === "BDL+DE") {
             addVolume(887, jtrCircuitMult, "JTR", `Fixed Dead End Assembly JTR Tiang #${i + 1}`);
