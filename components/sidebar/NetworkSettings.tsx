@@ -185,7 +185,7 @@ export default function NetworkSettings({
                     }}
                   >
                     <option value="Beton">Tiang Beton</option>
-                    <option value="Baja">Tiang Baja</option>
+                    <option value="Baja">Tiang Besi / Baja</option>
                   </select>
                 </Field>
                 <Field>

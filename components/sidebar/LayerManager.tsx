@@ -23,6 +23,10 @@ interface Props {
   onMergeGroup: (groupLayerIds: number[], groupName: string) => void;
   highlightedLayerIds: Set<number>;
   onSetHighlightedLayerIds: (ids: Set<number>) => void;
+  onBulkChangeMaterial?: (
+    material: "Beton" | "Baja",
+    options?: { layerIds?: number[]; includeSisip?: boolean }
+  ) => void;
 }
 
 // ── Inline editable label ──────────────────────────────────────────────────
@@ -71,11 +75,15 @@ export default function LayerManager({
   savedLayers, junctions, poles, jenisJaringan, statusJaringan,
   activeEditLayerId, saveName, setSaveName, groupNames,
   onLoadLayer, onDeleteLayer, onDeleteGroup, onSave, onRenameLayer, onRenameGroup,
-  onMergeGroup, highlightedLayerIds, onSetHighlightedLayerIds,
+  onMergeGroup, highlightedLayerIds, onSetHighlightedLayerIds, onBulkChangeMaterial,
 }: Props) {
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
   // Key grup yang sedang dalam mode group-edit
   const [activeGroupKey, setActiveGroupKey] = useState<string | null>(null);
+  const [bulkPanelOpen, setBulkPanelOpen] = useState(false);
+  const [bulkMaterial, setBulkMaterial] = useState<"Beton" | "Baja">("Baja");
+  const [bulkScope, setBulkScope] = useState<string>("all");
+  const [bulkIncludeSisip, setBulkIncludeSisip] = useState(true);
 
   if (savedLayers.length === 0 && poles.length === 0) return null;
 
@@ -180,9 +188,111 @@ export default function LayerManager({
     );
   };
 
+  const hasEditableOverhead =
+    (poles.length > 0 && jenisJaringan !== "SKTM" && jenisJaringan !== "SKTR" && !(statusJaringan || "").toLowerCase().includes("exist")) ||
+    savedLayers.some(
+      l =>
+        l.jenisJaringan !== "SKTM" &&
+        l.jenisJaringan !== "SKTR" &&
+        (!(l.statusJaringan || "").toLowerCase().includes("exist") ||
+          Object.keys(l.sisipPoles ?? {}).length > 0)
+    );
+
   return (
     <div className="border border-gray-200 p-4 rounded-xl bg-slate-50">
-      <h3 className="font-bold text-gray-700 mb-3 text-sm uppercase">🗂️ Layer Jaringan</h3>
+      <div className="flex items-center justify-between gap-2 mb-3">
+        <h3 className="font-bold text-gray-700 text-sm uppercase">🗂️ Layer Jaringan</h3>
+        {onBulkChangeMaterial && hasEditableOverhead && (
+          <button
+            type="button"
+            onClick={() => setBulkPanelOpen(v => !v)}
+            className={`text-[10px] font-bold px-2.5 py-1 rounded-lg border transition-colors cursor-pointer ${
+              bulkPanelOpen
+                ? "bg-indigo-600 text-white border-indigo-600"
+                : "bg-white text-indigo-700 border-indigo-200 hover:bg-indigo-50"
+            }`}
+            title="Ubah material seluruh tiang yang sudah tergambar sekaligus"
+          >
+            🔄 Ganti Material Massal
+          </button>
+        )}
+      </div>
+
+      {onBulkChangeMaterial && bulkPanelOpen && hasEditableOverhead && (
+        <div className="mb-3 rounded-xl border border-indigo-200 bg-white p-3 shadow-xs space-y-2.5">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-bold text-indigo-900">
+              Ubah Material Tiang Terlanjur Tergambar
+            </span>
+            <button
+              type="button"
+              onClick={() => setBulkPanelOpen(false)}
+              className="text-slate-400 hover:text-slate-600 text-xs font-bold cursor-pointer"
+              aria-label="Tutup panel ganti material massal"
+            >
+              ✕
+            </button>
+          </div>
+          <p className="text-[10px] text-slate-500 leading-snug">
+            Hanya mengubah tiang jaringan baru (Perluasan/Rencana). Jaringan <b>Existing</b> tetap aman dan tinggi/daN otomatis menyesuaikan katalog KHS 2026.
+          </p>
+          <div className="grid grid-cols-2 gap-1.5">
+            {(["Baja", "Beton"] as const).map(mat => {
+              const active = bulkMaterial === mat;
+              return (
+                <button
+                  key={mat}
+                  type="button"
+                  onClick={() => setBulkMaterial(mat)}
+                  className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition cursor-pointer ${
+                    active
+                      ? "border-indigo-600 bg-indigo-50 text-indigo-700 ring-1 ring-indigo-500/30"
+                      : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
+                  }`}
+                >
+                  {mat === "Baja" ? "Tiang Besi / Baja" : "Tiang Beton"}
+                </button>
+              );
+            })}
+          </div>
+          {groups.length > 0 && (
+            <select
+              value={bulkScope}
+              onChange={e => setBulkScope(e.target.value)}
+              className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 outline-none focus:border-indigo-400"
+            >
+              <option value="all">Semua Layer Perluasan / Rencana (+ Draft)</option>
+              {groups.map(grp => (
+                <option key={grp.groupKey} value={grp.groupKey}>
+                  Hanya Grup: {grp.displayName}
+                </option>
+              ))}
+            </select>
+          )}
+          <label className="flex items-center gap-2 text-[10px] font-medium text-slate-700 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={bulkIncludeSisip}
+              onChange={e => setBulkIncludeSisip(e.target.checked)}
+              className="h-3.5 w-3.5 rounded border-slate-300 text-indigo-600"
+            />
+            Ubah spesifikasi Tiang Sisipan juga
+          </label>
+          <button
+            type="button"
+            onClick={() => {
+              const chosenGroup = groups.find(g => g.groupKey === bulkScope);
+              onBulkChangeMaterial(bulkMaterial, {
+                layerIds: chosenGroup ? chosenGroup.layerIds : undefined,
+                includeSisip: bulkIncludeSisip,
+              });
+            }}
+            className="w-full rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white py-2 text-xs font-bold shadow-xs transition cursor-pointer"
+          >
+            Terapkan ke {bulkMaterial === "Baja" ? "Tiang Besi / Baja" : "Tiang Beton"}
+          </button>
+        </div>
+      )}
 
       {/* ── Standalone layers ────────────────────────────────────────────────── */}
       {standaloneLayers.map(layer => (

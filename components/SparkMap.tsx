@@ -14,7 +14,7 @@ import { DEFAULT_NOTE_OFFSET } from "../lib/mapNoteStyles";
 import { countPoleTypes, computePoleTypes, computeGroundedIndices } from "../lib/computePoleData";
 import { buildBranchTapSpecsForLayer, buildUnifiedSavedLayerStats, getLayerJunctionSets, resolveJunctionSets, sanitizeJunctions } from "../lib/networkGrouping";
 import { buildGarduSvg, buildSchoorSvg } from "../lib/svgUtils";
-import { getValidTiangCombo, getPoleStyle } from "../lib/assetStyles";
+import { getValidTiangCombo, getPoleStyle, handleTiangMaterialChange } from "../lib/assetStyles";
 
 import MapClickHandler from "./map/MapClickHandler";
 import MapFlyTo from "./map/MapFlyTo";
@@ -2069,6 +2069,115 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     setGroupNames(prev => ({ ...prev, [groupKey]: newName }));
   }, []);
 
+  // ─── Ganti material tiang massal (Beton <-> Besi/Baja) tanpa gambar ulang ─
+  const handleBulkChangeMaterial = (
+    nextMaterial: "Beton" | "Baja",
+    options?: { layerIds?: number[]; includeSisip?: boolean }
+  ) => {
+    const scopeIds = options?.layerIds ? new Set(options.layerIds) : null;
+    const includeSisip = options?.includeSisip !== false;
+    const isUnderground = (jenis: string) => jenis === "SKTM" || jenis === "SKTR";
+    const isExistingStatus = (status: string) => (status || "").toLowerCase().includes("exist");
+
+    const eligibleSavedCount = savedLayers.filter(
+      l =>
+        (!scopeIds || scopeIds.has(l.id)) &&
+        !isUnderground(l.jenisJaringan) &&
+        !isExistingStatus(l.statusJaringan)
+    ).length;
+    const eligibleDraft =
+      poles.length > 0 &&
+      (!scopeIds || scopeIds.has(activeTargetLayerId)) &&
+      !isUnderground(jenisJaringan) &&
+      !isExistingStatus(statusJaringan);
+
+    let eligibleSisipCount = 0;
+    if (includeSisip) {
+      for (const l of savedLayers) {
+        if (scopeIds && !scopeIds.has(l.id)) continue;
+        eligibleSisipCount += Object.keys(l.sisipPoles ?? {}).length;
+      }
+      if (!scopeIds || scopeIds.has(activeTargetLayerId)) {
+        eligibleSisipCount += Object.keys(sisipPoles).length;
+      }
+    }
+
+    if (eligibleSavedCount === 0 && !eligibleDraft && eligibleSisipCount === 0) {
+      alert("Tidak ada layer tiang non-Existing yang dapat diubah pada cakupan ini.");
+      return;
+    }
+
+    const matLabel = nextMaterial === "Baja" ? "Tiang Besi / Baja" : "Tiang Beton";
+    const confirmed = window.confirm(
+      `Ubah material menjadi ${matLabel} untuk ${eligibleSavedCount + (eligibleDraft ? 1 : 0)} layer baru` +
+        `${eligibleSisipCount > 0 ? ` dan ${eligibleSisipCount} tiang sisipan` : ""}?\n\n` +
+        `Layer Existing tidak ikut berubah, dan aksi ini bisa dibatalkan lewat Undo.`
+    );
+    if (!confirmed) return;
+
+    commitHistory(`Ubah material massal ke ${matLabel}`);
+
+    if (!scopeIds || scopeIds.has(activeTargetLayerId)) {
+      if (eligibleDraft) {
+        const combo = handleTiangMaterialChange(nextMaterial, tinggiTiang, kekuatanTiang);
+        setMaterialTiang(combo.material);
+        setTinggiTiang(combo.tinggi);
+        setKekuatanTiang(combo.kekuatan);
+      }
+      if (includeSisip && Object.keys(sisipPoles).length > 0) {
+        const nextDraftSisip: Record<number, SisipPoleConfig> = {};
+        for (const [k, cfg] of Object.entries(sisipPoles)) {
+          const c = handleTiangMaterialChange(nextMaterial, cfg.tinggi, cfg.kekuatan);
+          nextDraftSisip[Number(k)] = {
+            ...cfg,
+            material: c.material,
+            tinggi: c.tinggi,
+            kekuatan: c.kekuatan,
+          };
+        }
+        setSisipPoles(nextDraftSisip);
+      }
+    }
+
+    setSavedLayers(prev =>
+      prev.map(l => {
+        if (scopeIds && !scopeIds.has(l.id)) return l;
+        if (isUnderground(l.jenisJaringan)) return l;
+
+        let nextSisip = l.sisipPoles;
+        if (includeSisip && l.sisipPoles && Object.keys(l.sisipPoles).length > 0) {
+          nextSisip = {};
+          for (const [k, cfg] of Object.entries(l.sisipPoles)) {
+            const c = handleTiangMaterialChange(nextMaterial, cfg.tinggi, cfg.kekuatan);
+            nextSisip[Number(k)] = {
+              ...cfg,
+              material: c.material,
+              tinggi: c.tinggi,
+              kekuatan: c.kekuatan,
+            };
+          }
+        }
+
+        if (isExistingStatus(l.statusJaringan)) {
+          return nextSisip !== l.sisipPoles ? { ...l, sisipPoles: nextSisip } : l;
+        }
+
+        const curDaN = l.kekuatanTiang ?? 200;
+        const combo = handleTiangMaterialChange(nextMaterial, l.tinggiTiang, curDaN);
+        return {
+          ...l,
+          materialTiang: combo.material,
+          tinggiTiang: combo.tinggi,
+          kekuatanTiang: combo.kekuatan,
+          ...(nextSisip ? { sisipPoles: nextSisip } : {}),
+        };
+      })
+    );
+
+    setConnectNotif(`✅ Semua tiang baru diubah ke ${matLabel}!`);
+    setTimeout(() => setConnectNotif(null), 3000);
+  };
+
   // ─── Layer management ─────────────────────────────────────────────────────
   const buildCommittedDraftSnapshot = (): {
     nextLayers: NetworkLayer[];
@@ -3981,6 +4090,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
           onMergeGroup={handleMergeGroup}
           highlightedLayerIds={highlightedLayerIds}
           onSetHighlightedLayerIds={setHighlightedLayerIds}
+          onBulkChangeMaterial={handleBulkChangeMaterial}
         />
 
         {/* ─── Undo / Redo ─────────────────────────────────────────────────── */}
