@@ -2832,13 +2832,19 @@ type DetailPageEntry =
       detailLine: string | null;
       heightMm: number;
     }
-  | { kind: "totals"; heightMm: number };
+  | { kind: "totals"; heightMm: number; tiangBaja: number; tiangBeton: number };
 
-function formatRabRupiah(amount: number | null | undefined, zeroAsDash = false): string {
-  if (amount === null || amount === undefined || Number.isNaN(amount)) return "-";
-  const rounded = Math.round(amount);
-  if (zeroAsDash && rounded === 0) return "-";
-  return "Rp " + rounded.toLocaleString("id-ID");
+/** Item yang tidak termasuk "List Material" (angkutan & pekerjaan finishing/administrasi). */
+function isListMaterialItem(it: RabItemResult): boolean {
+  const sub = (it.subsection || "").toLowerCase();
+  if (sub.startsWith("angkutan")) return false;
+  if (sub.includes("pekerjaan finishing")) return false;
+  return true;
+}
+
+/** Drukschoor / Treckschoor / Kontramast dihitung per tiang penopang. */
+function isSchoorItem(it: RabItemResult): boolean {
+  return /druk\s?schoor|druck\s?schoor|treck\s?shoor|treck\s?schoor|kontramast/i.test(it.description);
 }
 
 function formatRabQty(v: number): string {
@@ -2849,8 +2855,19 @@ function formatRabQty(v: number): string {
 function buildDetailMaterialPages(rabSummary: RabSummary): DetailPageEntry[][] {
   if (!rabSummary || rabSummary.items.length === 0) return [];
 
+  const materialItems = rabSummary.items.filter(isListMaterialItem);
+  if (materialItems.length === 0) return [];
+
+  // Rekap jumlah tiang (Mendirikan Tiang Baja/Beton = KHS row 19-31)
+  let tiangBeton = 0;
+  let tiangBaja = 0;
+  for (const it of materialItems) {
+    if (it.row >= 19 && it.row <= 23) tiangBeton += it.totalVolume;
+    else if (it.row >= 24 && it.row <= 31) tiangBaja += it.totalVolume;
+  }
+
   const grouped = new Map<string, Map<string, RabItemResult[]>>();
-  for (const it of rabSummary.items) {
+  for (const it of materialItems) {
     const sec = it.section || "LAINNYA";
     const sub = it.subsection || "Umum";
     if (!grouped.has(sec)) grouped.set(sec, new Map());
@@ -2868,16 +2885,15 @@ function buildDetailMaterialPages(rabSummary: RabSummary): DetailPageEntry[][] {
         allEntries.push({ kind: "subsection", label: sub, heightMm: 4.5 });
       }
       for (const item of items) {
-        const descLines = wrapTextByWidthMm(item.description, 91, 6.1, false);
+        const descLines = wrapTextByWidthMm(item.description, 150, 6.1, false);
         let detailLine: string | null = null;
         if (item.details && item.details.length > 0) {
           const uniq = Array.from(new Set(item.details));
           const summaryText = uniq.slice(0, 2).join(" • ") + (uniq.length > 2 ? ` (+${uniq.length - 2} lainnya)` : "");
-          detailLine = clipTextByWidthMm(summaryText, 91, 4.8, false);
+          detailLine = clipTextByWidthMm(summaryText, 150, 4.8, false);
         }
         const descBlockH = descLines.length * 2.9 + (detailLine ? 2.4 : 0);
-        const minPriceRowH = item.hargaSatuanBahan !== null || item.hargaSatuanUpah !== null ? 6.6 : 4.8;
-        const heightMm = Math.max(minPriceRowH, descBlockH + 2.2);
+        const heightMm = Math.max(4.8, descBlockH + 2.2);
         allEntries.push({
           kind: "item",
           seqNo: seq++,
@@ -2892,7 +2908,9 @@ function buildDetailMaterialPages(rabSummary: RabSummary): DetailPageEntry[][] {
 
   allEntries.push({
     kind: "totals",
-    heightMm: rabSummary.totalItemsMissingPrice > 0 ? 15.5 : 11.5,
+    heightMm: 11.5,
+    tiangBaja,
+    tiangBeton,
   });
 
   // Paginasi A4 Landscape (tabel muat antara tableTopY..196mm)
@@ -2900,10 +2918,10 @@ function buildDetailMaterialPages(rabSummary: RabSummary): DetailPageEntry[][] {
   const TABLE_BOTTOM_Y = 196;
   const HEADER_H = 6.5;
 
-  const getStartTableY = (pageIdx: number) => (pageIdx === 0 ? 41.5 : 24.5);
+  const TABLE_START_Y = 24.5;
 
   let currentPage: DetailPageEntry[] = [];
-  let curY = getStartTableY(0) + HEADER_H;
+  let curY = TABLE_START_Y + HEADER_H;
 
   for (let i = 0; i < allEntries.length; i++) {
     const entry = allEntries[i];
@@ -2922,7 +2940,7 @@ function buildDetailMaterialPages(rabSummary: RabSummary): DetailPageEntry[][] {
     if (currentPage.length > 0 && curY + lookaheadH > TABLE_BOTTOM_Y) {
       pages.push(currentPage);
       currentPage = [];
-      curY = getStartTableY(pages.length) + HEADER_H;
+      curY = TABLE_START_Y + HEADER_H;
     }
 
     currentPage.push(entry);
@@ -2947,17 +2965,13 @@ function renderDetailMaterialPages(
   const totalPages = 1 + pages.length;
 
   const cols = [
-    { key: "no", label: "No", w: 8, align: "center" as const },
-    { key: "row", label: "KHS", w: 11, align: "center" as const },
-    { key: "desc", label: "Uraian Material & Pekerjaan", w: 95, align: "left" as const },
-    { key: "sat", label: "Sat", w: 13, align: "center" as const },
-    { key: "jtm", label: "JTM", w: 12, align: "right" as const },
-    { key: "gd", label: "Gardu", w: 12, align: "right" as const },
-    { key: "jtr", label: "JTR", w: 12, align: "right" as const },
-    { key: "vol", label: "Total", w: 14, align: "right" as const },
-    { key: "bahan", label: "Harga Bahan", w: 33, align: "right" as const },
-    { key: "upah", label: "Harga Upah", w: 33, align: "right" as const },
-    { key: "jml", label: "Jumlah Harga", w: 36, align: "right" as const },
+    { key: "no", label: "No", w: 10, align: "center" as const },
+    { key: "desc", label: "Uraian Material", w: 159, align: "left" as const },
+    { key: "sat", label: "Sat", w: 20, align: "center" as const },
+    { key: "jtm", label: "JTM", w: 22, align: "right" as const },
+    { key: "gd", label: "Gardu", w: 22, align: "right" as const },
+    { key: "jtr", label: "JTR", w: 22, align: "right" as const },
+    { key: "vol", label: "Total", w: 24, align: "right" as const },
   ];
   const TABLE_X = M + 3;
   const TABLE_W = cols.reduce((s, c) => s + c.w, 0); // 279 mm
@@ -2993,7 +3007,7 @@ function renderDetailMaterialPages(
     pdf.setFont("helvetica", "bold");
     pdf.setFontSize(8.8);
     pdf.setTextColor(15, 23, 42);
-    pdf.text("DETAIL MATERIAL & ESTIMASI RAB (KHS 2026)", hx + 6, hy + 5.0, {
+    pdf.text("LIST MATERIAL", hx + 6, hy + 5.0, {
       align: "left",
       baseline: "middle",
     });
@@ -3031,80 +3045,7 @@ function renderDetailMaterialPages(
       baseline: "middle",
     });
 
-    // Kartu ringkasan hanya di halaman detail pertama (Halaman 2)
-    let tableStartY = 24.5;
-    if (pIdx === 0) {
-      const cardY = hy + hh + 2.2;
-      const cardH = 14.5;
-      const gap = 2.5;
-      const cardW = (TABLE_W - gap * 3) / 4;
-
-      const cards = [
-        {
-          title: "TOTAL ITEM MATERIAL",
-          value: `${rabSummary.items.length} Item KHS`,
-          sub: `JTM: ${formatRabRupiah(rabSummary.subtotalJtm)} | JTR: ${formatRabRupiah(rabSummary.subtotalJtr)}`,
-          bg: [248, 250, 252] as [number, number, number],
-          border: [203, 213, 225] as [number, number, number],
-          valColor: [15, 23, 42] as [number, number, number],
-        },
-        {
-          title: "SUBTOTAL BAHAN",
-          value: formatRabRupiah(rabSummary.subtotalBahan),
-          sub: "Material utama & pelengkap",
-          bg: [239, 246, 255] as [number, number, number],
-          border: [147, 197, 253] as [number, number, number],
-          valColor: [29, 78, 216] as [number, number, number],
-        },
-        {
-          title: "SUBTOTAL UPAH JASA",
-          value: formatRabRupiah(rabSummary.subtotalUpah),
-          sub: "Pekerjaan konstruksi & finishing",
-          bg: [245, 243, 255] as [number, number, number],
-          border: [196, 181, 253] as [number, number, number],
-          valColor: [109, 40, 217] as [number, number, number],
-        },
-        {
-          title: "GRAND TOTAL ESTIMASI",
-          value: formatRabRupiah(rabSummary.grandTotal),
-          sub:
-            rabSummary.subtotalGardu > 0
-              ? `Termasuk Gardu: ${formatRabRupiah(rabSummary.subtotalGardu)}`
-              : "Standar PLN KHS 2026 UP3 Kupang",
-          bg: [236, 253, 245] as [number, number, number],
-          border: [110, 231, 183] as [number, number, number],
-          valColor: [4, 120, 87] as [number, number, number],
-        },
-      ];
-
-      cards.forEach((c, ci) => {
-        const cx = hx + ci * (cardW + gap);
-        pdf.setFillColor(...c.bg);
-        pdf.setDrawColor(...c.border);
-        pdf.setLineWidth(0.28);
-        pdf.roundedRect(cx, cardY, cardW, cardH, 1.0, 1.0, "FD");
-
-        pdf.setFont("helvetica", "bold");
-        pdf.setFontSize(5.2);
-        pdf.setTextColor(100, 116, 139);
-        pdf.text(c.title, cx + 2.8, cardY + 3.4, { align: "left", baseline: "middle" });
-
-        pdf.setFont("helvetica", "bold");
-        pdf.setFontSize(8.2);
-        pdf.setTextColor(...c.valColor);
-        pdf.text(c.value, cx + 2.8, cardY + 8.0, { align: "left", baseline: "middle" });
-
-        pdf.setFont("helvetica", "normal");
-        pdf.setFontSize(4.9);
-        pdf.setTextColor(71, 85, 105);
-        pdf.text(clipTextByWidthMm(c.sub, cardW - 5.5, 4.9, false), cx + 2.8, cardY + 12.1, {
-          align: "left",
-          baseline: "middle",
-        });
-      });
-
-      tableStartY = 41.5;
-    }
+    const tableStartY = 24.5;
 
     // Header kolom tabel
     let curY = tableStartY;
@@ -3174,58 +3115,17 @@ function renderDetailMaterialPages(
         pdf.setDrawColor(5, 150, 105);
         pdf.setLineWidth(0.32);
         pdf.rect(TABLE_X, curY, TABLE_W, boxH, "FD");
-
-        // Pembatas kolom jumlah harga di total
-        const preTotalsW = cols.slice(0, 8).reduce((s, c) => s + c.w, 0);
-        const bahanX = TABLE_X + preTotalsW;
-        const upahX = bahanX + cols[8].w;
-        const jmlX = upahX + cols[9].w;
-
-        pdf.setDrawColor(110, 231, 183);
-        pdf.setLineWidth(0.22);
-        pdf.line(bahanX, curY, bahanX, curY + boxH);
-        pdf.line(upahX, curY, upahX, curY + boxH);
-        pdf.line(jmlX, curY, jmlX, curY + boxH);
-
         pdf.setFont("helvetica", "bold");
         pdf.setFontSize(6.6);
         pdf.setTextColor(6, 78, 59);
-        pdf.text("GRAND TOTAL ESTIMASI RAB KHS 2026", TABLE_X + 2.5, curY + boxH / 2, {
-          align: "left",
-          baseline: "middle",
-        });
-
-        pdf.setTextColor(29, 78, 216);
-        pdf.text(formatRabRupiah(rabSummary.subtotalBahan), bahanX + cols[8].w - 1.5, curY + boxH / 2, {
-          align: "right",
-          baseline: "middle",
-        });
-
-        pdf.setTextColor(109, 40, 217);
-        pdf.text(formatRabRupiah(rabSummary.subtotalUpah), upahX + cols[9].w - 1.5, curY + boxH / 2, {
-          align: "right",
-          baseline: "middle",
-        });
-
-        pdf.setFontSize(7.1);
-        pdf.setTextColor(4, 120, 87);
-        pdf.text(formatRabRupiah(rabSummary.grandTotal), jmlX + cols[10].w - 1.5, curY + boxH / 2, {
-          align: "right",
-          baseline: "middle",
-        });
-
-        if (rabSummary.totalItemsMissingPrice > 0) {
-          pdf.setFont("helvetica", "normal");
-          pdf.setFontSize(5.2);
-          pdf.setTextColor(180, 83, 9);
-          pdf.text(
-            `Catatan: ${rabSummary.totalItemsMissingPrice} item belum memiliki harga satuan di katalog KHS 2026.`,
-            TABLE_X + 1.5,
-            curY + boxH + 3.2,
-            { align: "left", baseline: "middle" }
-          );
-        }
-
+        pdf.text("TOTAL TIANG", TABLE_X + 2.5, curY + boxH / 2, { align: "left", baseline: "middle" });
+        const totalTiang = entry.tiangBaja + entry.tiangBeton;
+        pdf.text(
+          `${formatRabQty(totalTiang)} batang  (Baja: ${formatRabQty(entry.tiangBaja)}  •  Beton: ${formatRabQty(entry.tiangBeton)})`,
+          TABLE_X + TABLE_W - 2.5,
+          curY + boxH / 2,
+          { align: "right", baseline: "middle" }
+        );
         curY += entry.heightMm;
         return;
       }
@@ -3251,11 +3151,6 @@ function renderDetailMaterialPages(
           pdf.setFontSize(5.8);
           pdf.setTextColor(100, 116, 139);
           pdf.text(String(seqNo), x + col.w / 2, midY, { align: "center", baseline: "middle" });
-        } else if (col.key === "row") {
-          pdf.setFont("helvetica", "bold");
-          pdf.setFontSize(5.6);
-          pdf.setTextColor(71, 85, 105);
-          pdf.text(`#${item.row}`, x + col.w / 2, midY, { align: "center", baseline: "middle" });
         } else if (col.key === "desc") {
           let ty = curY + 2.4;
           pdf.setFont("helvetica", "bold");
@@ -3275,7 +3170,7 @@ function renderDetailMaterialPages(
           pdf.setFont("helvetica", "normal");
           pdf.setFontSize(5.8);
           pdf.setTextColor(51, 65, 85);
-          pdf.text(item.satuan || "-", x + col.w / 2, midY, { align: "center", baseline: "middle" });
+          pdf.text(isSchoorItem(item) ? "tiang" : item.satuan || "-", x + col.w / 2, midY, { align: "center", baseline: "middle" });
         } else if (col.key === "jtm" || col.key === "gd" || col.key === "jtr") {
           const val = col.key === "jtm" ? item.volJtm : col.key === "gd" ? item.volGardu : item.volJtr;
           pdf.setFont("helvetica", val > 0 ? "bold" : "normal");
@@ -3290,38 +3185,6 @@ function renderDetailMaterialPages(
             align: "right",
             baseline: "middle",
           });
-        } else if (col.key === "bahan" || col.key === "upah") {
-          const totAmt = col.key === "bahan" ? item.hargaBahan : item.hargaUpah;
-          const unitAmt = col.key === "bahan" ? item.hargaSatuanBahan : item.hargaSatuanUpah;
-          const hasUnit = unitAmt !== null && unitAmt !== undefined && unitAmt > 0;
-          pdf.setFont("helvetica", "bold");
-          pdf.setFontSize(5.8);
-          pdf.setTextColor(15, 23, 42);
-          pdf.text(formatRabRupiah(totAmt, true), x + col.w - 1.5, hasUnit ? curY + 2.4 : midY, {
-            align: "right",
-            baseline: "middle",
-          });
-          if (hasUnit) {
-            pdf.setFont("helvetica", "normal");
-            pdf.setFontSize(4.7);
-            pdf.setTextColor(100, 116, 139);
-            pdf.text(`@ ${formatRabRupiah(unitAmt)}`, x + col.w - 1.5, curY + 4.9, {
-              align: "right",
-              baseline: "middle",
-            });
-          }
-        } else if (col.key === "jml") {
-          const hasTotal = item.jumlahHarga !== null && item.jumlahHarga !== undefined;
-          pdf.setFont("helvetica", "bold");
-          pdf.setFontSize(6.1);
-          if (hasTotal) pdf.setTextColor(15, 23, 42);
-          else pdf.setTextColor(180, 83, 9);
-          pdf.text(
-            hasTotal ? formatRabRupiah(item.jumlahHarga) : "Blm ada harga",
-            x + col.w - 1.5,
-            midY,
-            { align: "right", baseline: "middle" }
-          );
         }
 
         x += col.w;
@@ -3335,7 +3198,7 @@ function renderDetailMaterialPages(
     pdf.setFontSize(5.5);
     pdf.setTextColor(100, 116, 139);
     pdf.text(
-      `SPARK • Lampiran Detail Material RAB KHS 2026 (${baseScene.kop.ulpName})`,
+      `SPARK • Lampiran List Material (${baseScene.kop.ulpName})`,
       TABLE_X,
       PH - M - 3.2,
       { align: "left", baseline: "middle" }
