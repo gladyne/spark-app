@@ -32,6 +32,8 @@ export interface LayerDrawData {
   schoors?: Record<number, SchoorConfig>;
   poleData?: PoleData[];
   konstruksiOverrides?: Record<number, string>;
+  sisipPoles?: Record<number, import("../types/spark").SisipPoleConfig>;
+  branchTapSpecs?: import("./networkGrouping").BranchTapSpec[];
 }
 
 export interface ExportPdfOptions {

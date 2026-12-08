@@ -6,9 +6,10 @@ import type {
   RabCategory,
   TiangMaterial,
 } from "./types";
-import type { NetworkLayer, PoleData, GarduConfig, SchoorConfig } from "../../types/spark";
+import type { PoleData, GarduConfig, SchoorConfig, SisipPoleConfig } from "../../types/spark";
 import { haversineMeters } from "../geo";
 import { computePoleTypes, computeGroundedIndices } from "../computePoleData";
+import type { BranchTapSpec } from "../networkGrouping";
 
 export interface LayerInputData {
   id: number;
@@ -29,6 +30,8 @@ export interface LayerInputData {
   gardus?: Record<number, GarduConfig>;
   schoors?: Record<number, SchoorConfig>;
   konstruksiOverrides?: Record<number, string>;
+  sisipPoles?: Record<number, SisipPoleConfig>;
+  branchTapSpecs?: BranchTapSpec[];
   kondukturUkuran?: number;
   poleData?: PoleData[];
   manualLengthM?: number;
@@ -88,6 +91,51 @@ function calculatePolylineLengthM(coords: [number, number][]): number {
   return total;
 }
 
+function resolveTiangKhsRow(
+  mat: TiangMaterial,
+  height: number,
+  daN: number,
+  warnings: RabWarning[],
+  warnKey: string,
+  layerLabel: string
+): number {
+  if (mat === "Beton") {
+    if (height === 9 && daN === 200) return 19;
+    if (height === 12 && daN === 200) return 20;
+    if (height === 12 && daN === 350) return 21;
+    if (height === 13 && daN === 350) return 22;
+    if (height === 14 && daN === 350) return 23;
+    const fallback = height <= 9 ? 19 : height === 12 ? 21 : height === 13 ? 22 : 23;
+    warnings.push({
+      id: warnKey,
+      assetType: "Tiang Beton",
+      layerLabel,
+      message: `Tiang Beton ${height}m ${daN} daN disesuaikan ke standar terdekat di KHS (Row ${fallback}).`,
+      recommendation: "Gunakan kombinasi standar: 9m 200daN, 12m 200/350daN, 13m 350daN, atau 14m 350daN.",
+    });
+    return fallback;
+  }
+
+  if (height === 7 && daN === 100) return 24;
+  if (height === 9 && daN === 100) return 25;
+  if (height === 9 && daN === 200) return 26;
+  if (height === 11 && daN === 200) return 27;
+  if (height === 12 && daN === 200) return 28;
+  if (height === 12 && daN === 350) return 29;
+  if (height === 13 && daN === 350) return 30;
+  if (height === 14 && daN === 350) return 31;
+  const fallback =
+    height <= 7 ? 24 : height <= 9 ? 26 : height <= 11 ? 27 : height === 12 ? 29 : height === 13 ? 30 : 31;
+  warnings.push({
+    id: warnKey,
+    assetType: "Tiang Baja",
+    layerLabel,
+    message: `Tiang Baja ${height}m ${daN} daN disesuaikan ke standar terdekat di KHS (Row ${fallback}).`,
+    recommendation: "Gunakan kombinasi standar: 7m 100daN, 9m 100/200daN, 11m 200daN, 12m 200/350daN, 13m 350daN, 14m 350daN.",
+  });
+  return fallback;
+}
+
 export function calculateRabVolumes(
   layers: LayerInputData[],
   options: RabMapperOptions = { includeCommissioning: true, includeTestingDocs: true, defaultIsolator: "Porcelin" }
@@ -130,6 +178,8 @@ export function calculateRabVolumes(
   let totalGarduCount = 0;
 
   for (const layer of layers) {
+    const isExistingLayer = Boolean(layer.statusJaringan?.toLowerCase().includes("exist"));
+    const sisipMap = layer.sisipPoles ?? {};
     const isOverhead = !layer.jenisJaringan.startsWith("SKTM") && !layer.jenisJaringan.startsWith("SKTR");
     const isJtmBase =
       layer.jenisJaringan.includes("SUTM") ||
@@ -145,8 +195,10 @@ export function calculateRabVolumes(
     const lineLenM = (layer.manualLengthM !== undefined && layer.manualLengthM > 0)
       ? layer.manualLengthM
       : calculatePolylineLengthM(layer.line && layer.line.length > 1 ? layer.line : layer.poles);
-    if (isJtmBase) totalJtmLengthM += lineLenM;
-    if (isJtrBase) totalJtrLengthM += lineLenM;
+    if (!isExistingLayer) {
+      if (isJtmBase) totalJtmLengthM += lineLenM;
+      if (isJtrBase) totalJtrLengthM += lineLenM;
+    }
 
     const layerMaterial = normalizeMaterial(layer.materialTiang);
     const layerHeight = layer.tinggiTiang || (isJtrBase && !isJtmBase ? 9 : 12);
@@ -158,86 +210,58 @@ export function calculateRabVolumes(
       ? layer.poles.reduce((acc, _, idx) => (suppressedSet.has(idx) ? acc : acc + 1), 0)
       : 0;
 
+    // Helper per-pole spec (mendukung tiang sisipan dengan spesifikasi khusus)
+    const getPoleSpecAt = (idx: number) => {
+      const sCfg = sisipMap[idx];
+      if (!sCfg) {
+        return {
+          isSisip: false,
+          mat: layerMaterial,
+          height: layerHeight,
+          daN: layerDaN,
+          supportsJtm: isJtmBase,
+        };
+      }
+      const sMat = normalizeMaterial(sCfg.material);
+      const sHeight = sCfg.tinggi || (isJtrBase && !isJtmBase ? 9 : 12);
+      const sDaN = sCfg.kekuatan || (sHeight >= 12 ? 350 : 200);
+      const supportsJtm =
+        (layer.jenisJaringan.includes("SUTM") || layer.jenisJaringan === "SKUTM") &&
+        sCfg.isJtmSupport !== false &&
+        sHeight >= 11;
+      return {
+        isSisip: true,
+        mat: sMat,
+        height: sHeight,
+        daN: sDaN,
+        supportsJtm,
+      };
+    };
+
     // ─── 1. TIANG (Mendirikan Tiang) ──────────────────────────────────────────
     if (isOverhead && layer.poles && physicalPoleCount > 0) {
-      totalPolesCount += physicalPoleCount;
-      let tiangRow: number | null = null;
+      for (let i = 0; i < layer.poles.length; i++) {
+        if (suppressedSet.has(i)) continue;
+        const spec = getPoleSpecAt(i);
+        // Pada jaringan Existing, hanya hitung tiang sisipan (tiang baru)
+        if (isExistingLayer && !spec.isSisip) continue;
 
-      if (layerMaterial === "Beton") {
-        if (layerHeight === 9 && layerDaN === 200) tiangRow = 19;
-        else if (layerHeight === 12 && layerDaN === 200) tiangRow = 20;
-        else if (layerHeight === 12 && layerDaN === 350) tiangRow = 21;
-        else if (layerHeight === 13 && layerDaN === 350) tiangRow = 22;
-        else if (layerHeight === 14 && layerDaN === 350) tiangRow = 23;
-        else {
-          // Fallback matching to closest standard
-          if (layerHeight <= 9) tiangRow = 19;
-          else if (layerHeight === 12) tiangRow = 21;
-          else if (layerHeight === 13) tiangRow = 22;
-          else tiangRow = 23;
-          warnings.push({
-            id: `tiang-beton-warn-${layer.id}`,
-            assetType: "Tiang Beton",
-            layerLabel: layer.label,
-            message: `Tiang Beton ${layerHeight}m ${layerDaN} daN disesuaikan ke standar terdekat di KHS (Row ${tiangRow}).`,
-            recommendation: "Gunakan kombinasi standar: 9m 200daN, 12m 200/350daN, 13m 350daN, atau 14m 350daN.",
-          });
-        }
-      } else {
-        // Tiang Baja
-        if (layerHeight === 7 && layerDaN === 100) tiangRow = 24;
-        else if (layerHeight === 9 && layerDaN === 100) tiangRow = 25;
-        else if (layerHeight === 9 && layerDaN === 200) tiangRow = 26;
-        else if (layerHeight === 11 && layerDaN === 200) tiangRow = 27;
-        else if (layerHeight === 12 && layerDaN === 200) tiangRow = 28;
-        else if (layerHeight === 12 && layerDaN === 350) tiangRow = 29;
-        else if (layerHeight === 13 && layerDaN === 350) tiangRow = 30;
-        else if (layerHeight === 14 && layerDaN === 350) tiangRow = 31;
-        else {
-          if (layerHeight <= 7) tiangRow = 24;
-          else if (layerHeight <= 9) tiangRow = 26;
-          else if (layerHeight <= 11) tiangRow = 27;
-          else if (layerHeight === 12) tiangRow = 29;
-          else if (layerHeight === 13) tiangRow = 30;
-          else tiangRow = 31;
-          warnings.push({
-            id: `tiang-baja-warn-${layer.id}`,
-            assetType: "Tiang Baja",
-            layerLabel: layer.label,
-            message: `Tiang Baja ${layerHeight}m ${layerDaN} daN disesuaikan ke standar terdekat di KHS (Row ${tiangRow}).`,
-            recommendation: "Gunakan kombinasi standar: 7m 100daN, 9m 100/200daN, 11m 200daN, 12m 200/350daN, 13m 350daN, 14m 350daN.",
-          });
-        }
-      }
+        totalPolesCount++;
+        const poleCat: RabCategory = spec.isSisip
+          ? (spec.supportsJtm ? "JTM" : (isJtrBase ? "JTR" : defaultLayerCat))
+          : defaultLayerCat;
+        const warnKey = `tiang-${spec.mat.toLowerCase()}-warn-${layer.id}-${spec.height}-${spec.daN}`;
+        const tiangRow = resolveTiangKhsRow(spec.mat, spec.height, spec.daN, warnings, warnKey, layer.label);
+        const tag = spec.isSisip ? `Tiang Sisipan #${i + 1} (${layer.label})` : `Layer "${layer.label}" (1 tiang ${spec.mat} ${spec.height}m)`;
 
-      if (tiangRow) {
-        addVolume(
-          tiangRow,
-          physicalPoleCount,
-          defaultLayerCat,
-          `Layer "${layer.label}" (${physicalPoleCount} tiang ${layerMaterial} ${layerHeight}m)`
-        );
-
-        // Penomoran tiang
-        addVolume(
-          1042,
-          physicalPoleCount,
-          defaultLayerCat,
-          `Penomoran tiang "${layer.label}"`
-        );
-
-        // Penanda tiang ESDM
-        addVolume(
-          1054,
-          physicalPoleCount,
-          defaultLayerCat,
-          `Penanda stiker ESDM tiang "${layer.label}"`
-        );
+        addVolume(tiangRow, 1, poleCat, tag);
+        addVolume(1042, 1, poleCat, `Penomoran tiang ${spec.isSisip ? `Sisipan #${i + 1}` : ""} "${layer.label}"`);
+        addVolume(1054, 1, poleCat, `Penanda stiker ESDM tiang ${spec.isSisip ? `Sisipan #${i + 1}` : ""} "${layer.label}"`);
       }
     }
 
     // ─── 2. KONDUKTOR & KABEL ────────────────────────────────────────────────
-    const roundedMeters = Math.round(lineLenM);
+    const roundedMeters = isExistingLayer ? 0 : Math.round(lineLenM);
     if (roundedMeters > 0) {
       const konduktorSize = layer.kondukturUkuran || (isJtmBase ? 70 : 70);
       const isAaacs = layer.konduktorJenis === "AAAC/S" || (!layer.konduktorJenis && layer.jenisJaringan.includes("SUTM"));
@@ -326,84 +350,89 @@ export function calculateRabVolumes(
     if (layer.schoors) {
       for (const [poleIdxStr, sch] of Object.entries(layer.schoors)) {
         const poleIdx = Number(poleIdxStr);
+        if (isExistingLayer && !sisipMap[poleIdx]) continue;
+        const spec = getPoleSpecAt(poleIdx);
+        const pMat = spec.mat;
+        const pHeight = spec.height;
+        const pDaN = spec.daN;
         let schRow: number | null = null;
-        const isJtrSchoor = defaultLayerCat === "JTR";
+        const isJtrSchoor = spec.isSisip ? !spec.supportsJtm && isJtrBase : defaultLayerCat === "JTR";
 
         if (sch.jenis === "Druck") {
           if (isJtrSchoor) {
-            if (layerMaterial === "Beton") schRow = 543; // JTR Beton 9/200
+            if (pMat === "Beton") schRow = 543; // JTR Beton 9/200
             else {
-              if (layerHeight <= 7) schRow = 548;
-              else if (layerHeight <= 9 && layerDaN <= 100) schRow = 549;
-              else if (layerHeight <= 9) schRow = 550;
+              if (pHeight <= 7) schRow = 548;
+              else if (pHeight <= 9 && pDaN <= 100) schRow = 549;
+              else if (pHeight <= 9) schRow = 550;
               else schRow = 551;
             }
           } else {
             // JTM Druck
-            if (layerMaterial === "Beton") {
-              if (layerHeight <= 12 && layerDaN <= 200) schRow = 544;
-              else if (layerHeight <= 12) schRow = 545;
-              else if (layerHeight === 13) schRow = 546;
+            if (pMat === "Beton") {
+              if (pHeight <= 12 && pDaN <= 200) schRow = 544;
+              else if (pHeight <= 12) schRow = 545;
+              else if (pHeight === 13) schRow = 546;
               else schRow = 547;
             } else {
               // Baja
-              if (layerHeight <= 12 && layerDaN <= 200) schRow = 552;
-              else if (layerHeight <= 12) schRow = 553;
-              else if (layerHeight === 13) schRow = 554;
+              if (pHeight <= 12 && pDaN <= 200) schRow = 552;
+              else if (pHeight <= 12) schRow = 553;
+              else if (pHeight === 13) schRow = 554;
               else schRow = 555;
             }
           }
         } else if (sch.jenis === "Treck") {
           if (isJtrSchoor) {
-            if (layerMaterial === "Beton") schRow = 560; // JTR Beton 9/200
+            if (pMat === "Beton") schRow = 560; // JTR Beton 9/200
             else {
-              if (layerHeight <= 7) schRow = 568;
-              else if (layerHeight <= 9 && layerDaN <= 100) schRow = 567;
-              else if (layerHeight <= 9) schRow = 566;
+              if (pHeight <= 7) schRow = 568;
+              else if (pHeight <= 9 && pDaN <= 100) schRow = 567;
+              else if (pHeight <= 9) schRow = 566;
               else schRow = 565;
             }
           } else {
             // JTM Treckschoor Standar
-            if (layerMaterial === "Beton") {
-              if (layerHeight >= 14) schRow = 556;
-              else if (layerHeight === 13) schRow = 557;
-              else if (layerDaN >= 350) schRow = 558;
+            if (pMat === "Beton") {
+              if (pHeight >= 14) schRow = 556;
+              else if (pHeight === 13) schRow = 557;
+              else if (pDaN >= 350) schRow = 558;
               else schRow = 559;
             } else {
               // Baja
-              if (layerHeight >= 14) schRow = 561;
-              else if (layerHeight === 13) schRow = 562;
-              else if (layerDaN >= 350) schRow = 563;
+              if (pHeight >= 14) schRow = 561;
+              else if (pHeight === 13) schRow = 562;
+              else if (pDaN >= 350) schRow = 563;
               else schRow = 564;
             }
           }
         } else if (sch.jenis === "Kontramast") {
           if (isJtrSchoor) {
-            if (layerMaterial === "Beton") schRow = 586;
+            if (pMat === "Beton") schRow = 586;
             else {
-              if (layerHeight <= 7) schRow = 594;
-              else if (layerHeight <= 9 && layerDaN <= 100) schRow = 593;
-              else if (layerHeight <= 9) schRow = 592;
+              if (pHeight <= 7) schRow = 594;
+              else if (pHeight <= 9 && pDaN <= 100) schRow = 593;
+              else if (pHeight <= 9) schRow = 592;
               else schRow = 591;
             }
           } else {
             // JTM Kontramast
-            if (layerMaterial === "Beton") {
-              if (layerHeight >= 14) schRow = 582;
-              else if (layerHeight === 13) schRow = 583;
-              else if (layerDaN >= 350) schRow = 584;
+            if (pMat === "Beton") {
+              if (pHeight >= 14) schRow = 582;
+              else if (pHeight === 13) schRow = 583;
+              else if (pDaN >= 350) schRow = 584;
               else schRow = 585;
             } else {
-              if (layerHeight >= 14) schRow = 587;
-              else if (layerHeight === 13) schRow = 588;
-              else if (layerDaN >= 350) schRow = 589;
+              if (pHeight >= 14) schRow = 587;
+              else if (pHeight === 13) schRow = 588;
+              else if (pDaN >= 350) schRow = 589;
               else schRow = 590;
             }
           }
         }
 
         if (schRow) {
-          addVolume(schRow, 1, defaultLayerCat, `Schoor ${sch.jenis} pada Tiang #${poleIdx + 1} (${layer.label})`);
+          addVolume(schRow, 1, isJtrSchoor ? "JTR" : defaultLayerCat, `Schoor ${sch.jenis} pada Tiang #${poleIdx + 1} (${layer.label})`);
         }
       }
     }
@@ -516,6 +545,7 @@ export function calculateRabVolumes(
     }
 
     // ─── 5. CROSS ARM, ISOLATOR & AKSESORIS KONSTRUKSI TIANG ───────────────────
+    const jtmTapArmedPoles = new Set<number>();
     if (layer.poles && layer.poles.length > 0) {
       const isolatorType = options.defaultIsolator || "Porcelin";
       const isoTumpuRow = isolatorType === "Polimer" ? 34 : 32;
@@ -527,6 +557,22 @@ export function calculateRabVolumes(
         suppressedSet,
         hostSet
       );
+      const jtmHostSet = layer.branchTapSpecs !== undefined
+        ? new Set<number>(
+            layer.branchTapSpecs
+              .filter(t => t.jenisJaringan.includes("SUTM") || t.jenisJaringan === "SKUTM" || t.jenisJaringan === "SKTM")
+              .map(t => t.poleIdx)
+          )
+        : hostSet;
+      const jtmOverrides: Record<number, string> = {};
+      if (layer.konstruksiOverrides) {
+        for (const [k, v] of Object.entries(layer.konstruksiOverrides)) {
+          if (/^(2x)?(A[123]|B3)/i.test(v)) jtmOverrides[Number(k)] = v;
+        }
+      }
+      const jtmPoleTypes = layer.jenisJaringan.includes("SUTM")
+        ? computePoleTypes(layer.poles, "SUTM", jtmOverrides, suppressedSet, jtmHostSet)
+        : poleTypes;
       const groundedSet = layer.poleData && layer.poleData.length === layer.poles.length
         ? new Set(layer.poleData.map((pd, i) => (pd.isGrounded ? i : -1)).filter(i => i >= 0))
         : computeGroundedIndices(layer.poles, poleTypes);
@@ -536,61 +582,72 @@ export function calculateRabVolumes(
       for (let i = 0; i < layer.poles.length; i++) {
         // Lewati tiang cabang pada titik sambung junction karena fisiknya milik host layer
         if (suppressedSet.has(i)) continue;
+        const spec = getPoleSpecAt(i);
+        // Pada jaringan Existing, hanya hitung aksesoris untuk tiang sisipan (tiang baru)
+        if (isExistingLayer && !spec.isSisip) continue;
 
+        const pMat = spec.mat;
+        const pHeight = spec.height;
+        const pDaN = spec.daN;
         const hasGardu = Boolean(layer.gardus && layer.gardus[i]);
         const isGrounded = groundedSet.has(i);
         const kCode = layer.konstruksiOverrides?.[i] || poleTypes[i]?.short || "";
 
-        if (layer.jenisJaringan.includes("SUTM")) {
-          const jtmCode = kCode || ((i === 0 || i === layer.poles.length - 1) ? "A3 Pole" : "A1");
+        if (layer.jenisJaringan.includes("SUTM") && spec.supportsJtm) {
+          const jtmCode =
+            jtmOverrides[i] ||
+            jtmPoleTypes[i]?.short ||
+            ((i === 0 || i === layer.poles.length - 1) ? "A3 Pole" : "A1");
 
           if (jtmCode === "A1") {
-            const a1Row = layerMaterial === "Beton" ? 625 : (layerHeight >= 14 ? 626 : layerHeight === 13 ? 627 : 628);
+            const a1Row = pMat === "Beton" ? 625 : (pHeight >= 14 ? 626 : pHeight === 13 ? 627 : 628);
             addVolume(a1Row, 1, "JTM", `Cross Arm Type A1 Tiang #${i + 1}`);
             addVolume(isoTumpuRow, 3, "JTM", `Isolator Tumpu 20 kV Tiang #${i + 1}`);
           } else if (jtmCode === "A2") {
-            const a2Row = layerMaterial === "Beton" ? 635 : (layerHeight >= 14 ? 636 : layerHeight === 13 ? 637 : 638);
+            const a2Row = pMat === "Beton" ? 635 : (pHeight >= 14 ? 636 : pHeight === 13 ? 637 : 638);
             addVolume(a2Row, 1, "JTM", `Cross Arm Type A2 Tiang #${i + 1}`);
             addVolume(isoTarikRow, 3, "JTM", `Isolator Tarik 20 kV Tiang #${i + 1}`);
           } else if (jtmCode.includes("A3")) {
-            const a3Row = layerMaterial === "Beton" ? 640 : (layerHeight >= 14 ? 641 : layerHeight === 13 ? 642 : 643);
+            const a3Row = pMat === "Beton" ? 640 : (pHeight >= 14 ? 641 : pHeight === 13 ? 642 : 643);
             const multiplier = jtmCode === "2xA3" ? 2 : 1;
             addVolume(a3Row, multiplier, "JTM", `Cross Arm Type ${jtmCode} Tiang #${i + 1}`);
             addVolume(isoTarikRow, 3 * multiplier, "JTM", `Isolator Tarik 20 kV Tiang #${i + 1}`);
+            jtmTapArmedPoles.add(i);
           } else if (jtmCode.includes("B3")) {
-            const b3Row = layerMaterial === "Beton" ? 645 : (layerHeight >= 14 ? 646 : layerHeight === 13 ? 647 : 648);
+            const b3Row = pMat === "Beton" ? 645 : (pHeight >= 14 ? 646 : pHeight === 13 ? 647 : 648);
             addVolume(b3Row, 1, "JTM", `Cross Arm Type B3 Tiang #${i + 1}`);
             addVolume(isoTarikRow, 6, "JTM", `Isolator Tarik 20 kV Tiang #${i + 1}`);
+            jtmTapArmedPoles.add(i);
           }
 
           if (!hasGardu && isGrounded) {
             addVolume(37, 3, "JTM", `Lightning Arrester 24 kV JTM Tiang #${i + 1}`);
-            addVolume(layerMaterial === "Beton" ? 600 : 603, 1, "JTM", `Cross Arm Dudukan Arrester JTM Tiang #${i + 1}`);
-            const ardeJtmRow = layerMaterial === "Beton"
-              ? (layerHeight >= 14 ? 935 : layerHeight === 13 ? 936 : layerDaN >= 350 ? 937 : 938)
-              : (layerHeight >= 14 ? 939 : layerHeight === 13 ? 940 : 941);
+            addVolume(pMat === "Beton" ? 600 : 603, 1, "JTM", `Cross Arm Dudukan Arrester JTM Tiang #${i + 1}`);
+            const ardeJtmRow = pMat === "Beton"
+              ? (pHeight >= 14 ? 935 : pHeight === 13 ? 936 : pDaN >= 350 ? 937 : 938)
+              : (pHeight >= 14 ? 939 : pHeight === 13 ? 940 : 941);
             addVolume(ardeJtmRow, 1, "JTM", `Arde Arrester JTM Tiang #${i + 1}`);
           }
-        } else if (layer.jenisJaringan === "SKUTM") {
+        } else if (layer.jenisJaringan === "SKUTM" && spec.supportsJtm) {
           const skutCode = kCode || "S";
           if (skutCode === "2xTrm") {
-            addVolume(getSkutmAssemblyRow("deadend", konduktorSize, layerMaterial, layerHeight, layerDaN), 2, "JTM", `Dead End Assembly MVTIC (2x) Tiang #${i + 1}`);
+            addVolume(getSkutmAssemblyRow("deadend", konduktorSize, pMat, pHeight, pDaN), 2, "JTM", `Dead End Assembly MVTIC (2x) Tiang #${i + 1}`);
             addVolume(konduktorSize <= 120 ? 992 : 993, 2, "JTM", `Terminating Outdoor MVTIC (2x) Tiang #${i + 1}`);
           } else if (skutCode === "Trm") {
-            addVolume(getSkutmAssemblyRow("deadend", konduktorSize, layerMaterial, layerHeight, layerDaN), 1, "JTM", `Dead End Assembly MVTIC Tiang #${i + 1}`);
+            addVolume(getSkutmAssemblyRow("deadend", konduktorSize, pMat, pHeight, pDaN), 1, "JTM", `Dead End Assembly MVTIC Tiang #${i + 1}`);
             addVolume(konduktorSize <= 120 ? 992 : 993, 1, "JTM", `Terminating Outdoor MVTIC Tiang #${i + 1}`);
           } else if (skutCode === "LA") {
-            addVolume(getSkutmAssemblyRow("la", konduktorSize, layerMaterial, layerHeight, layerDaN), 1, "JTM", `Large Angle Assembly MVTIC Tiang #${i + 1}`);
+            addVolume(getSkutmAssemblyRow("la", konduktorSize, pMat, pHeight, pDaN), 1, "JTM", `Large Angle Assembly MVTIC Tiang #${i + 1}`);
           } else {
-            addVolume(getSkutmAssemblyRow("suspension", konduktorSize, layerMaterial, layerHeight, layerDaN), 1, "JTM", `Suspension Assembly MVTIC Tiang #${i + 1}`);
+            addVolume(getSkutmAssemblyRow("suspension", konduktorSize, pMat, pHeight, pDaN), 1, "JTM", `Suspension Assembly MVTIC Tiang #${i + 1}`);
           }
 
           if (!hasGardu && isGrounded) {
             addVolume(37, 3, "JTM", `Lightning Arrester 24 kV SKUTM Tiang #${i + 1}`);
-            addVolume(layerMaterial === "Beton" ? 600 : 603, 1, "JTM", `Cross Arm Arrester SKUTM Tiang #${i + 1}`);
-            addVolume(layerMaterial === "Beton" ? 937 : 941, 1, "JTM", `Arde Arrester SKUTM Tiang #${i + 1}`);
+            addVolume(pMat === "Beton" ? 600 : 603, 1, "JTM", `Cross Arm Arrester SKUTM Tiang #${i + 1}`);
+            addVolume(pMat === "Beton" ? 937 : 941, 1, "JTM", `Arde Arrester SKUTM Tiang #${i + 1}`);
           }
-        } else if (layer.jenisJaringan === "SKTM") {
+        } else if (layer.jenisJaringan === "SKTM" && !isExistingLayer) {
           if (kCode === "TRM" || i === 0 || i === layer.poles.length - 1) {
             addVolume(konduktorSize <= 120 ? 992 : 993, 1, "JTM", `Terminating Outdoor 3 Core SKTM Titik #${i + 1}`);
             addVolume(767, 1, "JTM", `Patok Beton Tanda Kabel SKTM Titik #${i + 1}`);
@@ -598,14 +655,14 @@ export function calculateRabVolumes(
             const jntRow = konduktorSize <= 95 ? 997 : konduktorSize <= 185 ? 998 : 999;
             addVolume(jntRow, 1, "JTM", `Jointing Cold Shrink 3 Core SKTM Titik #${i + 1}`);
           }
-        } else if (layer.jenisJaringan === "SKTR") {
+        } else if (layer.jenisJaringan === "SKTR" && !isExistingLayer) {
           if (i === 0 || i === layer.poles.length - 1) {
             addVolume(904, 1, "JTR", `Pelindung Kabel Tanah TR Titik #${i + 1}`);
             addVolume(905, 1, "JTR", `Patok Beton Tanda Kabel SKTR Titik #${i + 1}`);
           }
         }
 
-        // Aksesoris SKUTR / JTR (termasuk jalur gabungan SUTM+SKUTR & Underbuild)
+        // Aksesoris SKUTR / JTR (termasuk jalur gabungan SUTM+SKUTR, Underbuild, dan tiang sisipan JTR)
         if (isJtrBase && isOverhead) {
           const jtrCode = layer.jenisJaringan.includes("SUTM")
             ? (layer.konstruksiOverrides?.[i] || computePoleTypes(layer.poles, "SKUTR", {}, suppressedSet, hostSet)[i]?.short || "S")
@@ -622,12 +679,50 @@ export function calculateRabVolumes(
             addVolume(885, jtrCircuitMult, "JTR", `Suspension Assembly JTR LVTC Tiang #${i + 1}`);
           }
 
-          if (!isJtmBase && isGrounded) {
-            const ardeJtrRow = layerMaterial === "Beton"
+          if ((!isJtmBase || !spec.supportsJtm) && isGrounded) {
+            const ardeJtrRow = pMat === "Beton"
               ? 973
-              : (layerHeight <= 7 ? 977 : layerDaN <= 100 ? 975 : layerHeight >= 11 ? 976 : 974);
+              : (pHeight <= 7 ? 977 : pDaN <= 100 ? 975 : pHeight >= 11 ? 976 : 974);
             addVolume(ardeJtrRow, 1, "JTR", `Arde JTR dengan BC Tiang #${i + 1}`);
           }
+        }
+      }
+    }
+
+    // ─── 5a. MATERIAL SAMBUNGAN CABANG (TAP-OFF JUNCTION / SISIPAN) ──────────
+    if (layer.branchTapSpecs && layer.branchTapSpecs.length > 0) {
+      const isolatorType = options.defaultIsolator || "Porcelin";
+      const isoTarikRow = isolatorType === "Polimer" ? 35 : 33;
+
+      for (const tap of layer.branchTapSpecs) {
+        const spec = getPoleSpecAt(tap.poleIdx);
+        const tapSize = tap.konduktorUkuran || 70;
+
+        if (tap.jenisJaringan.includes("SKUTR") || tap.jenisJaringan.includes("Underbuild")) {
+          if (tap.konstruksiCode === "BDL+DE") {
+            addVolume(887, 1, "JTR", `Fixed Dead End Assembly Cabang JTR (${layer.label})`);
+            addVolume(889, 1, "JTR", `Bundle End Protection Cabang JTR (${layer.label})`);
+          } else if (tap.konstruksiCode === "LA") {
+            addVolume(886, 1, "JTR", `Large Angle Assembly Cabang JTR (${layer.label})`);
+          } else {
+            addVolume(887, 1, "JTR", `Fixed Dead End Assembly Cabang JTR (${layer.label})`);
+          }
+          const kumisanRow = tapSize <= 35 ? 890 : tapSize <= 50 ? 891 : 892;
+          addVolume(kumisanRow, 1, "JTR", `Sistim Kumisan Tap-Off JTR pada "${layer.label}"`);
+        }
+
+        if (tap.jenisJaringan.includes("SUTM")) {
+          if (tap.isExistingHost && !jtmTapArmedPoles.has(tap.poleIdx)) {
+            const a3Row = spec.mat === "Beton" ? 640 : (spec.height >= 14 ? 641 : spec.height === 13 ? 642 : 643);
+            addVolume(a3Row, 1, "JTM", `Cross Arm Type A3 Tap-Off SUTM (${layer.label})`);
+            addVolume(isoTarikRow, 3, "JTM", `Isolator Tarik 20 kV Tap-Off SUTM (${layer.label})`);
+            jtmTapArmedPoles.add(tap.poleIdx);
+          }
+          const llcRow = tapSize <= 70 ? 149 : tapSize <= 150 ? 150 : 151;
+          addVolume(llcRow, 3, "JTM", `Live Line Connector Tap-Off SUTM (${layer.label})`);
+        } else if (tap.jenisJaringan === "SKUTM") {
+          addVolume(getSkutmAssemblyRow("deadend", tapSize, spec.mat, spec.height, spec.daN), 1, "JTM", `Dead End Assembly Cabang SKUTM (${layer.label})`);
+          addVolume(tapSize <= 120 ? 992 : 993, 1, "JTM", `Terminating Outdoor Cabang SKUTM (${layer.label})`);
         }
       }
     }

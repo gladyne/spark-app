@@ -13,7 +13,7 @@ import type {
   Connection,
 } from "../../types/spark";
 import { computePoleTypes, resolveHostJunctionDisplayCode } from "../computePoleData";
-import { getLayerJunctionSets, resolveJunctionSets } from "../networkGrouping";
+import { buildBranchTapSpecsForLayer, getLayerJunctionSets, resolveJunctionSets } from "../networkGrouping";
 import { haversineMeters } from "../geo";
 import { parseKva } from "../assetStyles";
 import { calculateRabVolumes } from "../rab/rabMapper";
@@ -453,6 +453,11 @@ export function buildMapSyncPlan(
       }
 
       if (!mapPolesMap.has(canonicalId)) {
+        const sisipCfg = l.sisipPoles?.[idx];
+        const effStatus = sisipCfg ? "Perluasan" : (l.statusJaringan || "Rencana");
+        const effMat = sisipCfg?.material ?? mat;
+        const effTinggi = sisipCfg?.tinggi ?? (l.tinggiTiang || (isTM ? 12 : 9));
+        const effKekuatan = sisipCfg?.kekuatan ?? (l.kekuatanTiang || 200);
         mapPolesMap.set(canonicalId, {
           canonicalId,
           sourceId: `map_pole_${canonicalId}`,
@@ -461,11 +466,11 @@ export function buildMapSyncPlan(
           label: garduCfg ? `G.${idx + 1}` : `T.${idx + 1}`,
           layerId: l.id,
           poleIdx: idx,
-          statusJaringan: l.statusJaringan || "Rencana",
+          statusJaringan: effStatus,
           jenisJaringan: l.jenisJaringan,
-          materialTiang: mat,
-          tinggiTiang: l.tinggiTiang || (isTM ? 12 : 9),
-          kekuatanTiang: l.kekuatanTiang || 200,
+          materialTiang: effMat,
+          tinggiTiang: effTinggi,
+          kekuatanTiang: effKekuatan,
           posisiTiang: posisi,
           konstruksi,
           gardu: garduCfg,
@@ -1035,7 +1040,7 @@ export function buildMapSyncPlan(
         };
       });
     }
-    const { branchIdxs, hostIdxs } = getLayerJunctionSets(l.id, junctions);
+    const { branchIdxs, hostIdxs } = getLayerJunctionSets(l.id, junctions, activeLayers);
     return {
       id: l.id,
       label: l.label,
@@ -1053,6 +1058,8 @@ export function buildMapSyncPlan(
       schoors: l.schoors,
       konstruksiOverrides: l.konstruksiOverrides,
       poleData: (l as any).poleData,
+      sisipPoles: l.sisipPoles,
+      branchTapSpecs: buildBranchTapSpecsForLayer(l.id, activeLayers, junctions),
       suppressedBranchIdxs: branchIdxs,
       junctionHostIdxs: hostIdxs,
     };

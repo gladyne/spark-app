@@ -1,6 +1,6 @@
 "use client";
 
-interface SnapInfo { layerId: number; label: string; isMidLine?: boolean; }
+import { SnapInfo } from "../../types/spark";
 
 interface Props {
   mode: "start" | "end" | null;
@@ -81,6 +81,11 @@ export default function TentikanTitikCard({
             <span>{snapStart.isMidLine ? "⑂" : "⚡"}</span>
             <div className="flex-1 min-w-0">
               <div className="truncate">{snapStart.isMidLine ? "Cabang dari" : "Snap Start ke"} <b>{snapStart.label}</b></div>
+              {snapStart.sisipConfig && (
+                <div className="text-[10px] font-bold text-indigo-700">
+                  Sisip Tiang ({snapStart.sisipConfig.material} {snapStart.sisipConfig.tinggi}m / {snapStart.sisipConfig.kekuatan} daN)
+                </div>
+              )}
               <div className="text-[10px] opacity-80">Label skematik: Titik Pengambilan</div>
             </div>
             <button type="button" onClick={onClearStart} title="Hapus Titik Awal" className="w-4 h-4 rounded-full bg-slate-200 hover:bg-red-200 text-slate-500 hover:text-red-600 flex items-center justify-center text-[9px] font-black transition-colors flex-shrink-0">✕</button>
@@ -123,7 +128,14 @@ export default function TentikanTitikCard({
         {snapEnd ? (
           <div className={`flex items-center gap-2 px-3 py-2 rounded-xl text-[11px] font-semibold border ${snapEnd.isMidLine ? "bg-teal-50 border-teal-200 text-teal-700" : "bg-emerald-50 border-emerald-200 text-emerald-700"}`}>
             <span>{snapEnd.isMidLine ? "⑂" : "⚡"}</span>
-            <span className="flex-1 truncate">{snapEnd.isMidLine ? "Cabang dari" : "Snap ke"} <b>{snapEnd.label}</b></span>
+            <div className="flex-1 min-w-0">
+              <div className="truncate">{snapEnd.isMidLine ? "Cabang dari" : "Snap ke"} <b>{snapEnd.label}</b></div>
+              {snapEnd.sisipConfig && (
+                <div className="text-[10px] font-bold text-indigo-700">
+                  Sisip Tiang ({snapEnd.sisipConfig.material} {snapEnd.sisipConfig.tinggi}m / {snapEnd.sisipConfig.kekuatan} daN)
+                </div>
+              )}
+            </div>
             <button type="button" onClick={onClearEnd} title="Hapus Titik Akhir" className="w-4 h-4 rounded-full bg-slate-200 hover:bg-red-200 text-slate-500 hover:text-red-600 flex items-center justify-center text-[9px] font-black transition-colors flex-shrink-0">✕</button>
           </div>
         ) : endReady && endCoord ? (

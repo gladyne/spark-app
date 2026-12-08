@@ -8,11 +8,11 @@ import L from "leaflet";
 import * as turf from "@turf/turf";
 
 import { useSearch } from "../hooks/useSearch";
-import type { GarduConfig, SchoorConfig, NetworkLayer, Connection, SnapInfo, ConnectFirstState, JunctionInfo, DragSource, DragTarget, MapNote, MapNoteColor } from "../types/spark";
+import type { GarduConfig, SchoorConfig, NetworkLayer, Connection, SnapInfo, ConnectFirstState, JunctionInfo, DragSource, DragTarget, MapNote, MapNoteColor, SisipPoleConfig } from "../types/spark";
 import { haversineMeters } from "../lib/geo";
 import { DEFAULT_NOTE_OFFSET } from "../lib/mapNoteStyles";
 import { countPoleTypes, computePoleTypes, computeGroundedIndices } from "../lib/computePoleData";
-import { buildUnifiedSavedLayerStats, getLayerJunctionSets, resolveJunctionSets, sanitizeJunctions } from "../lib/networkGrouping";
+import { buildBranchTapSpecsForLayer, buildUnifiedSavedLayerStats, getLayerJunctionSets, resolveJunctionSets, sanitizeJunctions } from "../lib/networkGrouping";
 import { buildGarduSvg, buildSchoorSvg } from "../lib/svgUtils";
 import { getValidTiangCombo, getPoleStyle } from "../lib/assetStyles";
 
@@ -26,6 +26,7 @@ import GarduModal from "./modals/GarduModal";
 import SchoorModal from "./modals/SchoorModal";
 import KonstruksiModal from "./modals/KonstruksiModal";
 import NoteModal, { type NoteDraftState } from "./modals/NoteModal";
+import SisipModal, { type NearbyBranchCandidate } from "./modals/SisipModal";
 
 import SearchBar from "./sidebar/SearchBar";
 import ComponentPalette from "./sidebar/ComponentPalette";
@@ -251,9 +252,166 @@ type HistorySnapshot = {
   poles: [number,number][]; line: [number,number][];
   gardus: Record<number,GarduConfig>; schoors: Record<number,SchoorConfig>;
   konstruksiOverrides: Record<number,string>;
+  sisipPoles: Record<number,SisipPoleConfig>;
   savedLayers: NetworkLayer[]; junctions: JunctionInfo[];
   mapNotes: MapNote[];
 };
+
+interface SisipModalRequest {
+  mode: "drag-to-span" | "click-insert" | "snap-point" | "edit-sisip";
+  hostLayerId: number;
+  hostLabel: string;
+  hostJenisJaringan: string;
+  hostStatusJaringan?: string;
+  coord: [number, number];
+  insertIdx: number;
+  lineInsertIdx: number;
+  initialConfig: SisipPoleConfig;
+  branchLayerId?: number;
+  branchPoleIdx?: number;
+  branchLabel?: string;
+  branchJenisJaringan?: string;
+  originalCoord?: [number, number];
+  droppedCoord?: [number, number];
+  revertMarker?: () => void;
+  nearbyBranchCandidate?: NearbyBranchCandidate | null;
+  snapWhich?: "start" | "end";
+  snapRawLatLng?: [number, number];
+  editPoleIdx?: number;
+}
+
+function getDefaultSisipConfig(
+  hostJenisJaringan: string,
+  branchJenisJaringan?: string
+): SisipPoleConfig {
+  const branchNeedsJtm =
+    Boolean(branchJenisJaringan) &&
+    (branchJenisJaringan!.includes("SUTM") ||
+      branchJenisJaringan === "SKUTM" ||
+      branchJenisJaringan === "SKTM");
+  const hostHasJtr =
+    hostJenisJaringan.includes("SKUTR") || hostJenisJaringan.includes("Underbuild");
+  const hostHasJtm =
+    hostJenisJaringan.includes("SUTM") ||
+    hostJenisJaringan === "SKUTM" ||
+    hostJenisJaringan.includes("Underbuild");
+  const needsJtm = branchNeedsJtm || (hostHasJtm && !hostHasJtr);
+  const combo = getValidTiangCombo("Beton", needsJtm ? 12 : 9, 200);
+  return {
+    material: combo.material,
+    tinggi: combo.tinggi,
+    kekuatan: combo.kekuatan,
+    isJtmSupport: hostHasJtm ? needsJtm : undefined,
+  };
+}
+
+function computeInsertIndicesForCoords(
+  polesArr: [number, number][],
+  lineArr: [number, number][],
+  coord: [number, number]
+): { insertIdx: number; lineInsertIdx: number } {
+  const pt = turf.point([coord[1], coord[0]]);
+  const poleNearest = turf.nearestPointOnLine(
+    turf.lineString(polesArr.map(p => [p[1], p[0]])),
+    pt,
+    { units: "meters" }
+  );
+  const insertIdx = Math.min(polesArr.length, (poleNearest.properties.index ?? 0) + 1);
+  const baseLine = lineArr.length >= 2 ? lineArr : polesArr;
+  const lineNearest = turf.nearestPointOnLine(
+    turf.lineString(baseLine.map(p => [p[1], p[0]])),
+    pt,
+    { units: "meters" }
+  );
+  const lineInsertIdx = Math.min(baseLine.length, (lineNearest.properties.index ?? 0) + 1);
+  return { insertIdx, lineInsertIdx };
+}
+
+function insertPoleIntoNetworkLayer(
+  layer: NetworkLayer,
+  coord: [number, number],
+  insertIdx: number,
+  lineInsertIdx: number,
+  sisipConfig?: SisipPoleConfig
+): NetworkLayer {
+  const newPoles = [...layer.poles];
+  newPoles.splice(insertIdx, 0, [coord[0], coord[1]]);
+  const baseLine = layer.line.length >= 2 ? layer.line : layer.poles;
+  const newLine = [...baseLine];
+  newLine.splice(lineInsertIdx, 0, [coord[0], coord[1]]);
+  const nextSisip = shiftRecordAfterInsert(layer.sisipPoles, insertIdx);
+  if (sisipConfig) {
+    nextSisip[insertIdx] = sisipConfig;
+  } else if (layer.statusJaringan === "Existing") {
+    nextSisip[insertIdx] = getDefaultSisipConfig(layer.jenisJaringan);
+  }
+  return {
+    ...layer,
+    poles: newPoles,
+    line: newLine,
+    gardus: shiftRecordAfterInsert(layer.gardus, insertIdx),
+    schoors: shiftRecordAfterInsert(layer.schoors, insertIdx),
+    konstruksiOverrides: shiftRecordAfterInsert(layer.konstruksiOverrides, insertIdx),
+    sisipPoles: nextSisip,
+  };
+}
+
+// Helper: sisip tiang baru ke host layer pada titik mid-line snap secara pure
+function applyMidLineJunction(
+  layersArr: NetworkLayer[],
+  junctionsArr: JunctionInfo[],
+  snap: SnapInfo,
+  branchLayerId: number,
+  branchPoleIdx: number,
+  snapCoord: [number, number],
+  junctionId: number
+): { nextLayers: NetworkLayer[]; nextJunctions: JunctionInfo[] } {
+  const hostLayer = layersArr.find(l => l.id === snap.layerId);
+  if (!hostLayer || hostLayer.poles.length < 2) {
+    return { nextLayers: layersArr, nextJunctions: junctionsArr };
+  }
+
+  const baseLine = hostLayer.line.length >= 2 ? hostLayer.line : hostLayer.poles;
+  const { insertIdx, lineInsertIdx } = computeInsertIndicesForCoords(
+    hostLayer.poles,
+    baseLine,
+    snapCoord
+  );
+
+  const nextLayers = layersArr.map(l =>
+    l.id !== snap.layerId
+      ? l
+      : insertPoleIntoNetworkLayer(l, snapCoord, insertIdx, lineInsertIdx, snap.sisipConfig)
+  );
+
+  const shiftedJunctions = junctionsArr
+    .filter(j => !(j.branchLayerId === branchLayerId && j.branchPoleIdx === branchPoleIdx))
+    .map(j => ({
+      ...j,
+      hostPoleIdx:
+        j.hostLayerId === snap.layerId && j.hostPoleIdx >= insertIdx
+          ? j.hostPoleIdx + 1
+          : j.hostPoleIdx,
+      branchPoleIdx:
+        j.branchLayerId === snap.layerId && j.branchPoleIdx >= insertIdx
+          ? j.branchPoleIdx + 1
+          : j.branchPoleIdx,
+    }));
+
+  const nextJunctions: JunctionInfo[] = [
+    ...shiftedJunctions,
+    {
+      id: junctionId,
+      hostLayerId: snap.layerId,
+      hostPoleIdx: insertIdx,
+      branchLayerId,
+      branchPoleIdx,
+      hostCoord: [snapCoord[0], snapCoord[1]],
+    },
+  ];
+
+  return { nextLayers, nextJunctions };
+}
 
 interface SparkMapProps {
   projectId?: string;
@@ -411,6 +569,8 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
 
   // ─── Konstruksi override state ────────────────────────────────────────────
   const [konstruksiOverrides, setKonstruksiOverrides] = useState<Record<number, string>>({});
+  const [sisipPoles, setSisipPoles] = useState<Record<number, SisipPoleConfig>>({});
+  const [sisipModalReq, setSisipModalReq] = useState<SisipModalRequest | null>(null);
   const [selectedKonstruksiIdx, setSelectedKonstruksiIdx] = useState<number | null>(null);
   const [selectedKonstruksiSaved, setSelectedKonstruksiSaved] = useState<{ layerId: number; poleIdx: number } | null>(null);
 
@@ -498,7 +658,8 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     poles: [...poles], line: [...line],
     gardus: { ...gardus }, schoors: { ...schoors },
     konstruksiOverrides: { ...konstruksiOverrides },
-    savedLayers: savedLayers.map(l => ({ ...l, poles: [...l.poles], line: [...l.line], gardus: { ...l.gardus }, schoors: { ...l.schoors }, konstruksiOverrides: { ...(l.konstruksiOverrides ?? {}) } })),
+    sisipPoles: { ...sisipPoles },
+    savedLayers: savedLayers.map(l => ({ ...l, poles: [...l.poles], line: [...l.line], gardus: { ...l.gardus }, schoors: { ...l.schoors }, konstruksiOverrides: { ...(l.konstruksiOverrides ?? {}) }, sisipPoles: { ...(l.sisipPoles ?? {}) } })),
     junctions: [...junctions],
     mapNotes: mapNotes.map(n => ({ ...n })),
   });
@@ -510,6 +671,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     setPoles(snap.poles); setLine(snap.line);
     setGardus(snap.gardus); setSchoors(snap.schoors);
     setKonstruksiOverrides(snap.konstruksiOverrides);
+    setSisipPoles(snap.sisipPoles || {});
     setSavedLayers(snap.savedLayers); setJunctions(snap.junctions);
     setMapNotes(snap.mapNotes || []);
   };
@@ -1049,6 +1211,154 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     return { pos: [clickLat, clickLng], info: null };
   };
 
+  const findMidSpanTarget = (
+    latlng: [number, number],
+    excludeLayerId: number | null,
+    maxDistM = 15
+  ): {
+    layerId: number;
+    label: string;
+    jenisJaringan: string;
+    statusJaringan: string;
+    coord: [number, number];
+    insertIdx: number;
+    lineInsertIdx: number;
+    distM: number;
+  } | null => {
+    const pt = turf.point([latlng[1], latlng[0]]);
+    const candidateLayers: Array<{
+      id: number;
+      label: string;
+      jenisJaringan: string;
+      statusJaringan: string;
+      poles: [number, number][];
+      line: [number, number][];
+    }> = [
+      ...savedLayers,
+      ...(poles.length >= 2
+        ? [
+            {
+              id: activeEditLayerId ?? ACTIVE_LAYER_ID,
+              label: saveName.trim() || ACTIVE_LAYER_LABEL,
+              jenisJaringan,
+              statusJaringan,
+              poles,
+              line: line.length >= 2 ? line : poles,
+            },
+          ]
+        : []),
+    ];
+
+    let best: {
+      layerId: number;
+      label: string;
+      jenisJaringan: string;
+      statusJaringan: string;
+      coord: [number, number];
+      insertIdx: number;
+      lineInsertIdx: number;
+      distM: number;
+    } | null = null;
+
+    for (const l of candidateLayers) {
+      if (l.id === excludeLayerId || l.poles.length < 2) continue;
+      let nearPole = false;
+      for (const p of l.poles) {
+        if (turf.distance(pt, turf.point([p[1], p[0]]), { units: "meters" }) < 5) {
+          nearPole = true;
+          break;
+        }
+      }
+      if (nearPole) continue;
+
+      const baseLine = l.line.length >= 2 ? l.line : l.poles;
+      try {
+        const lineGeo = turf.lineString(baseLine.map(p => [p[1], p[0]]));
+        const nearest = turf.nearestPointOnLine(lineGeo, pt, { units: "meters" });
+        const d = nearest.properties.dist ?? Infinity;
+        if (d <= maxDistM && (!best || d < best.distM)) {
+          const snapCoord: [number, number] = [
+            nearest.geometry.coordinates[1],
+            nearest.geometry.coordinates[0],
+          ];
+          const snapPt = turf.point([snapCoord[1], snapCoord[0]]);
+          const tooCloseToVertex = l.poles.some(
+            p => turf.distance(snapPt, turf.point([p[1], p[0]]), { units: "meters" }) < 5
+          );
+          if (tooCloseToVertex) continue;
+          const indices = computeInsertIndicesForCoords(l.poles, baseLine, snapCoord);
+          best = {
+            layerId: l.id,
+            label: l.label,
+            jenisJaringan: l.jenisJaringan,
+            statusJaringan: l.statusJaringan,
+            coord: snapCoord,
+            insertIdx: indices.insertIdx,
+            lineInsertIdx: indices.lineInsertIdx,
+            distM: d,
+          };
+        }
+      } catch {
+        /* abaikan geometri invalid */
+      }
+    }
+    return best;
+  };
+
+  const findNearbyBranchCandidate = (
+    coord: [number, number],
+    hostLayerId: number,
+    maxDistM = 15
+  ): NearbyBranchCandidate | null => {
+    const pt = turf.point([coord[1], coord[0]]);
+    const sources: Array<{
+      id: number;
+      label: string;
+      jenisJaringan: string;
+      statusJaringan: string;
+      poles: [number, number][];
+    }> = [
+      ...savedLayers,
+      ...(poles.length >= 1
+        ? [
+            {
+              id: activeEditLayerId ?? ACTIVE_LAYER_ID,
+              label: saveName.trim() || ACTIVE_LAYER_LABEL,
+              jenisJaringan,
+              statusJaringan,
+              poles,
+            },
+          ]
+        : []),
+    ];
+
+    let best: NearbyBranchCandidate | null = null;
+    for (const s of sources) {
+      if (s.id === hostLayerId || s.statusJaringan === "Existing" || s.poles.length === 0) continue;
+      const endpointIdxs = s.poles.length === 1 ? [0] : [0, s.poles.length - 1];
+      for (const eIdx of endpointIdxs) {
+        const alreadyJoined = junctions.some(
+          j =>
+            (j.branchLayerId === s.id && j.branchPoleIdx === eIdx) ||
+            (j.hostLayerId === s.id && j.hostPoleIdx === eIdx)
+        );
+        if (alreadyJoined) continue;
+        const ep = s.poles[eIdx];
+        const d = turf.distance(pt, turf.point([ep[1], ep[0]]), { units: "meters" });
+        if (d <= maxDistM && (!best || d < best.distM)) {
+          best = {
+            layerId: s.id,
+            label: s.label,
+            poleIdx: eIdx,
+            jenisJaringan: s.jenisJaringan,
+            distM: d,
+          };
+        }
+      }
+    }
+    return best;
+  };
+
   const handleSnapClick = (lat: number, lng: number, which: "start" | "end") => {
     if (which === "end" && !startPos) {
       alert("Wajib tentukan Titik Awal (Start) terlebih dahulu!");
@@ -1057,9 +1367,30 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     }
     const { pos, info } = snapToNearestPoint(lat, lng);
     if (info !== null) {
-      // Ada jaringan terdekat — minta konfirmasi sebelum snap
-      const kindText = info.isMidLine ? `titik cabang pada` : `ujung`;
-      const confirmed = window.confirm(`Sambungkan ke ${kindText} jaringan "${info.label}"?`);
+      if (info.isMidLine) {
+        const hostLayer = savedLayers.find(l => l.id === info.layerId);
+        if (hostLayer && hostLayer.poles.length >= 2) {
+          const baseLine = hostLayer.line.length >= 2 ? hostLayer.line : hostLayer.poles;
+          const indices = computeInsertIndicesForCoords(hostLayer.poles, baseLine, pos);
+          setSisipModalReq({
+            mode: "snap-point",
+            hostLayerId: hostLayer.id,
+            hostLabel: hostLayer.label,
+            hostJenisJaringan: hostLayer.jenisJaringan,
+            hostStatusJaringan: hostLayer.statusJaringan,
+            coord: pos,
+            insertIdx: indices.insertIdx,
+            lineInsertIdx: indices.lineInsertIdx,
+            initialConfig: getDefaultSisipConfig(hostLayer.jenisJaringan, jenisJaringan),
+            branchJenisJaringan: jenisJaringan,
+            snapWhich: which,
+            snapRawLatLng: [lat, lng],
+          });
+          return;
+        }
+      }
+      // Ada tiang ujung terdekat — minta konfirmasi sebelum snap
+      const confirmed = window.confirm(`Sambungkan ke ujung jaringan "${info.label}"?`);
       if (confirmed) {
         if (which === "start") { setStartPos(pos); setSnapStart(info); }
         else { setEndPos(pos); setSnapEnd(info); }
@@ -1135,7 +1466,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
   }, [dragSource]);
 
   // ─── Pole editing ─────────────────────────────────────────────────────────
-  const handlePoleDrag = (idx: number, newLatLng: [number, number]) => {
+  const handlePoleDrag = (idx: number, newLatLng: [number, number], revertMarker?: () => void) => {
     const ptDragged = turf.point([newLatLng[1], newLatLng[0]]);
     let snapTarget: { layerId: number; label: string; poleIdx: number; coord: [number, number] } | null = null;
 
@@ -1156,10 +1487,112 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
 
     if (snapTarget && window.confirm(`Sambungkan ke ujung jaringan "${snapTarget.label}"?`)) {
       handleCreateJunction(snapTarget.layerId, snapTarget.poleIdx, ACTIVE_LAYER_ID, idx);
-    } else {
-      commitHistory("Geser tiang"); setIsEdited(true);
-      const np = [...poles]; np[idx] = newLatLng; setPoles(np); setLine(np);
+      return;
     }
+
+    const activeId = activeEditLayerId ?? ACTIVE_LAYER_ID;
+    const midSpan = findMidSpanTarget(newLatLng, activeId, 15);
+    if (midSpan) {
+      const alreadyConnected = junctions.some(
+        j =>
+          (j.hostLayerId === midSpan.layerId && j.branchLayerId === activeId && j.branchPoleIdx === idx) ||
+          (j.branchLayerId === midSpan.layerId && j.hostLayerId === activeId && j.hostPoleIdx === idx)
+      );
+      if (!alreadyConnected) {
+        setSisipModalReq({
+          mode: "drag-to-span",
+          hostLayerId: midSpan.layerId,
+          hostLabel: midSpan.label,
+          hostJenisJaringan: midSpan.jenisJaringan,
+          hostStatusJaringan: midSpan.statusJaringan,
+          coord: midSpan.coord,
+          insertIdx: midSpan.insertIdx,
+          lineInsertIdx: midSpan.lineInsertIdx,
+          initialConfig: getDefaultSisipConfig(midSpan.jenisJaringan, jenisJaringan),
+          branchLayerId: activeId,
+          branchPoleIdx: idx,
+          branchLabel: saveName.trim() || ACTIVE_LAYER_LABEL,
+          branchJenisJaringan: jenisJaringan,
+          originalCoord: poles[idx],
+          droppedCoord: newLatLng,
+          revertMarker,
+        });
+        return;
+      }
+    }
+
+    commitHistory("Geser tiang"); setIsEdited(true);
+    const np = [...poles]; np[idx] = newLatLng; setPoles(np); setLine(np);
+  };
+
+  const handleSavedPoleDragEnd = (
+    layerId: number,
+    poleIdx: number,
+    originalCoord: [number, number],
+    droppedCoord: [number, number],
+    revertMarker: () => void
+  ) => {
+    let snapTarget: { layerId: number; poleIdx: number; coord: [number, number] } | null = null;
+    const ptCurrent = turf.point([droppedCoord[1], droppedCoord[0]]);
+
+    for (const l of savedLayers) {
+      if (l.id === layerId) continue;
+      for (let i = 0; i < l.poles.length; i++) {
+        const p = l.poles[i];
+        const dist = turf.distance(ptCurrent, turf.point([p[1], p[0]]), { units: "meters" });
+        if (dist < 5) {
+          const isAlreadyConnected = junctions.some(
+            j =>
+              (j.hostLayerId === l.id && j.hostPoleIdx === i && j.branchLayerId === layerId && j.branchPoleIdx === poleIdx) ||
+              (j.hostLayerId === layerId && j.hostPoleIdx === poleIdx && j.branchLayerId === l.id && j.branchPoleIdx === i)
+          );
+          if (!isAlreadyConnected) {
+            snapTarget = { layerId: l.id, poleIdx: i, coord: p };
+            break;
+          }
+        }
+      }
+      if (snapTarget) break;
+    }
+
+    if (snapTarget && window.confirm("Apakah Anda ingin sambung jaringan ini?")) {
+      handleCreateJunction(snapTarget.layerId, snapTarget.poleIdx, layerId, poleIdx);
+      handleUpdateSavedPole(layerId, poleIdx, snapTarget.coord);
+      return;
+    }
+
+    const draggedLayer = savedLayers.find(l => l.id === layerId);
+    const midSpan = findMidSpanTarget(droppedCoord, layerId, 15);
+    if (midSpan && draggedLayer) {
+      const alreadyConnected = junctions.some(
+        j =>
+          (j.hostLayerId === midSpan.layerId && j.branchLayerId === layerId && j.branchPoleIdx === poleIdx) ||
+          (j.branchLayerId === midSpan.layerId && j.hostLayerId === layerId && j.hostPoleIdx === poleIdx)
+      );
+      if (!alreadyConnected) {
+        setSisipModalReq({
+          mode: "drag-to-span",
+          hostLayerId: midSpan.layerId,
+          hostLabel: midSpan.label,
+          hostJenisJaringan: midSpan.jenisJaringan,
+          hostStatusJaringan: midSpan.statusJaringan,
+          coord: midSpan.coord,
+          insertIdx: midSpan.insertIdx,
+          lineInsertIdx: midSpan.lineInsertIdx,
+          initialConfig: getDefaultSisipConfig(midSpan.jenisJaringan, draggedLayer.jenisJaringan),
+          branchLayerId: layerId,
+          branchPoleIdx: poleIdx,
+          branchLabel: draggedLayer.label,
+          branchJenisJaringan: draggedLayer.jenisJaringan,
+          originalCoord,
+          droppedCoord,
+          revertMarker,
+        });
+        return;
+      }
+    }
+
+    handleUpdateSavedPole(layerId, poleIdx, droppedCoord);
   };
 
   const handleDeletePole = (idx: number) => {
@@ -1172,8 +1605,56 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     setGardus(prev => shiftRecordAfterDelete(prev, idx));
     setSchoors(prev => shiftRecordAfterDelete(prev, idx));
     setKonstruksiOverrides(prev => shiftRecordAfterDelete(prev, idx));
+    setSisipPoles(prev => shiftRecordAfterDelete(prev, idx));
     const activeTargetId = activeEditLayerId ?? ACTIVE_LAYER_ID;
     setJunctions(prevJ => adjustJunctionsAfterPoleDelete(prevJ, activeTargetId, idx));
+  };
+
+  const handleDeleteSavedPole = (layerId: number, poleIdx: number) => {
+    const targetLayer = savedLayers.find(l => l.id === layerId);
+    if (!targetLayer) return;
+    if (targetLayer.poles.length <= 2) {
+      alert("Minimal 2 tiang dalam satu jaringan!");
+      return;
+    }
+    commitHistory(`Hapus tiang #${poleIdx + 1} pada "${targetLayer.label}"`);
+    setSavedLayers(prev =>
+      prev.map(l => {
+        if (l.id !== layerId) return l;
+        const np = [...l.poles];
+        np.splice(poleIdx, 1);
+        return {
+          ...l,
+          poles: np,
+          line: np,
+          gardus: shiftRecordAfterDelete(l.gardus, poleIdx),
+          schoors: shiftRecordAfterDelete(l.schoors, poleIdx),
+          konstruksiOverrides: shiftRecordAfterDelete(l.konstruksiOverrides, poleIdx),
+          sisipPoles: shiftRecordAfterDelete(l.sisipPoles, poleIdx),
+        };
+      })
+    );
+    setJunctions(prevJ => adjustJunctionsAfterPoleDelete(prevJ, layerId, poleIdx));
+  };
+
+  const handleEditSisipPole = (layerId: number, poleIdx: number) => {
+    const targetLayer = savedLayers.find(l => l.id === layerId);
+    if (!targetLayer) return;
+    const cfg = targetLayer.sisipPoles?.[poleIdx] ?? getDefaultSisipConfig(targetLayer.jenisJaringan);
+    const pos = targetLayer.poles[poleIdx];
+    if (!pos) return;
+    setSisipModalReq({
+      mode: "edit-sisip",
+      hostLayerId: targetLayer.id,
+      hostLabel: targetLayer.label,
+      hostJenisJaringan: targetLayer.jenisJaringan,
+      hostStatusJaringan: targetLayer.statusJaringan,
+      coord: pos,
+      insertIdx: poleIdx,
+      lineInsertIdx: poleIdx,
+      initialConfig: cfg,
+      editPoleIdx: poleIdx,
+    });
   };
   const handleSavedPoleEdit = (layerId: number, poleIdx: number, mode: string) => {
     if (!highlightedLayerIds.has(layerId)) return;
@@ -1202,6 +1683,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
           gardus: shiftRecordAfterDelete(l.gardus, poleIdx),
           schoors: shiftRecordAfterDelete(l.schoors, poleIdx),
           konstruksiOverrides: shiftRecordAfterDelete(l.konstruksiOverrides, poleIdx),
+          sisipPoles: shiftRecordAfterDelete(l.sisipPoles, poleIdx),
         };
       } else if (mode === "gardu") {
         const current = l.gardus[poleIdx];
@@ -1225,52 +1707,228 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     }
   };
 
-  const handleMapClickForInsert = (latlng: any) => {
-    let minDist = Infinity; let targetIdx = -1; let targetType: "active" | "saved" = "active"; let targetLayerId = -1;
-    const clickPt = turf.point([latlng.lng, latlng.lat]);
+  const handleMapClickForInsert = (latlng: { lat: number; lng: number }) => {
+    const midSpan = findMidSpanTarget([latlng.lat, latlng.lng], null, 20);
+    if (!midSpan) return;
 
-    if (poles.length >= 2) {
-      for (let i = 0; i < poles.length - 1; i++) {
-        const d = turf.pointToLineDistance(clickPt, turf.lineString([[poles[i][1], poles[i][0]], [poles[i + 1][1], poles[i + 1][0]]]), { units: "meters" });
-        if (d < minDist) { minDist = d; targetIdx = i + 1; targetType = "active"; }
+    const nearbyBranchCandidate = findNearbyBranchCandidate(midSpan.coord, midSpan.layerId, 15);
+    setSisipModalReq({
+      mode: "click-insert",
+      hostLayerId: midSpan.layerId,
+      hostLabel: midSpan.label,
+      hostJenisJaringan: midSpan.jenisJaringan,
+      hostStatusJaringan: midSpan.statusJaringan,
+      coord: midSpan.coord,
+      insertIdx: midSpan.insertIdx,
+      lineInsertIdx: midSpan.lineInsertIdx,
+      initialConfig: getDefaultSisipConfig(
+        midSpan.jenisJaringan,
+        nearbyBranchCandidate?.jenisJaringan
+      ),
+      nearbyBranchCandidate,
+    });
+  };
+
+  const handleConfirmSisip = (config: SisipPoleConfig, connectNearbyBranch?: boolean) => {
+    if (!sisipModalReq) return;
+    const req = sisipModalReq;
+
+    if (req.mode === "snap-point" && req.snapWhich) {
+      const snapVal: SnapInfo = {
+        layerId: req.hostLayerId,
+        label: req.hostLabel,
+        isMidLine: true,
+        sisipConfig: config,
+      };
+      if (req.snapWhich === "start") {
+        setStartPos(req.coord);
+        setSnapStart(snapVal);
+      } else {
+        setEndPos(req.coord);
+        setSnapEnd(snapVal);
+      }
+      setSisipModalReq(null);
+      return;
+    }
+
+    const activeId = activeEditLayerId ?? ACTIVE_LAYER_ID;
+
+    if (req.mode === "edit-sisip" && req.editPoleIdx !== undefined) {
+      commitHistory(`Edit spesifikasi tiang sisipan #${req.editPoleIdx + 1}`);
+      if (req.hostLayerId === activeId) {
+        setSisipPoles(prev => ({ ...prev, [req.editPoleIdx!]: config }));
+      } else {
+        setSavedLayers(prev =>
+          prev.map(l =>
+            l.id !== req.hostLayerId
+              ? l
+              : { ...l, sisipPoles: { ...(l.sisipPoles ?? {}), [req.editPoleIdx!]: config } }
+          )
+        );
+      }
+      setSisipModalReq(null);
+      return;
+    }
+
+    commitHistory(
+      req.mode === "drag-to-span"
+        ? `Sisip tiang di "${req.hostLabel}" & sambungkan cabang`
+        : `Sisip tiang di "${req.hostLabel}"`
+    );
+
+    const attachBranch =
+      req.mode === "drag-to-span" &&
+      req.branchLayerId !== undefined &&
+      req.branchPoleIdx !== undefined
+        ? { layerId: req.branchLayerId, poleIdx: req.branchPoleIdx }
+        : req.mode === "click-insert" && connectNearbyBranch && req.nearbyBranchCandidate
+        ? {
+            layerId: req.nearbyBranchCandidate.layerId,
+            poleIdx: req.nearbyBranchCandidate.poleIdx,
+          }
+        : null;
+
+    const extraMoveByLayer = new Map<number, number[]>();
+    if (attachBranch) {
+      extraMoveByLayer.set(attachBranch.layerId, [attachBranch.poleIdx]);
+      const queue = [{ layerId: attachBranch.layerId, poleIdx: attachBranch.poleIdx }];
+      const visited = new Set<string>([`${attachBranch.layerId}-${attachBranch.poleIdx}`]);
+      while (queue.length > 0) {
+        const cur = queue.shift()!;
+        for (const j of junctions) {
+          if (j.hostLayerId === cur.layerId && j.hostPoleIdx === cur.poleIdx) {
+            const bk = `${j.branchLayerId}-${j.branchPoleIdx}`;
+            if (!visited.has(bk)) {
+              visited.add(bk);
+              const arr = extraMoveByLayer.get(j.branchLayerId) ?? [];
+              arr.push(j.branchPoleIdx);
+              extraMoveByLayer.set(j.branchLayerId, arr);
+              queue.push({ layerId: j.branchLayerId, poleIdx: j.branchPoleIdx });
+            }
+          }
+        }
       }
     }
 
-    for (const l of savedLayers) {
-      if (!highlightedLayerIds.has(l.id) || l.poles.length < 2) continue;
-      for (let i = 0; i < l.poles.length - 1; i++) {
-        const d = turf.pointToLineDistance(clickPt, turf.lineString([[l.poles[i][1], l.poles[i][0]], [l.poles[i + 1][1], l.poles[i + 1][0]]]), { units: "meters" });
-        if (d < minDist) { minDist = d; targetIdx = i + 1; targetType = "saved"; targetLayerId = l.id; }
-      }
+    if (req.hostLayerId === activeId && poles.length >= 2) {
+      setIsEdited(true);
+      const np = [...poles];
+      np.splice(req.insertIdx, 0, [req.coord[0], req.coord[1]]);
+      const baseLine = line.length >= 2 ? line : poles;
+      const nl = [...baseLine];
+      nl.splice(req.lineInsertIdx, 0, [req.coord[0], req.coord[1]]);
+      setPoles(np);
+      setLine(nl);
+      setGardus(prev => shiftRecordAfterInsert(prev, req.insertIdx));
+      setSchoors(prev => shiftRecordAfterInsert(prev, req.insertIdx));
+      setKonstruksiOverrides(prev => shiftRecordAfterInsert(prev, req.insertIdx));
+      setSisipPoles(prev => ({
+        ...shiftRecordAfterInsert(prev, req.insertIdx),
+        [req.insertIdx]: config,
+      }));
+    } else {
+      setSavedLayers(prev =>
+        prev.map(l => {
+          let updated =
+            l.id === req.hostLayerId
+              ? insertPoleIntoNetworkLayer(l, req.coord, req.insertIdx, req.lineInsertIdx, config)
+              : l;
+          const moveIdxs = extraMoveByLayer.get(updated.id);
+          if (moveIdxs && moveIdxs.length > 0) {
+            const np = [...updated.poles];
+            for (const mIdx of moveIdxs) {
+              if (mIdx >= 0 && mIdx < np.length) np[mIdx] = [req.coord[0], req.coord[1]];
+            }
+            updated = { ...updated, poles: np, line: np };
+          }
+          return updated;
+        })
+      );
     }
 
-    if (targetIdx !== -1 && minDist < 20) {
-      if (targetType === "active") {
-        commitHistory("Sisip tiang");
+    const activeMoveIdxs = extraMoveByLayer.get(activeId);
+    if (activeMoveIdxs && activeMoveIdxs.length > 0 && poles.length > 0) {
+      setIsEdited(true);
+      const np = [...poles];
+      for (const mIdx of activeMoveIdxs) {
+        if (mIdx >= 0 && mIdx < np.length) np[mIdx] = [req.coord[0], req.coord[1]];
+      }
+      setPoles(np);
+      setLine(np);
+    }
+
+    setJunctions(prevJ => {
+      let next = adjustJunctionsAfterPoleInsert(prevJ, req.hostLayerId, req.insertIdx);
+      if (attachBranch) {
+        const effBranchLayerId =
+          attachBranch.layerId === activeId ? ACTIVE_LAYER_ID : attachBranch.layerId;
+        const effHostLayerId = req.hostLayerId === activeId ? ACTIVE_LAYER_ID : req.hostLayerId;
+        next = next.filter(
+          j => !(j.branchLayerId === effBranchLayerId && j.branchPoleIdx === attachBranch.poleIdx)
+        );
+        next.push({
+          id: Date.now(),
+          hostLayerId: effHostLayerId,
+          hostPoleIdx: req.insertIdx,
+          branchLayerId: effBranchLayerId,
+          branchPoleIdx: attachBranch.poleIdx,
+          hostCoord: [req.coord[0], req.coord[1]],
+        });
+      }
+      return next;
+    });
+
+    if (attachBranch) {
+      setConnectNotif("✅ Tiang Disisipkan & Jaringan Tersambung!");
+      setTimeout(() => setConnectNotif(null), 2500);
+    } else {
+      setConnectNotif("✅ Tiang Sisipan Ditambahkan!");
+      setTimeout(() => setConnectNotif(null), 2500);
+    }
+
+    setSisipModalReq(null);
+  };
+
+  const handleMoveOnlyFromSisip = () => {
+    if (!sisipModalReq) return;
+    const req = sisipModalReq;
+    if (req.mode === "snap-point" && req.snapWhich && req.snapRawLatLng) {
+      if (req.snapWhich === "start") {
+        setStartPos(req.snapRawLatLng);
+        setSnapStart(null);
+      } else {
+        setEndPos(req.snapRawLatLng);
+        setSnapEnd(null);
+      }
+      setSisipModalReq(null);
+      return;
+    }
+
+    if (
+      req.mode === "drag-to-span" &&
+      req.droppedCoord &&
+      req.branchLayerId !== undefined &&
+      req.branchPoleIdx !== undefined
+    ) {
+      const activeId = activeEditLayerId ?? ACTIVE_LAYER_ID;
+      if (req.branchLayerId === activeId) {
+        commitHistory("Geser tiang");
         setIsEdited(true);
-        const np = [...poles]; np.splice(targetIdx, 0, [latlng.lat, latlng.lng]); setPoles(np); setLine(np);
-        setGardus(prev => shiftRecordAfterInsert(prev, targetIdx));
-        setSchoors(prev => shiftRecordAfterInsert(prev, targetIdx));
-        setKonstruksiOverrides(prev => shiftRecordAfterInsert(prev, targetIdx));
-        const activeTargetId = activeEditLayerId ?? ACTIVE_LAYER_ID;
-        setJunctions(prevJ => adjustJunctionsAfterPoleInsert(prevJ, activeTargetId, targetIdx));
-      } else if (targetType === "saved") {
-        commitHistory("Sisip tiang tersimpan");
-        setSavedLayers(prev => prev.map(l => {
-          if (l.id !== targetLayerId) return l;
-          const np = [...l.poles]; np.splice(targetIdx, 0, [latlng.lat, latlng.lng]);
-          return {
-            ...l,
-            poles: np,
-            line: np,
-            gardus: shiftRecordAfterInsert(l.gardus, targetIdx),
-            schoors: shiftRecordAfterInsert(l.schoors, targetIdx),
-            konstruksiOverrides: shiftRecordAfterInsert(l.konstruksiOverrides, targetIdx),
-          };
-        }));
-        setJunctions(prevJ => adjustJunctionsAfterPoleInsert(prevJ, targetLayerId, targetIdx));
+        const np = [...poles];
+        np[req.branchPoleIdx] = req.droppedCoord;
+        setPoles(np);
+        setLine(np);
+      } else {
+        commitHistory("Geser tiang tersimpan");
+        handleUpdateSavedPole(req.branchLayerId, req.branchPoleIdx, req.droppedCoord);
       }
     }
+    setSisipModalReq(null);
+  };
+
+  const handleCancelSisip = () => {
+    sisipModalReq?.revertMarker?.();
+    setSisipModalReq(null);
   };
 
   // ─── Generate & clear ─────────────────────────────────────────────────────
@@ -1330,6 +1988,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     setSavedLayers([]); setLayerCounter(1); setActiveEditLayerId(null);
     setSnapStart(null); setSnapEnd(null);
     setJunctions([]); setConnections([]);
+    setSisipPoles({}); setSisipModalReq(null);
     setMapNotes([]); setNoteModalDraft(null);
   };
 
@@ -1349,87 +2008,8 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     setJunctions(prev => prev.filter(j => !idSet.has(j.hostLayerId) && !idSet.has(j.branchLayerId)));
   }, []);
 
-  // ─── Helper: sisip tiang baru ke host layer pada titik mid-line snap ───────
-  // Bekerja secara pure di atas snapshot array sehingga aman untuk dual snap (start+end) & mempertahankan kurva jalan.
-  const applyMidLineJunction = (
-    layersArr: NetworkLayer[],
-    junctionsArr: JunctionInfo[],
-    snap: SnapInfo,
-    branchLayerId: number,
-    branchPoleIdx: number,
-    snapCoord: [number, number],
-    junctionId: number
-  ): { nextLayers: NetworkLayer[]; nextJunctions: JunctionInfo[] } => {
-    const hostLayer = layersArr.find(l => l.id === snap.layerId);
-    if (!hostLayer || hostLayer.poles.length < 2) {
-      return { nextLayers: layersArr, nextJunctions: junctionsArr };
-    }
-
-    const pt = turf.point([snapCoord[1], snapCoord[0]]);
-    const poleNearest = turf.nearestPointOnLine(
-      turf.lineString(hostLayer.poles.map(p => [p[1], p[0]])),
-      pt,
-      { units: "meters" }
-    );
-    const insertIdx = Math.min(hostLayer.poles.length, (poleNearest.properties.index ?? 0) + 1);
-    const newPoles = [...hostLayer.poles];
-    newPoles.splice(insertIdx, 0, [snapCoord[0], snapCoord[1]]);
-
-    const baseLine = hostLayer.line.length >= 2 ? hostLayer.line : hostLayer.poles;
-    const lineNearest = turf.nearestPointOnLine(
-      turf.lineString(baseLine.map(p => [p[1], p[0]])),
-      pt,
-      { units: "meters" }
-    );
-    const lineInsertIdx = Math.min(baseLine.length, (lineNearest.properties.index ?? 0) + 1);
-    const newLine = [...baseLine];
-    newLine.splice(lineInsertIdx, 0, [snapCoord[0], snapCoord[1]]);
-
-    const shiftRecord = <T,>(rec?: Record<number, T>): Record<number, T> => {
-      const out: Record<number, T> = {};
-      if (!rec) return out;
-      for (const [k, v] of Object.entries(rec)) {
-        const ki = Number(k);
-        out[ki >= insertIdx ? ki + 1 : ki] = v;
-      }
-      return out;
-    };
-
-    const nextLayers = layersArr.map(l =>
-      l.id !== snap.layerId
-        ? l
-        : {
-            ...l,
-            poles: newPoles,
-            line: newLine,
-            gardus: shiftRecord(l.gardus),
-            schoors: shiftRecord(l.schoors),
-            konstruksiOverrides: shiftRecord(l.konstruksiOverrides),
-          }
-    );
-
-    const shiftedJunctions = junctionsArr
-      .filter(j => !(j.branchLayerId === branchLayerId && j.branchPoleIdx === branchPoleIdx))
-      .map(j => ({
-        ...j,
-        hostPoleIdx: j.hostLayerId === snap.layerId && j.hostPoleIdx >= insertIdx ? j.hostPoleIdx + 1 : j.hostPoleIdx,
-        branchPoleIdx: j.branchLayerId === snap.layerId && j.branchPoleIdx >= insertIdx ? j.branchPoleIdx + 1 : j.branchPoleIdx,
-      }));
-
-    const nextJunctions: JunctionInfo[] = [
-      ...shiftedJunctions,
-      {
-        id: junctionId,
-        hostLayerId: snap.layerId,
-        hostPoleIdx: insertIdx,
-        branchLayerId,
-        branchPoleIdx,
-        hostCoord: [snapCoord[0], snapCoord[1]],
-      },
-    ];
-
-    return { nextLayers, nextJunctions };
-  };
+  // Hitung group layers + fallback
+  // (Helper pure applyMidLineJunction berada di modul atas)
 
   // ─── Update pole position pada layer tersimpan + propagasi junction ────────
   // Saat host pole digeser → branch poles di layer lain ikut berpindah.
@@ -1514,6 +2094,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
       kondukturUkuran,
       gardus: { ...gardus }, schoors: { ...effectiveSchoors },
       konstruksiOverrides: { ...konstruksiOverrides },
+      sisipPoles: { ...sisipPoles },
       autoSchoor, autoSchoorThreshold,
     };
 
@@ -1596,7 +2177,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
       setStartPos(null); setEndPos(null); setSnapStart(null); setSnapEnd(null); setMode(null);
     }
     setPoles([]); setLine([]); setRawRoute(null); setIsEdited(false);
-    setGardus({}); setSchoors({}); setKonstruksiOverrides({}); setEditMode(null); setActiveEditLayerId(null);
+    setGardus({}); setSchoors({}); setKonstruksiOverrides({}); setSisipPoles({}); setEditMode(null); setActiveEditLayerId(null);
     setAutoSchoor(false); setRoutingMode("jalan"); setSaveName("");
   };
 
@@ -1678,6 +2259,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     setKondukturUkuran(layer.kondukturUkuran ?? 70);
     setGardus(layer.gardus); setSchoors(layer.schoors);
     setKonstruksiOverrides(layer.konstruksiOverrides ?? {});
+    setSisipPoles(layer.sisipPoles ?? {});
     setAutoSchoor(layer.autoSchoor); setAutoSchoorThreshold(layer.autoSchoorThreshold);
     setSaveName(layer.label);
     setSnapStart(null); setSnapEnd(null);
@@ -1727,6 +2309,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     const mergedGardus: Record<number, GarduConfig> = { ...ordered[0].gardus };
     const mergedSchoors: Record<number, SchoorConfig> = { ...ordered[0].schoors };
     const mergedKonstruksiOverrides: Record<number, string> = { ...(ordered[0].konstruksiOverrides ?? {}) };
+    const mergedSisipPoles: Record<number, SisipPoleConfig> = { ...(ordered[0].sisipPoles ?? {}) };
     let offset = ordered[0].poles.length;
 
     for (let i = 1; i < ordered.length; i++) {
@@ -1749,6 +2332,10 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
         const ki = Number(k);
         if (ki >= skip) mergedKonstruksiOverrides[idxOffset + ki] = v;
       }
+      for (const [k, v] of Object.entries(layer.sisipPoles ?? {})) {
+        const ki = Number(k);
+        if (ki >= skip) mergedSisipPoles[idxOffset + ki] = v;
+      }
       mergedPoles = [...mergedPoles, ...polesToAdd];
       offset += polesToAdd.length;
     }
@@ -1762,6 +2349,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
       tinggiTiang: first.tinggiTiang, materialTiang: first.materialTiang,
       gardus: mergedGardus, schoors: mergedSchoors,
       konstruksiOverrides: mergedKonstruksiOverrides,
+      sisipPoles: mergedSisipPoles,
       autoSchoor: first.autoSchoor, autoSchoorThreshold: first.autoSchoorThreshold,
     };
 
@@ -1783,6 +2371,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     setTinggiTiang(merged.tinggiTiang); setMaterialTiang(merged.materialTiang);
     setGardus(merged.gardus); setSchoors(merged.schoors);
     setKonstruksiOverrides(merged.konstruksiOverrides ?? {});
+    setSisipPoles(merged.sisipPoles ?? {});
     setAutoSchoor(merged.autoSchoor); setAutoSchoorThreshold(merged.autoSchoorThreshold);
     setIsEdited(true); setRawRoute(null);
     setActiveEditLayerId(merged.id);
@@ -2269,33 +2858,100 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
       };
     }
 
+    let rabSavedLayers = savedLayers;
+    let rabJunctions = junctions;
+
+    if (poles.length > 0 && (snapStart?.isMidLine || snapEnd?.isMidLine || snapStart?.poleIdx !== undefined || snapEnd?.poleIdx !== undefined)) {
+      let jSeq = -9000;
+      let tmpLayers: NetworkLayer[] = savedLayers.map(l => ({ ...l }));
+      let tmpJunctions: JunctionInfo[] = [...junctions];
+
+      if (snapStart && !snapStart.isMidLine && snapStart.poleIdx !== undefined) {
+        const hl = tmpLayers.find(l => l.id === snapStart.layerId);
+        if (hl && hl.poles[snapStart.poleIdx]) {
+          tmpJunctions = [
+            ...tmpJunctions.filter(j => !(j.branchLayerId === activeTargetLayerId && j.branchPoleIdx === 0)),
+            {
+              id: jSeq--,
+              hostLayerId: snapStart.layerId,
+              hostPoleIdx: snapStart.poleIdx,
+              branchLayerId: activeTargetLayerId,
+              branchPoleIdx: 0,
+              hostCoord: hl.poles[snapStart.poleIdx],
+            },
+          ];
+        }
+      } else if (snapStart?.isMidLine && startPos) {
+        const res = applyMidLineJunction(tmpLayers, tmpJunctions, snapStart, activeTargetLayerId, 0, startPos, jSeq--);
+        tmpLayers = res.nextLayers;
+        tmpJunctions = res.nextJunctions;
+      }
+
+      const endIdx = poles.length - 1;
+      if (snapEnd && !snapEnd.isMidLine && snapEnd.poleIdx !== undefined) {
+        const hl = tmpLayers.find(l => l.id === snapEnd.layerId);
+        if (hl && hl.poles[snapEnd.poleIdx]) {
+          tmpJunctions = [
+            ...tmpJunctions.filter(j => !(j.branchLayerId === activeTargetLayerId && j.branchPoleIdx === endIdx)),
+            {
+              id: jSeq--,
+              hostLayerId: snapEnd.layerId,
+              hostPoleIdx: snapEnd.poleIdx,
+              branchLayerId: activeTargetLayerId,
+              branchPoleIdx: endIdx,
+              hostCoord: hl.poles[snapEnd.poleIdx],
+            },
+          ];
+        }
+      } else if (snapEnd?.isMidLine && endPos) {
+        const res = applyMidLineJunction(tmpLayers, tmpJunctions, snapEnd, activeTargetLayerId, endIdx, endPos, jSeq--);
+        tmpLayers = res.nextLayers;
+        tmpJunctions = res.nextJunctions;
+      }
+
+      rabSavedLayers = tmpLayers;
+      rabJunctions = tmpJunctions;
+    }
+
+    const activeDraftForRab = poles.length > 0 ? {
+      id: activeTargetLayerId,
+      label: saveName.trim() || "Draft Aktif",
+      poles,
+      line,
+      jenisJaringan,
+      statusJaringan,
+      offsetSide,
+      jarakGawang,
+      tinggiTiang,
+      materialTiang,
+      kekuatanTiang,
+      posisiTiang,
+      konduktorJenis,
+      rabCategory: (rabCategory === "AUTO" ? undefined : rabCategory) as any,
+      gardus,
+      schoors: effectiveSchoors,
+      konstruksiOverrides,
+      sisipPoles,
+      kondukturUkuran,
+      poleData,
+    } : null;
+
+    const allLayersForRab = activeDraftForRab
+      ? [...rabSavedLayers, activeDraftForRab]
+      : rabSavedLayers;
+
     const layersForRab = [
-      ...(poles.length > 0 ? [{
-        id: activeEditLayerId ?? ACTIVE_LAYER_ID,
-        label: saveName.trim() || "Draft Aktif",
-        poles,
-        line,
-        jenisJaringan,
-        statusJaringan,
-        offsetSide,
-        jarakGawang,
-        tinggiTiang,
-        materialTiang,
-        kekuatanTiang,
-        posisiTiang,
-        konduktorJenis,
-        rabCategory: (rabCategory === "AUTO" ? undefined : rabCategory) as any,
-        gardus,
-        schoors: effectiveSchoors,
-        konstruksiOverrides,
-        kondukturUkuran,
-        poleData,
-        suppressedBranchIdxs: activeBranchIdxs,
-        junctionHostIdxs: activeHostIdxs,
-      }] : []),
-      ...savedLayers.map(l => {
-        const rabBoundsLayers = poles.length > 0 ? [...savedLayers, { id: activeTargetLayerId, poles }] : savedLayers;
-        const { branchIdxs, hostIdxs } = getLayerJunctionSets(l.id, junctions, rabBoundsLayers);
+      ...(activeDraftForRab ? [(() => {
+        const { branchIdxs, hostIdxs } = getLayerJunctionSets(activeTargetLayerId, rabJunctions, allLayersForRab);
+        return {
+          ...activeDraftForRab,
+          branchTapSpecs: buildBranchTapSpecsForLayer(activeTargetLayerId, allLayersForRab, rabJunctions),
+          suppressedBranchIdxs: branchIdxs,
+          junctionHostIdxs: hostIdxs,
+        };
+      })()] : []),
+      ...rabSavedLayers.map(l => {
+        const { branchIdxs, hostIdxs } = getLayerJunctionSets(l.id, rabJunctions, allLayersForRab);
         return {
           id: l.id,
           label: l.label,
@@ -2314,6 +2970,8 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
           gardus: l.gardus,
           schoors: l.schoors,
           konstruksiOverrides: l.konstruksiOverrides,
+          sisipPoles: l.sisipPoles,
+          branchTapSpecs: buildBranchTapSpecsForLayer(l.id, allLayersForRab, rabJunctions),
           kondukturUkuran: l.kondukturUkuran,
           suppressedBranchIdxs: branchIdxs,
           junctionHostIdxs: hostIdxs,
@@ -2325,8 +2983,8 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
   }, [
     poles, line, jenisJaringan, statusJaringan, offsetSide, jarakGawang,
     tinggiTiang, materialTiang, kekuatanTiang, posisiTiang, konduktorJenis, rabCategory,
-    gardus, effectiveSchoors, konstruksiOverrides, kondukturUkuran, poleData, savedLayers,
-    junctions, activeEditLayerId, saveName,
+    gardus, effectiveSchoors, konstruksiOverrides, sisipPoles, kondukturUkuran, poleData, savedLayers,
+    junctions, activeTargetLayerId, saveName, snapStart, snapEnd, startPos, endPos,
   ]);
 
   // ─── Render ───────────────────────────────────────────────────────────────
@@ -2343,6 +3001,22 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                           bg-orange-500 text-white px-4 py-2 rounded-full shadow-lg
                           font-bold text-xs flex items-center gap-2">
             🔗 {connectFirst ? "Pilih titik ujung kedua untuk disambung" : "Pilih titik ujung jaringan pertama"}
+          </div>
+        )}
+
+        {/* Banner mode sisip tiang aktif */}
+        {editMode === "insert" && !connectMode && (
+          <div className="absolute top-20 left-1/2 -translate-x-1/2 z-[1001]
+                          bg-indigo-600 text-white pl-4 pr-2 py-1.5 rounded-full shadow-lg border border-indigo-400
+                          font-bold text-xs flex items-center gap-2.5">
+            <span>➕ Mode Sisip Tiang Aktif — Klik bentang jaringan di peta untuk menyisipkan tiang baru</span>
+            <button
+              type="button"
+              onClick={() => setEditMode(null)}
+              className="px-2.5 py-0.5 rounded-full bg-white text-indigo-800 hover:bg-indigo-50 text-[11px] font-extrabold cursor-pointer"
+            >
+              Selesai
+            </button>
           </div>
         )}
 
@@ -2422,6 +3096,30 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
               {mapNotes.length}
             </span>
           )}
+        </button>
+
+        {/* Tombol Cepat Mode Sisip Tiang di Peta */}
+        <button
+          type="button"
+          onClick={() => toggleEditMode("insert")}
+          disabled={savedLayers.length === 0 && poles.length < 2}
+          title={
+            savedLayers.length === 0 && poles.length < 2
+              ? "Buat atau simpan jaringan terlebih dahulu untuk menyisipkan tiang"
+              : editMode === "insert"
+              ? "Nonaktifkan Mode Sisip Tiang"
+              : "Mode Sisip Tiang: klik bentang jaringan (termasuk Existing) untuk menyisipkan tiang baru"
+          }
+          className={`absolute top-[166px] left-[10px] z-[500] h-[30px] px-2 border-2 rounded shadow-sm flex items-center gap-1 text-[11px] font-bold transition-colors ${
+            savedLayers.length === 0 && poles.length < 2
+              ? "bg-white/70 text-slate-400 border-black/10 cursor-not-allowed"
+              : editMode === "insert"
+              ? "bg-indigo-600 text-white border-indigo-700 shadow-indigo-500/30 cursor-pointer"
+              : "bg-white hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 border-black/20 cursor-pointer"
+          }`}
+        >
+          <span>➕</span>
+          <span className="hidden sm:inline">{editMode === "insert" ? "Sisip Aktif" : "Sisip"}</span>
         </button>
 
         <MapContainer center={[-0.7893, 113.9213]} zoom={5} maxZoom={22} className="h-full w-full" ref={mapRef}>
@@ -2543,6 +3241,9 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
             onEditKonstruksi={(layerId, poleIdx) => setSelectedKonstruksiSaved({ layerId, poleIdx })}
             onUpdateGarduConfig={handleUpdateGarduConfig}
             onAddNoteAt={(lat, lng, targetLabel) => openNewNoteAt(lat, lng, targetLabel)}
+            onPoleDragEndWithSnap={handleSavedPoleDragEnd}
+            onEditSisipPole={handleEditSisipPole}
+            onDeleteSavedPole={handleDeleteSavedPole}
           />
 
           <MapNotesRenderer
@@ -2639,11 +3340,14 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
               }
             }
 
+            const activeSisipCfg = sisipPoles[idx];
+            const isActiveEffectiveExisting =
+              (statusJaringan || "").toLowerCase().includes("exist") && !activeSisipCfg;
             const activePoleStyle = getPoleStyle({
-              material: materialTiang,
-              status: statusJaringan,
-              isExisting: statusJaringan === "Existing",
-              isLast,
+              material: activeSisipCfg?.material ?? materialTiang,
+              status: activeSisipCfg ? "Perluasan" : statusJaringan,
+              isExisting: isActiveEffectiveExisting,
+              isLast: isLast && !isActiveEffectiveExisting,
               size: 17,
             });
             const poleSize = activePoleStyle.size;
@@ -2660,11 +3364,15 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
             else if (pData.jtmTypeShort && pData.jtrTypeShort) mapLabelHtml = `${pData.jtmTypeShort}<br/>${pData.jtrTypeShort}`;
             else mapLabelHtml = `${pData.jtmTypeShort || pData.jtrTypeShort}`;
             if (gardu) mapLabelHtml += `<br/><span style="color:#7e22ce; font-size:10px;">Gardu ${gardu.jenis}<br/>${gardu.trafo}</span>`;
+            if (activeSisipCfg) {
+              const sTag = `<span style="display:inline-block;margin-top:1px;background:#eef2ff;color:#4338ca;border:1px solid #c7d2fe;border-radius:3px;padding:0 3px;font-size:8px;font-weight:800;">SISIP ${activeSisipCfg.tinggi}m</span>`;
+              mapLabelHtml = mapLabelHtml ? `${mapLabelHtml}<br/>${sTag}` : sTag;
+            }
 
             // Gardu SVG
             let visualGarduHtml = "";
             if (gardu) {
-              visualGarduHtml = buildGarduSvg(gardu, poleSize, currentPoleBorder, isLast);
+              visualGarduHtml = buildGarduSvg(gardu, poleSize, currentPoleBorder, activePoleStyle.isLast);
             }
 
             // Schoor SVG
@@ -2739,7 +3447,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
             });
 
             return (
-              <Fragment key={`pole-group-${idx}`}>
+              <Fragment key={`pole-group-${idx}-${isActiveEffectiveExisting ? "ex" : "new"}-${activePoleStyle.isLast ? "end" : "mid"}`}>
                 {segmentLabel}
                 <Marker position={pos} icon={customPoleIcon} draggable={editMode === null && !rotatingSchoor && !rotatingGardu && !offsettingGardu}
                   eventHandlers={{
@@ -2796,7 +3504,13 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                       }
                     },
                     dragend: (e) => {
-                      if (editMode === null) handlePoleDrag(idx, [e.target.getLatLng().lat, e.target.getLatLng().lng]);
+                      if (editMode === null) {
+                        handlePoleDrag(
+                          idx,
+                          [e.target.getLatLng().lat, e.target.getLatLng().lng],
+                          () => e.target.setLatLng(L.latLng(pos[0], pos[1]))
+                        );
+                      }
                     },
                   }}
                 >
@@ -2806,7 +3520,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                         <b className="text-[14px] text-blue-700">
                           {isKabelTanah
                             ? (idx === 0 || isLast ? `Terminasi ${idx === 0 ? "Awal" : "Akhir"}` : `Jointing #${idx}`)
-                            : (isLast ? "Tiang Akhir (N)" : `Tiang ${jenisJaringan} #${idx + 1}`)}
+                            : (isLast && !(statusJaringan === "Existing" && !sisipPoles[idx]) ? "Tiang Akhir (N)" : `Tiang ${jenisJaringan} #${idx + 1}`)}
                         </b>
                         {idx === 0 && !activeBranchIdxs.has(0) && (
                           <div className="mt-1">
@@ -3086,6 +3800,27 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                   : `${statusJaringan} ${jenisJaringan}`;
                 const projectTitle = cleanProjectName || fallbackTitle;
 
+                const allPdfLayers = [
+                  ...(poles.length > 0 ? [{
+                    id: activeTargetLayerId,
+                    label: saveName.trim() || "Draft Aktif",
+                    poles,
+                    line,
+                    jenisJaringan,
+                    statusJaringan,
+                    materialTiang,
+                    tinggiTiang,
+                    kondukturUkuran,
+                    offsetSide,
+                    gardus,
+                    schoors: effectiveSchoors,
+                    poleData,
+                    konstruksiOverrides,
+                    sisipPoles,
+                  }] : []),
+                  ...savedLayers,
+                ];
+
                 // Build LayerDrawData for each layer (active draft + saved)
                 const layers = [
                   ...(poles.length > 0 ? [{
@@ -3101,9 +3836,11 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                     schoors: effectiveSchoors,
                     poleData,
                     konstruksiOverrides,
+                    sisipPoles,
+                    branchTapSpecs: buildBranchTapSpecsForLayer(activeTargetLayerId, allPdfLayers, junctions),
                   }] : []),
                   ...savedLayers.map(l => {
-                    const { branchIdxs, hostIdxs } = getLayerJunctionSets(l.id, junctions);
+                    const { branchIdxs, hostIdxs } = getLayerJunctionSets(l.id, junctions, allPdfLayers);
                     return {
                       id: l.id, label: l.label,
                       poles: l.poles, line: l.line,
@@ -3116,6 +3853,8 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                       gardus: l.gardus,
                       schoors: l.schoors,
                       konstruksiOverrides: l.konstruksiOverrides,
+                      sisipPoles: l.sisipPoles,
+                      branchTapSpecs: buildBranchTapSpecsForLayer(l.id, allPdfLayers, junctions),
                     };
                   }),
                 ];
@@ -3393,6 +4132,23 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
           />
         );
       })()}
+
+      {sisipModalReq && (
+        <SisipModal
+          key={`${sisipModalReq.mode}-${sisipModalReq.hostLayerId}-${sisipModalReq.insertIdx}-${sisipModalReq.coord[0].toFixed(6)}-${sisipModalReq.coord[1].toFixed(6)}`}
+          mode={sisipModalReq.mode}
+          hostLabel={sisipModalReq.hostLabel}
+          hostJenisJaringan={sisipModalReq.hostJenisJaringan}
+          hostStatusJaringan={sisipModalReq.hostStatusJaringan}
+          initialConfig={sisipModalReq.initialConfig}
+          branchLabel={sisipModalReq.branchLabel}
+          branchJenisJaringan={sisipModalReq.branchJenisJaringan}
+          nearbyBranchCandidate={sisipModalReq.nearbyBranchCandidate}
+          onConfirmSisip={handleConfirmSisip}
+          onMoveOnly={handleMoveOnlyFromSisip}
+          onCancel={handleCancelSisip}
+        />
+      )}
 
       {noteModalDraft && (
         <NoteModal

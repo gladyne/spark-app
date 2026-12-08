@@ -1,7 +1,75 @@
-import type { NetworkLayer, JunctionInfo, GarduConfig } from "../types/spark";
+import type { NetworkLayer, JunctionInfo, GarduConfig, SisipPoleConfig } from "../types/spark";
 import { haversineMeters } from "./geo";
 import { computePoleTypes, computeGroundedIndices, countPoleTypes } from "./computePoleData";
 import type { LayerStat } from "../components/modals/RekapModal";
+
+export interface BranchTapSpec {
+  poleIdx: number;
+  jenisJaringan: string;
+  konstruksiCode: string;
+  konduktorUkuran?: number;
+  isExistingHost?: boolean;
+}
+
+export interface BranchTapLayerLike {
+  id: number;
+  poles: [number, number][];
+  jenisJaringan: string;
+  statusJaringan: string;
+  kondukturUkuran?: number;
+  konstruksiOverrides?: Record<number, string>;
+  sisipPoles?: Record<number, SisipPoleConfig>;
+}
+
+/**
+ * Mengumpulkan spesifikasi cabang baru (Perluasan/Rencana) yang menancap pada tiang host layer tertentu,
+ * agar material terminasi cabang (misal FDE + Sistim Kumisan JTR atau A3 + Live Line Connector JTM)
+ * tetap dihitung ke RAB meski titik cabang disuppress secara topologi.
+ */
+export function buildBranchTapSpecsForLayer(
+  hostLayerId: number,
+  allLayers: BranchTapLayerLike[],
+  junctions: JunctionInfo[]
+): BranchTapSpec[] {
+  const hostLayer = allLayers.find((l) => l.id === hostLayerId);
+  if (!hostLayer) return [];
+
+  const resolved = resolveJunctionSets(allLayers, junctions);
+  const isExistingHost = Boolean(hostLayer.statusJaringan?.toLowerCase().includes("exist"));
+  const specs: BranchTapSpec[] = [];
+
+  for (const j of resolved.resolvedJunctions) {
+    if (j.hostLayerId !== hostLayerId) continue;
+    const bLayer = allLayers.find((l) => l.id === j.branchLayerId);
+    if (!bLayer || bLayer.poles.length === 0) continue;
+
+    // Cabang berstatus Existing (selama bukan sisipan) tidak memerlukan material pasang baru
+    const bIsExist =
+      Boolean(bLayer.statusJaringan?.toLowerCase().includes("exist")) &&
+      !bLayer.sisipPoles?.[j.branchPoleIdx];
+    if (bIsExist) continue;
+
+    const { branchIdxs, hostIdxs } = getLayerJunctionSets(bLayer.id, resolved.resolvedJunctions, allLayers);
+    const bTypes = computePoleTypes(
+      bLayer.poles,
+      bLayer.jenisJaringan,
+      bLayer.konstruksiOverrides ?? {},
+      branchIdxs,
+      hostIdxs
+    );
+    const rawCode = bLayer.konstruksiOverrides?.[j.branchPoleIdx] || bTypes[j.branchPoleIdx]?.short || "";
+
+    specs.push({
+      poleIdx: j.hostPoleIdx,
+      jenisJaringan: bLayer.jenisJaringan,
+      konstruksiCode: rawCode,
+      konduktorUkuran: bLayer.kondukturUkuran || 70,
+      isExistingHost,
+    });
+  }
+
+  return specs;
+}
 
 export interface DerivedJunctionGroup {
   groupKey: string;
@@ -334,11 +402,24 @@ export function buildUnifiedSavedLayerStats(
       });
 
       const isKt = l.jenisJaringan === "SKTM" || l.jenisJaringan === "SKTR";
+      const isExistLayer = Boolean(l.statusJaringan?.toLowerCase().includes("exist"));
       if (!isKt && visiblePolesCount > 0) {
-        const pKey = `${l.materialTiang}__${l.tinggiTiang}`;
-        const prev = poleSpecsMap.get(pKey);
-        if (prev) prev.count += visiblePolesCount;
-        else poleSpecsMap.set(pKey, { material: l.materialTiang, tinggi: l.tinggiTiang, count: visiblePolesCount });
+        if (isExistLayer) {
+          l.poles.forEach((_, pi) => {
+            if (branchIdxs.has(pi)) return;
+            const sCfg = l.sisipPoles?.[pi];
+            if (!sCfg) return;
+            const pKey = `${sCfg.material}__${sCfg.tinggi} (Sisip)`;
+            const prev = poleSpecsMap.get(pKey);
+            if (prev) prev.count += 1;
+            else poleSpecsMap.set(pKey, { material: `${sCfg.material} (Sisip)`, tinggi: sCfg.tinggi, count: 1 });
+          });
+        } else {
+          const pKey = `${l.materialTiang}__${l.tinggiTiang}`;
+          const prev = poleSpecsMap.get(pKey);
+          if (prev) prev.count += visiblePolesCount;
+          else poleSpecsMap.set(pKey, { material: l.materialTiang, tinggi: l.tinggiTiang, count: visiblePolesCount });
+        }
       }
 
       // Count construction types skipping deduplicated branch junction poles

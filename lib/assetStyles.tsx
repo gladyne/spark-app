@@ -201,7 +201,7 @@ export interface PoleStyleResult {
  * 2. Border (garis tepi):
  *    - Beton: Hijau (#16a34a)
  *    - Baja/Besi: Abu-abu/Silver (#9ca3af)
- * 3. Tiang Ujung (isLast / Dead-end):
+ * 3. Tiang Ujung (isLast / Dead-end, khusus Rencana/Perluasan — tidak berlaku untuk Existing):
  *    - Ukuran lebih besar (21px vs 17px)
  *    - Border lebih tebal (3px vs 2px)
  *    - Aksen ring oranye (#ff5722)
@@ -220,8 +220,9 @@ export function getPoleStyle({
 
   const bg = existing ? SPARK_ASSET_COLORS.POLE.existingBg : SPARK_ASSET_COLORS.POLE.rencanaBg;
   const border = isBaja ? SPARK_ASSET_COLORS.POLE.borderBaja : SPARK_ASSET_COLORS.POLE.borderBeton;
-  const finalSize = isLast ? size + 4 : size;
-  const borderWidth = isLast ? 3 : 2;
+  const effectiveLast = Boolean(isLast && !existing);
+  const finalSize = effectiveLast ? size + 4 : size;
+  const borderWidth = effectiveLast ? 3 : 2;
 
   return {
     bg,
@@ -230,8 +231,8 @@ export function getPoleStyle({
     borderWidth,
     isExisting: existing,
     isBaja,
-    isLast,
-    accentRingColor: isLast ? SPARK_ASSET_COLORS.POLE.lastAccentRing : null,
+    isLast: effectiveLast,
+    accentRingColor: effectiveLast ? SPARK_ASSET_COLORS.POLE.lastAccentRing : null,
   };
 }
 

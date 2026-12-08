@@ -47,6 +47,15 @@ interface Props {
   onEditKonstruksi?: (layerId: number, poleIdx: number) => void;
   onUpdateGarduConfig?: (layerId: number, poleIdx: number, updates: Partial<GarduConfig>) => void;
   onAddNoteAt?: (lat: number, lng: number, targetLabel: string) => void;
+  onPoleDragEndWithSnap?: (
+    layerId: number,
+    poleIdx: number,
+    originalCoord: [number, number],
+    droppedCoord: [number, number],
+    revertMarker: () => void
+  ) => void;
+  onEditSisipPole?: (layerId: number, poleIdx: number) => void;
+  onDeleteSavedPole?: (layerId: number, poleIdx: number) => void;
 }
 
 // ─── Tipe data untuk state rotasi aktif ──────────────────────────────────────
@@ -92,7 +101,8 @@ export default function SavedLayersRenderer({
   onConnected, onUpdateSchoorRotation, onUpdateSavedPole, onCreateJunction, poles,
   activeEditLayerId, activeDraftLayer,
   dragSource, dragSnapTarget, startDragConn, didDragRef,
-  highlightedLayerIds, editMode, onPoleEdit, onEditKonstruksi, onUpdateGarduConfig, onAddNoteAt
+  highlightedLayerIds, editMode, onPoleEdit, onEditKonstruksi, onUpdateGarduConfig, onAddNoteAt,
+  onPoleDragEndWithSnap, onEditSisipPole, onDeleteSavedPole
 }: Props) {
   const map = useMap();
   const mapContainerRef = useRef<HTMLElement | null>(null);
@@ -400,11 +410,15 @@ export default function SavedLayersRenderer({
                 const bj = bLayer?.jenisJaringan;
                 return bj === "SKTM" || bj === "SKTR";
               });
+              const sisipCfg = layer.sisipPoles?.[idx];
+              const isLayerExisting = (layer.statusJaringan || "").toLowerCase().includes("exist");
+              const isEffectiveExisting = isLayerExisting && !sisipCfg;
+              const effectiveMaterial = sisipCfg?.material ?? layer.materialTiang;
               const poleStyle = getPoleStyle({
-                material: layer.materialTiang,
-                status: layer.statusJaringan,
-                isExisting: layer.statusJaringan === "Existing",
-                isLast: isLastP,
+                material: effectiveMaterial,
+                status: sisipCfg ? "Perluasan" : layer.statusJaringan,
+                isExisting: isEffectiveExisting,
+                isLast: isLastP && !isEffectiveExisting,
                 size: 17,
               });
               const sz = poleStyle.size;
@@ -579,12 +593,16 @@ export default function SavedLayersRenderer({
               if (gardu) {
                 mapLabelHtml += `<br/><span style="color:#7e22ce;font-size:10px;">Gardu ${gardu.jenis}<br/>${gardu.trafo}</span>`;
               }
+              if (sisipCfg) {
+                const sisipTag = `<span style="display:inline-block;margin-top:1px;background:#eef2ff;color:#4338ca;border:1px solid #c7d2fe;border-radius:3px;padding:0 3px;font-size:8px;font-weight:800;">SISIP ${sisipCfg.tinggi}m</span>`;
+                mapLabelHtml = mapLabelHtml ? `${mapLabelHtml}<br/>${sisipTag}` : sisipTag;
+              }
 
               const labelDiv = mapLabelHtml
                 ? `<div style="position:absolute;top:${sz+3}px;left:50%;transform:translateX(-50%);font-size:11px;font-weight:900;color:#c2410c;text-shadow:-1px -1px 0 #fff, 1px -1px 0 #fff, -1px 1px 0 #fff, 1px 1px 0 #fff;white-space:nowrap;pointer-events:none;z-index:20;text-align:center;line-height:1.1;">${mapLabelHtml}</div>`
                 : "";
                 
-              const garduHtml = gardu ? buildGarduSvg(gardu, sz, bd, isLastP) : "";
+              const garduHtml = gardu ? buildGarduSvg(gardu, sz, bd, poleStyle.isLast) : "";
 
               const finalIcon = isDragSrc
                 ? L.divIcon({
@@ -641,7 +659,7 @@ export default function SavedLayersRenderer({
 
               return (
                 <Marker
-                  key={`sl-${layer.id}-${idx}`}
+                  key={`sl-${layer.id}-${idx}-${isEffectiveExisting ? "ex" : "new"}-${poleStyle.isLast ? "end" : "mid"}`}
                   position={pos}
                   icon={finalIcon}
                   // ── Draggable saat tidak dalam mode connect / drag-to-connect ────
@@ -674,6 +692,17 @@ export default function SavedLayersRenderer({
                       cancelPendingDragConn();
                       const latlng = e.target.getLatLng();
                       let newLatLng: [number, number] = [latlng.lat, latlng.lng];
+
+                      if (onPoleDragEndWithSnap) {
+                        onPoleDragEndWithSnap(
+                          layer.id,
+                          idx,
+                          pos,
+                          newLatLng,
+                          () => e.target.setLatLng(L.latLng(pos[0], pos[1]))
+                        );
+                        return;
+                      }
 
                       // ── Auto-snap & connect jika digeser dekat tiang layer lain ──
                       let snapTarget: { layerId: number; poleIdx: number; coord: [number, number] } | null = null;
@@ -741,7 +770,12 @@ export default function SavedLayersRenderer({
                           <span className="text-gray-500 text-[11px]">
                             {isKT
                               ? (isTerminasi ? "◆ Terminasi" : "⬡ Jointing")
-                              : (isLastP ? "🏁 Tiang Akhir" : `📍 Tiang #${idx + 1}`)}
+                              : (isLastP && !isEffectiveExisting ? "🏁 Tiang Akhir" : `📍 Tiang #${idx + 1}`)}
+                            {sisipCfg && (
+                              <span className="ml-1 inline-block rounded bg-indigo-100 px-1.5 py-0.5 text-[9px] font-bold text-indigo-700">
+                                🆕 SISIP
+                              </span>
+                            )}
                           </span>
                         </div>
 
@@ -761,11 +795,16 @@ export default function SavedLayersRenderer({
                             <>
                               <div className="flex justify-between">
                                 <span className="text-gray-500">Material</span>
-                                <span className="font-semibold">Tiang {layer.materialTiang}</span>
+                                <span className="font-semibold">
+                                  Tiang {sisipCfg ? `${sisipCfg.material} (Sisip)` : layer.materialTiang}
+                                </span>
                               </div>
                               <div className="flex justify-between">
                                 <span className="text-gray-500">Tinggi</span>
-                                <span className="font-semibold">{layer.tinggiTiang} m</span>
+                                <span className="font-semibold">
+                                  {sisipCfg ? sisipCfg.tinggi : layer.tinggiTiang} m
+                                  {sisipCfg ? ` • ${sisipCfg.kekuatan} daN` : ""}
+                                </span>
                               </div>
                               <div className="flex justify-between">
                                 <span className="text-gray-500">Jarak gawang</span>
@@ -835,6 +874,17 @@ export default function SavedLayersRenderer({
                           >
                             ✏️ Edit Layer
                           </button>
+                          {onEditSisipPole && sisipCfg && (
+                            <button
+                              onClick={() => {
+                                map.closePopup();
+                                onEditSisipPole(layer.id, idx);
+                              }}
+                              className="text-[11px] bg-indigo-600 text-white px-3 py-1 rounded-full font-bold hover:bg-indigo-700 cursor-pointer"
+                            >
+                              ✏️ Edit Sisip
+                            </button>
+                          )}
                           {onEditKonstruksi && (jtmType || jtrType || skutmType || isKT) && (
                             <button
                               onClick={() => onEditKonstruksi(layer.id, idx)}
@@ -852,6 +902,17 @@ export default function SavedLayersRenderer({
                               className="text-[11px] bg-amber-500 text-white px-3 py-1 rounded-full font-bold hover:bg-amber-600 cursor-pointer"
                             >
                               📝 Catatan
+                            </button>
+                          )}
+                          {onDeleteSavedPole && layer.poles.length > 2 && (
+                            <button
+                              onClick={() => {
+                                map.closePopup();
+                                onDeleteSavedPole(layer.id, idx);
+                              }}
+                              className="text-[11px] bg-red-500 text-white px-3 py-1 rounded-full font-bold hover:bg-red-600 cursor-pointer"
+                            >
+                              {sisipCfg ? "🗑️ Hapus Sisip" : "🗑️ Hapus"}
                             </button>
                           )}
                         </div>

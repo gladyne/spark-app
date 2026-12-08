@@ -27,6 +27,13 @@ export type PoleAttributeConfig = {
   rabCategory?: "JTM" | "GARDU" | "JTR";
 };
 
+export interface SisipPoleConfig {
+  material: "Beton" | "Baja";
+  tinggi: number;
+  kekuatan: number;
+  isJtmSupport?: boolean; // Khusus pada jaringan SUTM + SKUTR / Underbuild
+}
+
 export type NetworkLayer = {
   id: number;
   label: string;
@@ -44,6 +51,7 @@ export type NetworkLayer = {
   kabelTipe?: string;
   rabCategory?: "JTM" | "GARDU" | "JTR";
   poleAttributes?: Record<number, PoleAttributeConfig>;
+  sisipPoles?: Record<number, SisipPoleConfig>;
   gardus: Record<number, GarduConfig>;
   schoors: Record<number, SchoorConfig>;
   konstruksiOverrides: Record<number, string>;
@@ -89,6 +97,7 @@ export type SnapInfo = {
   label: string;
   isMidLine?: boolean;
   poleIdx?: number;
+  sisipConfig?: SisipPoleConfig;
 };
 
 // State "klik pertama" dalam mode connect (tiang BRANCH).

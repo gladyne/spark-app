@@ -264,6 +264,8 @@ export interface MapLayerInput {
   schoors?: Record<number, SchoorConfig>;
   poleData?: PoleData[];
   konstruksiOverrides?: Record<number, string>;
+  sisipPoles?: Record<number, import("../types/spark").SisipPoleConfig>;
+  branchTapSpecs?: import("./networkGrouping").BranchTapSpec[];
 }
 
 export interface MapVectorExportInput {
@@ -884,7 +886,7 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
   // Build Legend / BOM Rows accurately from layers + stats
   const legendRows: VectorLegendRow[] = [];
 
-  // 1. Poles summary by status + material + height
+  // 1. Poles summary by status + material + height (supporting per-pole Sisip overrides)
   const poleGroups = new Map<string, { isExisting: boolean; isBaja: boolean; count: number; desc: string }>();
   input.layers.forEach((l) => {
     const isExist = l.statusJaringan === "Existing";
@@ -895,19 +897,22 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
     const isKt = l.jenisJaringan === "SKTM" || l.jenisJaringan === "SKTR";
     if (isKt) return;
 
-    let visibleCount = 0;
     l.poles.forEach((_, idx) => {
-      if (!suppressedKeys.has(`${l.id}-${idx}`)) visibleCount++;
+      if (suppressedKeys.has(`${l.id}-${idx}`)) return;
+      const sisipCfg = l.sisipPoles?.[idx];
+      const poleIsExist = isExist && !sisipCfg;
+      const poleMat = sisipCfg ? sisipCfg.material : mat;
+      const poleTinggi = sisipCfg ? sisipCfg.tinggi : tinggi;
+      const desc = poleIsExist
+        ? `Tiang Existing (${poleMat})`
+        : sisipCfg
+          ? `Tiang Sisipan ${poleMat} ${poleTinggi}m`
+          : `Tiang Rencana ${poleMat} ${poleTinggi}m`;
+      const key = `${poleIsExist ? "EX" : sisipCfg ? "SP" : "RN"}_${poleMat}_${poleTinggi}`;
+      const prev = poleGroups.get(key);
+      if (prev) prev.count += 1;
+      else poleGroups.set(key, { isExisting: poleIsExist, isBaja: poleMat === "Baja", count: 1, desc });
     });
-    if (visibleCount === 0) return;
-
-    const desc = isExist
-      ? `Tiang Existing (${mat})`
-      : `Tiang Rencana ${mat} ${tinggi}m`;
-    const key = `${isExist ? "EX" : "RN"}_${mat}_${tinggi}`;
-    const prev = poleGroups.get(key);
-    if (prev) prev.count += visibleCount;
-    else poleGroups.set(key, { isExisting: isExist, isBaja: mat === "Baja", count: visibleCount, desc });
   });
 
   poleGroups.forEach((g) => {
@@ -1355,6 +1360,9 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
       const grd = l.gardus?.[idx] ?? (l.id === -1 ? input.gardus?.[idx] : undefined);
       const sch = l.schoors?.[idx] ?? (l.id === -1 ? input.effectiveSchoors?.[idx] : undefined);
       const pd = l.poleData?.[idx] ?? (l.id === -1 ? input.poleData?.[idx] : undefined);
+      const sisipCfg = l.sisipPoles?.[idx];
+      const poleIsExist = isExist && !sisipCfg;
+      const poleIsBaja = sisipCfg ? sisipCfg.material.toLowerCase().includes("baja") : isBaja;
 
       const isSkutmTrm = isSkutm && (kShort === "Trm" || kShort === "2xTrm");
       const isTerminasi = isSkutmTrm || (isKT && (idx === 0 || isLast));
@@ -1395,9 +1403,9 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
         x: pt.x,
         y: pt.y,
         kind: grd ? "gardu" : "pole",
-        isExisting: isExist,
-        isBaja,
-        isLast,
+        isExisting: poleIsExist,
+        isBaja: poleIsBaja,
+        isLast: isLast && !poleIsExist,
         isTerminasi,
         terminasiLabel: isSkutmTrm && kShort === "2xTrm" ? "2T" : "T",
         isJointing,
@@ -1412,7 +1420,7 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
         isStartPoint,
       };
       nodes.push(nodeItem);
-      poleCircles.push({ x: pt.x, y: pt.y, r: poleRadiusMm + (isLast ? 0.5 : 0) });
+      poleCircles.push({ x: pt.x, y: pt.y, r: poleRadiusMm + (isLast && !poleIsExist ? 0.5 : 0) });
 
       // Reserve Gardu triangle, 2nd pole, Schoor arrow & Arrester space so labels never overlap symbols
       if (grd) {
@@ -1454,8 +1462,16 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
       if (kShort) {
         labelLines.push({
           text: kShort,
-          color: isExist ? "#0f172a" : "#c2410c",
+          color: poleIsExist ? "#0f172a" : "#c2410c",
           fontSizePt: 6.2,
+          bold: true,
+        });
+      }
+      if (sisipCfg) {
+        labelLines.push({
+          text: `Sisip ${sisipCfg.tinggi}m`,
+          color: "#4338ca",
+          fontSizePt: 5.4,
           bold: true,
         });
       }
@@ -2176,7 +2192,7 @@ export function buildSceneFromSchematicData(
     const p = toMm(n.x, n.y);
     const isExist = n.type === "tiang-existing";
     const isBaja = (n.materialTiang || "Beton").toLowerCase().includes("baja");
-    const isLast = n.posisiTiang === "Ujung";
+    const isLast = n.posisiTiang === "Ujung" && !isExist;
 
     let kind: VectorNodeItem["kind"] = "pole";
     if (n.type === "gardu") kind = "gardu";
@@ -2991,7 +3007,7 @@ export async function renderVectorSchematicToPdf(
     const r = node.radiusMm;
     const fill = node.isExisting ? "#111827" : "#ffffff";
     const border = node.isBaja ? SPARK_ASSET_COLORS.POLE.borderBaja : SPARK_ASSET_COLORS.POLE.borderBeton;
-    const strokeW = node.isLast ? 0.58 : 0.42;
+    const strokeW = node.isLast && !node.isExisting ? 0.58 : 0.42;
 
     if (node.isStartPoint && (node.kind === "pole" || node.kind === "gardu" || node.kind === "box-app")) {
       setDrawRgb(pdf, "#059669");
@@ -3541,7 +3557,7 @@ export function renderVectorSceneToSvgString(scene: VectorSchematicScene): strin
     const r = node.radiusMm;
     const fill = node.isExisting ? "#111827" : "#ffffff";
     const border = node.isBaja ? SPARK_ASSET_COLORS.POLE.borderBaja : SPARK_ASSET_COLORS.POLE.borderBeton;
-    const strokeW = node.isLast ? 0.58 : 0.42;
+    const strokeW = node.isLast && !node.isExisting ? 0.58 : 0.42;
 
     if (node.isStartPoint && (node.kind === "pole" || node.kind === "gardu" || node.kind === "box-app")) {
       parts.push(
