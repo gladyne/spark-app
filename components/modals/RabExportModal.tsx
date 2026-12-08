@@ -75,7 +75,10 @@ export default function RabExportModal({
       );
 
       const timestamp = new Date().toISOString().slice(0, 10);
-      const filename = `RAB_PLN_UP3_Kupang_${projectName.replace(/\s+/g, "_")}_${timestamp}.xlsx`;
+      const safeFilePart = (projectName.trim() || "SPARK_RAB_KUPANG")
+        .replace(/[\\/:*?"<>|]+/g, "_")
+        .replace(/\s+/g, "_");
+      const filename = `RAB_PLN_UP3_Kupang_${safeFilePart}_${timestamp}.xlsx`;
 
       const excelBlob = await exportRabToExcel(buffer, rabSummary, projectName);
       triggerExcelDownload(excelBlob, filename);
@@ -114,8 +117,8 @@ export default function RabExportModal({
                     KHS 2026
                   </span>
                 </div>
-                <p className="text-xs text-emerald-200/80 font-medium mt-0.5">
-                  Perhitungan otomatis database KHS 2026 UP3 Kupang — siap ekspor langsung tanpa upload manual
+                <p className="text-xs text-emerald-200/80 font-medium mt-0.5 truncate max-w-2xl" title={projectName}>
+                  Nama Pekerjaan: <strong className="text-white">{projectName}</strong> · KHS 2026 UP3 Kupang
                 </p>
               </div>
             </div>

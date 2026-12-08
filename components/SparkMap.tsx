@@ -3205,6 +3205,18 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     } catch (e) { console.error("Gagal membuat garis paralel", e); }
   }
 
+  const resolvedProjectTitle = useMemo(() => {
+    const trimmed = projectName?.trim() || "";
+    const clean =
+      trimmed && trimmed !== "Memuat Project..." && trimmed !== "Draft Baru"
+        ? trimmed
+        : "";
+    if (clean) return clean;
+    return savedLayers.length > 0
+      ? savedLayers.map(l => l.label).join(" + ")
+      : `${statusJaringan} ${jenisJaringan}`;
+  }, [projectName, savedLayers, statusJaringan, jenisJaringan]);
+
   // ─── Kalkulasi RAB Otomatis (PLN UP3 Kupang KHS 2026) ─────────────────────
   const rabSummary = useMemo(() => {
     if (poles.length === 0 && savedLayers.length === 0) {
@@ -4206,14 +4218,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
               if (poles.length === 0 && savedLayers.length === 0) return;
               setIsPdfLoading(true);
               try {
-                const cleanProjectName =
-                  projectName && projectName !== "Memuat Project..."
-                    ? projectName.trim()
-                    : "";
-                const fallbackTitle = savedLayers.length > 0
-                  ? savedLayers.map(l => l.label).join(" + ")
-                  : `${statusJaringan} ${jenisJaringan}`;
-                const projectTitle = cleanProjectName || fallbackTitle;
+                const projectTitle = resolvedProjectTitle;
 
                 const allPdfLayers = [
                   ...(poles.length > 0 ? [{
@@ -4482,7 +4487,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
         open={rabModalOpen}
         onClose={() => setRabModalOpen(false)}
         rabSummary={rabSummary}
-        projectName={savedLayers.length > 0 ? savedLayers.map(l => l.label).join(" + ") : `${statusJaringan} ${jenisJaringan}`}
+        projectName={resolvedProjectTitle}
       />
 
       {selectedGarduIdx !== null && (

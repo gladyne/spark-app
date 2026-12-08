@@ -3,10 +3,79 @@ import type { RabSummary } from "./types";
 
 export const DEFAULT_RAB_TEMPLATE_URL = "/templates/Template_RAB_KHS_2026_UP3_Kupang.xlsx";
 
+function escapeXmlText(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
 function stripNonNumericCellAttrs(openTag: string): string {
   return openTag
     .replace(/\s+t="[^"]*"/g, "")
     .replace(/\s+cm="[^"]*"/g, "");
+}
+
+function getWorksheetPath(
+  sheetList: { name: string; sheetId: string; rId: string }[],
+  relsXml: string,
+  targetName: string
+): string | null {
+  const sheet = sheetList.find(s => s.name.trim().toLowerCase() === targetName.trim().toLowerCase());
+  if (!sheet) return null;
+  const relRegex = new RegExp(`<Relationship\\s+[^>]*Id="${sheet.rId}"[^>]*Target="([^"]+)"`, "i");
+  const relMatch = relsXml.match(relRegex);
+  if (!relMatch) return null;
+  return "xl/" + relMatch[1].replace(/^\/?xl\//, "").replace(/^\//, "");
+}
+
+function replaceCellTagInSheet(
+  sheetXml: string,
+  rowNumber: number,
+  col: string,
+  buildCellXml: (styleAttr: string) => string
+): string {
+  const cellRef = `${col}${rowNumber}`;
+  const rowRegex = new RegExp(`(<row\\s+[^>]*\\br="${rowNumber}"[^>]*>)([\\s\\S]*?)(<\\/row>)`);
+  if (!rowRegex.test(sheetXml)) return sheetXml;
+
+  return sheetXml.replace(rowRegex, (_m, openRow, inner, closeRow) => {
+    const cellRegex = new RegExp(`<c\\s+[^>]*\\br="${cellRef}"([^>]*)(?:\\/>|>[\\s\\S]*?<\\/c>)`);
+    const existing = inner.match(cellRegex);
+    const styleMatch = existing?.[0].match(/\ss="([^"]+)"/);
+    const styleAttr = styleMatch ? ` s="${styleMatch[1]}"` : "";
+    const newCell = buildCellXml(styleAttr);
+
+    if (existing) {
+      return `${openRow}${inner.replace(cellRegex, newCell)}${closeRow}`;
+    }
+    return `${openRow}${inner}${newCell}${closeRow}`;
+  });
+}
+
+function applyProjectTitleToSheetHeaders(
+  sheetXml: string,
+  sheetKind: "rekap" | "rab",
+  escapedTitle: string
+): string {
+  if (sheetKind === "rekap") {
+    let next = replaceCellTagInSheet(sheetXml, 3, "Q", styleAttr =>
+      `<c r="Q3"${styleAttr} t="inlineStr"><is><t xml:space="preserve">${escapedTitle}</t></is></c>`
+    );
+    next = replaceCellTagInSheet(next, 8, "F", styleAttr =>
+      `<c r="F8"${styleAttr} t="str"><f>IF(AND(TRIM(Q4)="",TRIM(Q5)="",TRIM(Q6)="",TRIM(Q7)=""),Q3,Q3&amp;IF(Q4="","",", "&amp;Q4)&amp;IF(Q5="",""," DAN "&amp;Q5)&amp;IF(Q6="",""," UNTUK "&amp;Q6)&amp;IF(Q7="",""," LOKASI "&amp;Q7))</f><v xml:space="preserve">${escapedTitle}</v></c>`
+    );
+    next = replaceCellTagInSheet(next, 12, "C", styleAttr =>
+      `<c r="C12"${styleAttr} t="str"><f>F8&amp;" "&amp;F9</f><v xml:space="preserve">${escapedTitle} ULP KUPANG</v></c>`
+    );
+    return next;
+  }
+
+  return replaceCellTagInSheet(sheetXml, 6, "A", styleAttr =>
+    `<c r="A6"${styleAttr} t="str"><f>REKAP!B8&amp;REKAP!E8&amp;REKAP!F8</f><v xml:space="preserve">NAMA PEKERJAAN : ${escapedTitle}</v></c>`
+  );
 }
 
 /**
@@ -138,16 +207,10 @@ export async function exportRabToExcel(
     throw new Error("File relasi workbook (xl/_rels/workbook.xml.rels) tidak ditemukan.");
   }
 
-  const relRegex = new RegExp(`<Relationship\\s+[^>]*Id="${targetSheet.rId}"[^>]*Target="([^"]+)"`, "i");
-  const relMatch = relsXml.match(relRegex);
-  if (!relMatch) {
-    throw new Error(`Target file worksheet untuk "${targetSheet.name}" tidak ditemukan di workbook.xml.rels.`);
-  }
-
-  const sheetPath = "xl/" + relMatch[1].replace(/^\/?xl\//, "").replace(/^\//, "");
-  let sheetXml = await zip.file(sheetPath)?.async("text");
-  if (!sheetXml) {
-    throw new Error(`File worksheet XML "${sheetPath}" tidak ditemukan di dalam arsip template.`);
+  const sheetPath = getWorksheetPath(sheetList, relsXml, "RAB Pasang");
+  let sheetXml = sheetPath ? await zip.file(sheetPath)?.async("text") : undefined;
+  if (!sheetPath || !sheetXml) {
+    throw new Error(`File worksheet XML "${sheetPath || targetSheet.name}" tidak ditemukan di dalam arsip template.`);
   }
 
   console.log(`[exportRabToExcel] Mengisi volume ke sheet "${targetSheet.name}" (${sheetPath})...`);
@@ -196,6 +259,27 @@ export async function exportRabToExcel(
   }
   if (updatesByRow.has(1041) && updatesByRow.get(1040)?.g === undefined) {
     sheetXml = clearArrayChildCellInSheet(sheetXml, "G", 1040);
+  }
+
+  const cleanTitle = projectName.trim();
+  const escapedTitle = cleanTitle ? escapeXmlText(cleanTitle) : "";
+
+  if (escapedTitle) {
+    sheetXml = applyProjectTitleToSheetHeaders(sheetXml, "rab", escapedTitle);
+
+    const rekapPath = getWorksheetPath(sheetList, relsXml, "REKAP");
+    const rekapXml = rekapPath ? await zip.file(rekapPath)?.async("text") : undefined;
+    if (rekapPath && rekapXml) {
+      zip.file(rekapPath, applyProjectTitleToSheetHeaders(rekapXml, "rekap", escapedTitle));
+    }
+
+    for (const extraName of ["RAB Bongkar", "RAB Perbaikan"]) {
+      const extraPath = getWorksheetPath(sheetList, relsXml, extraName);
+      const extraXml = extraPath ? await zip.file(extraPath)?.async("text") : undefined;
+      if (extraPath && extraXml) {
+        zip.file(extraPath, applyProjectTitleToSheetHeaders(extraXml, "rab", escapedTitle));
+      }
+    }
   }
 
   // Perbarui file XML worksheet di dalam zip (semua file drawing, media, sheet lain TETAP 100% ASLI)
