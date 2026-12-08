@@ -964,7 +964,11 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
 
     let simbolType: VectorSymbolType = "kabel-rencana-tm";
     if (l.underbuildHost) {
-      simbolType = isExist ? "kabel-existing-tr" : "kabel-skutr-perluasan";
+      if (isExist) {
+        simbolType = jj.includes("TR") || jj.includes("SKUTR") ? "kabel-existing-tr" : "kabel-existing";
+      } else if (jj === "SKUTM") simbolType = "kabel-skutm";
+      else if (jj.includes("SKUTR")) simbolType = "kabel-skutr-perluasan";
+      else simbolType = "kabel-rencana-tm";
     } else if (isExist) {
       simbolType = jj.includes("TR") || jj.includes("SKUTR") ? "kabel-existing-tr" : "kabel-existing";
     } else if (jj === "SKUTM") simbolType = "kabel-skutm";
@@ -975,8 +979,8 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
 
     const desc = l.underbuildHost
       ? isExist
-        ? `Underbuild Existing SKUTR ${size}MM${ubCircuits > 1 ? ` (${ubCircuits}x)` : ""}`
-        : `Renc. Underbuild SKUTR ${size}MM${ubCircuits > 1 ? ` (${ubCircuits}x)` : ""}`
+        ? `Underbuild Existing ${jj} ${size}MM${ubCircuits > 1 ? ` (${ubCircuits}x)` : ""}`
+        : `Renc. Underbuild ${jj} ${size}MM${ubCircuits > 1 ? ` (${ubCircuits}x)` : ""}`
       : isExist
       ? `Konduktor Existing ${condName} ${size}MM`
       : `Renc. ${jj} ${condName} ${size}MM`;
@@ -1297,15 +1301,16 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
     const layerShift = sharedOverlapIdx > 0 ? (sharedOverlapIdx % 2 === 1 ? 0.55 : -0.55) : 0;
 
     if (isUbOverlay) {
-      const ubColor = isExist ? "#1e293b" : "#2563eb";
+      const ubColor = isExist ? "#1e293b" : lc;
       const sideSign = (l.offsetSide ?? 4) >= 0 ? 1 : -1;
       const ubCount = l.underbuildHost?.circuits ?? 1;
-      pushOffsetLine(pts, sideSign * 1.15, ubColor, 0.52, [1.8, 1.2]);
+      const ubDash: [number, number] | undefined = isDash ? [1.8, 1.2] : undefined;
+      pushOffsetLine(pts, sideSign * 1.15, ubColor, 0.52, ubDash);
       if (ubCount >= 2) {
-        pushOffsetLine(pts, sideSign * 1.85, ubColor, 0.45, [1.5, 1.0]);
+        pushOffsetLine(pts, sideSign * 1.85, ubColor, 0.45, isDash ? [1.5, 1.0] : undefined);
       }
       if (ubCount >= 3) {
-        pushOffsetLine(pts, sideSign * 2.55, ubColor, 0.42, [1.2, 0.9]);
+        pushOffsetLine(pts, sideSign * 2.55, ubColor, 0.42, isDash ? [1.2, 0.9] : undefined);
       }
     } else if (isKT) {
       pushOffsetLine(pts, layerShift, lc, 1.1);
@@ -1390,11 +1395,12 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
   // Kumpulkan label konstruksi & grounding layer Underbuild agar menempel bersih di tiang host
   const underbuildAtHostPole = new Map<
     string,
-    { code: string; isExisting: boolean; isStart: boolean; isGrounded: boolean }[]
+    { code: string; isExisting: boolean; isStart: boolean; isGrounded: boolean; isArrester: boolean }[]
   >();
   input.layers.forEach((l) => {
     if (!l.underbuildHost || !layerIdSet.has(l.underbuildHost.hostLayerId)) return;
     const isExistUb = l.statusJaringan === "Existing";
+    const isUbArrester = l.jenisJaringan.includes("SUTM") || l.jenisJaringan === "SKUTM";
     const step = l.underbuildHost.endPoleIdx >= l.underbuildHost.startPoleIdx ? 1 : -1;
     const ubGrounded = !isExistUb
       ? (l.poleData ? null : computeGroundedIndices(l.poles, l.poleTypes))
@@ -1410,7 +1416,7 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
       const isGrd = !isExistUb && Boolean(ubGrounded?.has(ui));
       const key = `${l.underbuildHost!.hostLayerId}-${hostIdx}`;
       const list = underbuildAtHostPole.get(key) || [];
-      list.push({ code, isExisting: isExistUb, isStart: ui === 0, isGrounded: isGrd });
+      list.push({ code, isExisting: isExistUb, isStart: ui === 0, isGrounded: isGrd, isArrester: isUbArrester });
       underbuildAtHostPole.set(key, list);
     });
   });
@@ -1465,13 +1471,14 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
 
       const ubOverlays = underbuildAtHostPole.get(`${l.id}-${idx}`) || [];
       const hasNewUbGrounding = ubOverlays.some((u) => !u.isExisting && u.isGrounded);
+      const hasNewUbArrester = ubOverlays.some((u) => !u.isExisting && u.isGrounded && u.isArrester);
       const hasNewUbStart = ubOverlays.some((u) => !u.isExisting && u.isStart);
 
       let groundingKind: VectorNodeItem["groundingKind"] | undefined;
       let groundingAngleDeg: number | undefined;
       const isGroundedPole = !poleIsExist && !isKT && (pd ? pd.isGrounded : Boolean(fallbackGrounded?.has(idx)));
       if (isGroundedPole || isSkutmTrm || hasNewUbGrounding) {
-        groundingKind = isArresterNet && (isGroundedPole || isSkutmTrm) ? "arrester" : "grounding";
+        groundingKind = (isArresterNet && (isGroundedPole || isSkutmTrm)) || hasNewUbArrester ? "arrester" : "grounding";
         const pA = idx > 0 ? projectedPoles[idx - 1] : pt;
         const pB = idx < projectedPoles.length - 1 ? projectedPoles[idx + 1] : pt;
         const dx = pB.x - pA.x;

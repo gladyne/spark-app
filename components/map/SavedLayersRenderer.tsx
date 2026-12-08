@@ -309,10 +309,11 @@ export default function SavedLayersRenderer({
 
   // Indeks peta Underbuild overlay yang menempel di tiang layer host
   const savedLayerIdSet = new Set(savedLayers.map(l => l.id));
-  const underbuildAtHostPole = new Map<string, { code: string; isExisting: boolean; isGrounded: boolean }[]>();
+  const underbuildAtHostPole = new Map<string, { code: string; isExisting: boolean; isGrounded: boolean; isArrester: boolean }[]>();
   savedLayers.forEach(ub => {
     if (!ub.underbuildHost || !savedLayerIdSet.has(ub.underbuildHost.hostLayerId)) return;
     const isUbExist = (ub.statusJaringan || "").toLowerCase().includes("exist");
+    const isUbArrester = ub.jenisJaringan.includes("SUTM") || ub.jenisJaringan === "SKUTM";
     const ubTypes = computePoleTypes(ub.poles, ub.jenisJaringan, ub.konstruksiOverrides ?? {}, new Set(), new Set());
     const ubGrd = !isUbExist ? computeGroundedIndices(ub.poles, ubTypes) : new Set<number>();
     const step = ub.underbuildHost.endPoleIdx >= ub.underbuildHost.startPoleIdx ? 1 : -1;
@@ -321,7 +322,7 @@ export default function SavedLayersRenderer({
       const code = ub.konstruksiOverrides?.[ui] || ubTypes[ui]?.short || (ui === 0 ? "FDE" : ui === ub.poles.length - 1 ? "BDL+DE" : "S");
       const key = `${ub.underbuildHost!.hostLayerId}-${hIdx}`;
       const arr = underbuildAtHostPole.get(key) || [];
-      arr.push({ code, isExisting: isUbExist, isGrounded: ubGrd.has(ui) });
+      arr.push({ code, isExisting: isUbExist, isGrounded: ubGrd.has(ui), isArrester: isUbArrester });
       underbuildAtHostPole.set(key, arr);
     });
   });
@@ -367,7 +368,9 @@ export default function SavedLayersRenderer({
             {isUbOverlay ? (
               (() => {
                 const isUbExist = (layer.statusJaringan || "").toLowerCase().includes("exist");
-                const ubColor = isUbExist ? "#1e293b" : "#2563eb";
+                const rawLc = getLayerColor(layer.jenisJaringan, isUbExist ? "Existing" : "Perluasan");
+                const ubColor = isUbExist ? "#1e293b" : (rawLc === "blue" ? "#2563eb" : rawLc);
+                const ubDash = layer.jenisJaringan.includes("SKUTR");
                 const sideM = (layer.offsetSide ?? 4) >= 0 ? 3.2 : -3.2;
                 const ubCount = layer.underbuildHost?.circuits ?? 1;
                 let lineA: [number, number][] = layer.line;
@@ -387,9 +390,9 @@ export default function SavedLayersRenderer({
                 }
                 return (
                   <>
-                    <Polyline positions={lineA} pathOptions={{ color: ubColor, weight: 4, opacity: 0.9, dashArray: "8,6" }} />
-                    {lineB && <Polyline positions={lineB} pathOptions={{ color: ubColor, weight: 3.5, opacity: 0.85, dashArray: "6,5" }} />}
-                    {lineC && <Polyline positions={lineC} pathOptions={{ color: ubColor, weight: 3, opacity: 0.8, dashArray: "4,4" }} />}
+                    <Polyline positions={lineA} pathOptions={{ color: ubColor, weight: 4, opacity: 0.9, dashArray: ubDash ? "8,6" : undefined }} />
+                    {lineB && <Polyline positions={lineB} pathOptions={{ color: ubColor, weight: 3.5, opacity: 0.85, dashArray: ubDash ? "6,5" : undefined }} />}
+                    {lineC && <Polyline positions={lineC} pathOptions={{ color: ubColor, weight: 3, opacity: 0.8, dashArray: ubDash ? "4,4" : undefined }} />}
                   </>
                 );
               })()
@@ -701,6 +704,7 @@ export default function SavedLayersRenderer({
               const garduHtml = gardu ? buildGarduSvg(gardu, sz, bd, poleStyle.isLast) : "";
               const isArresterLayer = layer.jenisJaringan.includes("SUTM") || isSkutm;
               const hasNewUbGrounding = ubOverlaysAtPole.some((u) => !u.isExisting && u.isGrounded);
+              const hasNewUbArrester = ubOverlaysAtPole.some((u) => !u.isExisting && u.isGrounded && u.isArrester);
               const isPoleGrounded = !isEffectiveExisting && !isKT && (isSkutmTerminasi || groundedSet.has(idx));
               const outwardAngleGrounding = poleBearing + (layer.offsetSide > 0 ? 90 : -90);
               const groundingOffset = sz / 2 + 9;
@@ -708,7 +712,7 @@ export default function SavedLayersRenderer({
                 ? `<div style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%) rotate(${outwardAngleGrounding}deg) translateY(-${groundingOffset}px); color: black; pointer-events: none; z-index: 5;"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="${lc}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="filter: drop-shadow(1px 1px 0px white);"><path d="M12 24v-6"/><path d="M8 18h8"/><path d="M8 14h8"/><path d="M12 14v-4"/><path d="M4 10h16"/><path d="M7 6h10"/><path d="M10 2h4"/></svg></div>`
                 : (isPoleGrounded || hasNewUbGrounding)
                 ? `<div style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%) rotate(${outwardAngleGrounding}deg) translateY(-${groundingOffset}px); color: black; pointer-events: none; z-index: 5;">${
-                    isArresterLayer && isPoleGrounded
+                    (isArresterLayer && isPoleGrounded) || hasNewUbArrester
                       ? `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="filter: drop-shadow(1px 1px 0px white);"><path d="M12 24v-6"/><path d="M8 18h8"/><path d="M8 14h8"/><path d="M12 14v-4"/><path d="M4 10h16"/><path d="M7 6h10"/><path d="M10 2h4"/></svg>`
                       : `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="filter: drop-shadow(1px 1px 0px white);"><path d="M12 24v-10"/><path d="M4 14h16"/><path d="M7 10h10"/><path d="M10 6h4"/></svg>`
                   }</div>`

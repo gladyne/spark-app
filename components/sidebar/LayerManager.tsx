@@ -131,9 +131,7 @@ export default function LayerManager({
     layer, isChild = false, isLastChild = false, isHighlighted = false,
   }: { layer: NetworkLayer; isChild?: boolean; isLastChild?: boolean; isHighlighted?: boolean }) => {
     const isUb = Boolean(layer.underbuildHost);
-    const dotColor = isUb
-      ? ((layer.statusJaringan || "").toLowerCase().includes("exist") ? "#1e293b" : "#2563eb")
-      : getSidebarDotColor(layer.jenisJaringan, layer.statusJaringan);
+    const dotColor = getSidebarDotColor(layer.jenisJaringan, layer.statusJaringan);
     const isKT = layer.jenisJaringan.startsWith("SK");
     const panjang = calcPanjang(layer.poles);
     const ubCircuits = layer.underbuildHost?.circuits ?? 1;

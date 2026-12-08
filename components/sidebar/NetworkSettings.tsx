@@ -15,7 +15,6 @@ const CONDUCTOR: Record<string, { tipe: string; ukuran: number[] }> = {
   "SKUTM":                         { tipe: "NFA2XSY-T",    ukuran: [70, 95, 150, 240] },
   "SKTM":                          { tipe: "NA2XSEYBY",    ukuran: [70, 95, 150, 240, 300] },
   "SKUTR":                         { tipe: "NFA2X-T",      ukuran: [35, 50, 70, 95] },
-  "Underbuild SKUTR":              { tipe: "NFA2X-T (Ikut Tiang)", ukuran: [35, 50, 70, 95] },
   "SKTR":                          { tipe: "NYFGbY",       ukuran: [70, 95, 120] },
 };
 
@@ -53,6 +52,8 @@ interface Props {
   isKabelTanah: boolean;
   kondukturUkuran: number;
   setKondukturUkuran: (v: number) => void;
+  isUnderbuildMode?: boolean;
+  onStatusSelectionChange?: (val: string) => void;
   isUnderbuildPickerActive?: boolean;
   onStartUnderbuildPicker?: () => void;
 }
@@ -67,12 +68,17 @@ export default function NetworkSettings({
   rabCategory = "AUTO", setRabCategory,
   offsetSide, setOffsetSide, isKabelTanah,
   kondukturUkuran, setKondukturUkuran,
+  isUnderbuildMode = false,
+  onStatusSelectionChange,
   isUnderbuildPickerActive = false,
   onStartUnderbuildPicker,
 }: Props) {
   const conductor = CONDUCTOR[jenisJaringan] ?? { tipe: "AAACS", ukuran: [70, 150, 240] };
   const isSutm = jenisJaringan.includes("SUTM");
-  const isUnderbuildOverlayMode = jenisJaringan === "Underbuild SKUTR";
+  const isUnderbuildOverlayMode = isUnderbuildMode && !isKabelTanah;
+  const statusSelectValue = isUnderbuildOverlayMode
+    ? (statusJaringan === "Existing" ? "UNDERBUILD_EXISTING" : "UNDERBUILD_BARU")
+    : statusJaringan;
 
   return (
     <div className="rounded-2xl overflow-hidden shadow-sm border border-slate-200/80">
@@ -111,7 +117,6 @@ export default function NetworkSettings({
                 </optgroup>
                 <optgroup label="Tegangan Rendah (JTR)">
                   <option value="SKUTR">SKUTR (LVTC Udara)</option>
-                  <option value="Underbuild SKUTR">Underbuild SKUTR (Ikut Tiang)</option>
                   <option value="SKTR">SKTR (Kabel Tanah)</option>
                 </optgroup>
                 <optgroup label="Kolaborasi JTM + JTR">
@@ -120,9 +125,22 @@ export default function NetworkSettings({
               </select>
             </Field>
             <Field>
-              <select className={selectCls} value={statusJaringan} onChange={e => setStatusJaringan(e.target.value)}>
+              <select
+                className={selectCls}
+                value={statusSelectValue}
+                onChange={e => {
+                  if (onStatusSelectionChange) onStatusSelectionChange(e.target.value);
+                  else setStatusJaringan(e.target.value);
+                }}
+              >
                 <option value="Perluasan">Perluasan (RAB)</option>
                 <option value="Existing">Existing</option>
+                {!isKabelTanah && (
+                  <optgroup label="Underbuild (Ikut Tiang)">
+                    <option value="UNDERBUILD_BARU">Underbuild Baru (RAB)</option>
+                    <option value="UNDERBUILD_EXISTING">Underbuild Existing</option>
+                  </optgroup>
+                )}
               </select>
             </Field>
           </FieldRow>
@@ -178,9 +196,9 @@ export default function NetworkSettings({
           <div className="rounded-xl bg-gradient-to-br from-blue-50 to-indigo-50 border border-blue-200 p-3 space-y-2">
             <div className="flex items-start justify-between gap-2">
               <div className="text-[11px] text-blue-900 leading-snug">
-                <p className="font-bold text-blue-950">🔌 Underbuild Mengikuti Tiang Tergambar</p>
+                <p className="font-bold text-blue-950">🔌 Underbuild ({jenisJaringan}) — Tanpa Tiang Baru</p>
                 <p className="text-[10px] text-blue-700 mt-0.5">
-                  Biru putus-putus untuk <b>Baru (Perluasan)</b>, Hitam putus-putus untuk <b>Existing</b>.
+                  Opsi tiang otomatis disembunyikan karena mengikuti rentang tiang yang sudah tergambar.
                 </p>
               </div>
             </div>

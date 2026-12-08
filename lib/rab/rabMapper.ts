@@ -269,6 +269,7 @@ export function calculateRabVolumes(
     if (roundedMeters > 0) {
       const konduktorSize = layer.kondukturUkuran || (isJtmBase ? 70 : 70);
       const isAaacs = layer.konduktorJenis === "AAAC/S" || (!layer.konduktorJenis && layer.jenisJaringan.includes("SUTM"));
+      const tmCircuitMult = layer.underbuildHost?.circuits ?? 1;
 
       // 2a. SUTM Konduktor
       if (layer.jenisJaringan.includes("SUTM")) {
@@ -290,7 +291,7 @@ export function calculateRabVolumes(
           else if (konduktorSize <= 150) condRow = 52;
           else condRow = 53;
         }
-        addVolume(condRow, roundedMeters, "JTM", `Panjang SUTM "${layer.label}"`);
+        addVolume(condRow, roundedMeters * tmCircuitMult, "JTM", `Panjang SUTM "${layer.label}"`);
       }
 
       // 2b. SKUTM (MVTIC NFA2XSY-T)
@@ -300,7 +301,7 @@ export function calculateRabVolumes(
         else if (konduktorSize <= 95) skutRow = 61;
         else if (konduktorSize <= 150) skutRow = 62;
         else skutRow = 63;
-        addVolume(skutRow, roundedMeters, "JTM", `Panjang SKUTM "${layer.label}"`);
+        addVolume(skutRow, roundedMeters * tmCircuitMult, "JTM", `Panjang SKUTM "${layer.label}"`);
       }
 
       // 2c. SKTM (NA2XSEYBY Kabel Tanah TM)
@@ -624,6 +625,8 @@ export function calculateRabVolumes(
         const isGrounded = groundedSet.has(i);
         const kCode = layer.konstruksiOverrides?.[i] || poleTypes[i]?.short || "";
 
+        const tmCircuitMult = layer.underbuildHost?.circuits ?? 1;
+
         if (layer.jenisJaringan.includes("SUTM") && spec.supportsJtm) {
           const jtmCode =
             jtmOverrides[i] ||
@@ -632,22 +635,22 @@ export function calculateRabVolumes(
 
           if (jtmCode === "A1") {
             const a1Row = pMat === "Beton" ? 625 : (pHeight >= 14 ? 626 : pHeight === 13 ? 627 : 628);
-            addVolume(a1Row, 1, "JTM", `Cross Arm Type A1 Tiang #${i + 1}`);
-            addVolume(isoTumpuRow, 3, "JTM", `Isolator Tumpu 20 kV Tiang #${i + 1}`);
+            addVolume(a1Row, tmCircuitMult, "JTM", `Cross Arm Type A1 Tiang #${i + 1}`);
+            addVolume(isoTumpuRow, 3 * tmCircuitMult, "JTM", `Isolator Tumpu 20 kV Tiang #${i + 1}`);
           } else if (jtmCode === "A2") {
             const a2Row = pMat === "Beton" ? 635 : (pHeight >= 14 ? 636 : pHeight === 13 ? 637 : 638);
-            addVolume(a2Row, 1, "JTM", `Cross Arm Type A2 Tiang #${i + 1}`);
-            addVolume(isoTarikRow, 3, "JTM", `Isolator Tarik 20 kV Tiang #${i + 1}`);
+            addVolume(a2Row, tmCircuitMult, "JTM", `Cross Arm Type A2 Tiang #${i + 1}`);
+            addVolume(isoTarikRow, 3 * tmCircuitMult, "JTM", `Isolator Tarik 20 kV Tiang #${i + 1}`);
           } else if (jtmCode.includes("A3")) {
             const a3Row = pMat === "Beton" ? 640 : (pHeight >= 14 ? 641 : pHeight === 13 ? 642 : 643);
-            const multiplier = jtmCode === "2xA3" ? 2 : 1;
+            const multiplier = (jtmCode === "2xA3" ? 2 : 1) * tmCircuitMult;
             addVolume(a3Row, multiplier, "JTM", `Cross Arm Type ${jtmCode} Tiang #${i + 1}`);
             addVolume(isoTarikRow, 3 * multiplier, "JTM", `Isolator Tarik 20 kV Tiang #${i + 1}`);
             jtmTapArmedPoles.add(i);
           } else if (jtmCode.includes("B3")) {
             const b3Row = pMat === "Beton" ? 645 : (pHeight >= 14 ? 646 : pHeight === 13 ? 647 : 648);
-            addVolume(b3Row, 1, "JTM", `Cross Arm Type B3 Tiang #${i + 1}`);
-            addVolume(isoTarikRow, 6, "JTM", `Isolator Tarik 20 kV Tiang #${i + 1}`);
+            addVolume(b3Row, tmCircuitMult, "JTM", `Cross Arm Type B3 Tiang #${i + 1}`);
+            addVolume(isoTarikRow, 6 * tmCircuitMult, "JTM", `Isolator Tarik 20 kV Tiang #${i + 1}`);
             jtmTapArmedPoles.add(i);
           }
 
@@ -662,15 +665,15 @@ export function calculateRabVolumes(
         } else if (layer.jenisJaringan === "SKUTM" && spec.supportsJtm) {
           const skutCode = kCode || "S";
           if (skutCode === "2xTrm") {
-            addVolume(getSkutmAssemblyRow("deadend", konduktorSize, pMat, pHeight, pDaN), 2, "JTM", `Dead End Assembly MVTIC (2x) Tiang #${i + 1}`);
-            addVolume(konduktorSize <= 120 ? 992 : 993, 2, "JTM", `Terminating Outdoor MVTIC (2x) Tiang #${i + 1}`);
+            addVolume(getSkutmAssemblyRow("deadend", konduktorSize, pMat, pHeight, pDaN), 2 * tmCircuitMult, "JTM", `Dead End Assembly MVTIC (2x) Tiang #${i + 1}`);
+            addVolume(konduktorSize <= 120 ? 992 : 993, 2 * tmCircuitMult, "JTM", `Terminating Outdoor MVTIC (2x) Tiang #${i + 1}`);
           } else if (skutCode === "Trm") {
-            addVolume(getSkutmAssemblyRow("deadend", konduktorSize, pMat, pHeight, pDaN), 1, "JTM", `Dead End Assembly MVTIC Tiang #${i + 1}`);
-            addVolume(konduktorSize <= 120 ? 992 : 993, 1, "JTM", `Terminating Outdoor MVTIC Tiang #${i + 1}`);
+            addVolume(getSkutmAssemblyRow("deadend", konduktorSize, pMat, pHeight, pDaN), tmCircuitMult, "JTM", `Dead End Assembly MVTIC Tiang #${i + 1}`);
+            addVolume(konduktorSize <= 120 ? 992 : 993, tmCircuitMult, "JTM", `Terminating Outdoor MVTIC Tiang #${i + 1}`);
           } else if (skutCode === "LA") {
-            addVolume(getSkutmAssemblyRow("la", konduktorSize, pMat, pHeight, pDaN), 1, "JTM", `Large Angle Assembly MVTIC Tiang #${i + 1}`);
+            addVolume(getSkutmAssemblyRow("la", konduktorSize, pMat, pHeight, pDaN), tmCircuitMult, "JTM", `Large Angle Assembly MVTIC Tiang #${i + 1}`);
           } else {
-            addVolume(getSkutmAssemblyRow("suspension", konduktorSize, pMat, pHeight, pDaN), 1, "JTM", `Suspension Assembly MVTIC Tiang #${i + 1}`);
+            addVolume(getSkutmAssemblyRow("suspension", konduktorSize, pMat, pHeight, pDaN), tmCircuitMult, "JTM", `Suspension Assembly MVTIC Tiang #${i + 1}`);
           }
 
           if (!hasGardu && isGrounded) {

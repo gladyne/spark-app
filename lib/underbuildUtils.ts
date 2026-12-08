@@ -74,12 +74,23 @@ export function sliceHostSpanGeometry(
   return { poles, line, lengthM };
 }
 
+export function isJtmNetworkType(jenisJaringan: string): boolean {
+  return jenisJaringan.includes("SUTM") || jenisJaringan === "SKUTM" || jenisJaringan === "SKTM";
+}
+
+export function isJtrNetworkType(jenisJaringan: string): boolean {
+  return jenisJaringan.includes("SKUTR") || jenisJaringan.includes("Underbuild") || jenisJaringan === "SKTR";
+}
+
 export interface UnderbuildRangeCapacity {
   maxJtrAllowed: number;
   maxTmAllowed: number;
   maxExistingJtr: number;
   maxExistingTm: number;
   remainingJtrSlots: number;
+  remainingTmSlots: number;
+  /** Sisa slot sirkuit yang valid untuk jenis jaringan Underbuild yang dipilih. */
+  remainingSlotsForSelected: number;
   bottleneckPoleIdx: number;
   bottleneckSpecLabel: string;
   ruleSummary: string;
@@ -88,20 +99,24 @@ export interface UnderbuildRangeCapacity {
 /**
  * Menghitung kapasitas jaringan maksimal per tiang pada rentang host [fromIdx..toIdx]:
  * - Tiang min. 12m (TM): maksimal 3 jaringan TM dan 3 JTR
- * - Tiang TR 9m / 200 daN (atau >= 200 daN < 12m): maksimal 3 jaringan JTR
- * - Tiang TR 9m / 100 daN (atau < 200 daN < 12m): maksimal 2 jaringan JTR
+ * - Tiang TR 9m / 200 daN (atau >= 200 daN < 12m): maksimal 3 jaringan JTR (0 TM)
+ * - Tiang TR 9m / 100 daN (atau < 200 daN < 12m): maksimal 2 jaringan JTR (0 TM)
  */
 export function computeUnderbuildCapacityForRange(
   hostLayer: Pick<
     NetworkLayer,
     "id" | "jenisJaringan" | "poles" | "tinggiTiang" | "kekuatanTiang" | "sisipPoles"
   >,
-  allLayers: Pick<NetworkLayer, "id" | "underbuildHost">[],
+  allLayers: Pick<NetworkLayer, "id" | "jenisJaringan" | "underbuildHost">[],
   fromIdx: number,
   toIdx: number,
+  targetUnderbuildJenis = "SKUTR",
   excludeUnderbuildLayerId?: number
 ): UnderbuildRangeCapacity {
   const n = hostLayer.poles.length;
+  const needsTm = isJtmNetworkType(targetUnderbuildJenis);
+  const needsJtr = isJtrNetworkType(targetUnderbuildJenis) || !needsTm;
+
   if (n === 0) {
     return {
       maxJtrAllowed: 3,
@@ -109,6 +124,8 @@ export function computeUnderbuildCapacityForRange(
       maxExistingJtr: 0,
       maxExistingTm: 0,
       remainingJtrSlots: 3,
+      remainingTmSlots: 0,
+      remainingSlotsForSelected: needsTm ? 0 : 3,
       bottleneckPoleIdx: 0,
       bottleneckSpecLabel: "-",
       ruleSummary: "Belum ada data tiang.",
@@ -119,8 +136,8 @@ export function computeUnderbuildCapacityForRange(
   const hi = Math.max(0, Math.min(n - 1, Math.max(fromIdx, toIdx)));
 
   const jj = hostLayer.jenisJaringan || "";
-  const isSutmOrSkutm = jj.includes("SUTM") || jj === "SKUTM";
-  const baseHostTm = isSutmOrSkutm ? 1 : 0;
+  const hostHasTm = isJtmNetworkType(jj);
+  const baseHostTm = hostHasTm ? 1 : 0;
   let baseHostJtr = 0;
   if (jj === "SUTM + SKUTR" || jj === "SUTM Underbuild (2 Jaringan)") baseHostJtr = 1;
   else if (jj === "SUTM Underbuild (3 Jaringan)") baseHostJtr = 2;
@@ -133,23 +150,25 @@ export function computeUnderbuildCapacityForRange(
       l.underbuildHost.hostLayerId === hostLayer.id
   );
 
-  let worstRemaining = Infinity;
+  let worstForTarget = Infinity;
   let bottleneckPoleIdx = lo;
   let bottleneckMaxJtr = 3;
   let bottleneckMaxTm = 3;
   let bottleneckUsedJtr = 0;
   let bottleneckUsedTm = 0;
+  let bottleneckRemJtr = 3;
+  let bottleneckRemTm = 3;
   let bottleneckSpecLabel = "";
   let bottleneckRuleSummary = "";
 
   for (let pi = lo; pi <= hi; pi++) {
     const sisip = hostLayer.sisipPoles?.[pi];
-    const pHeight = sisip ? sisip.tinggi : hostLayer.tinggiTiang || (isSutmOrSkutm ? 12 : 9);
+    const pHeight = sisip ? sisip.tinggi : hostLayer.tinggiTiang || (hostHasTm ? 12 : 9);
     const pDaN = sisip ? sisip.kekuatan : hostLayer.kekuatanTiang || (pHeight >= 12 ? 350 : 200);
 
     let maxJtr = 2;
     let maxTm = 0;
-    let ruleDesc = `Tiang ${pHeight}/${pDaN} (maks 2 JTR)`;
+    let ruleDesc = `Tiang TR ${pHeight}/${pDaN} daN: maks 2 JTR`;
     if (pHeight >= 12) {
       maxJtr = 3;
       maxTm = 3;
@@ -157,36 +176,48 @@ export function computeUnderbuildCapacityForRange(
     } else if (pHeight >= 9 && pDaN >= 200) {
       maxJtr = 3;
       maxTm = 0;
-      ruleDesc = `Tiang TR ${pHeight}/200 daN: maks 3 JTR`;
+      ruleDesc = `Tiang TR ${pHeight}/200 daN: maks 3 JTR (TM butuh min. 12m)`;
     } else {
       maxJtr = 2;
       maxTm = 0;
-      ruleDesc = `Tiang TR ${pHeight}/${pDaN} daN: maks 2 JTR`;
+      ruleDesc = `Tiang TR ${pHeight}/${pDaN} daN: maks 2 JTR (TM butuh min. 12m)`;
     }
 
     let usedJtr = baseHostJtr;
+    let usedTm = sisip && sisip.isJtmSupport === false ? 0 : baseHostTm;
     for (const ub of overlayLayers) {
       const ref = ub.underbuildHost!;
       const uLo = Math.min(ref.startPoleIdx, ref.endPoleIdx);
       const uHi = Math.max(ref.startPoleIdx, ref.endPoleIdx);
       if (pi >= uLo && pi <= uHi) {
-        usedJtr += ref.circuits || 1;
+        const cnt = ref.circuits || 1;
+        const ubJ = ub.jenisJaringan || "SKUTR";
+        if (isJtmNetworkType(ubJ)) usedTm += cnt;
+        if (isJtrNetworkType(ubJ) || !isJtmNetworkType(ubJ)) usedJtr += cnt;
       }
     }
 
-    const usedTm = sisip && sisip.isJtmSupport === false ? 0 : baseHostTm;
-    const rem = Math.max(0, maxJtr - usedJtr);
+    const remJtr = Math.max(0, maxJtr - usedJtr);
+    const remTm = Math.max(0, maxTm - usedTm);
+    const remForTarget =
+      needsTm && needsJtr
+        ? Math.min(remTm, remJtr)
+        : needsTm
+        ? remTm
+        : remJtr;
 
     if (
-      rem < worstRemaining ||
-      (rem === worstRemaining && maxJtr < bottleneckMaxJtr)
+      remForTarget < worstForTarget ||
+      (remForTarget === worstForTarget && maxJtr < bottleneckMaxJtr)
     ) {
-      worstRemaining = rem;
+      worstForTarget = remForTarget;
       bottleneckPoleIdx = pi;
       bottleneckMaxJtr = maxJtr;
       bottleneckMaxTm = maxTm;
       bottleneckUsedJtr = usedJtr;
       bottleneckUsedTm = usedTm;
+      bottleneckRemJtr = remJtr;
+      bottleneckRemTm = remTm;
       bottleneckSpecLabel = `${pHeight}m / ${pDaN} daN`;
       bottleneckRuleSummary = ruleDesc;
     }
@@ -197,7 +228,9 @@ export function computeUnderbuildCapacityForRange(
     maxTmAllowed: bottleneckMaxTm,
     maxExistingJtr: bottleneckUsedJtr,
     maxExistingTm: bottleneckUsedTm,
-    remainingJtrSlots: worstRemaining === Infinity ? 0 : worstRemaining,
+    remainingJtrSlots: bottleneckRemJtr,
+    remainingTmSlots: bottleneckRemTm,
+    remainingSlotsForSelected: worstForTarget === Infinity ? 0 : worstForTarget,
     bottleneckPoleIdx,
     bottleneckSpecLabel,
     ruleSummary: bottleneckRuleSummary,
@@ -212,15 +245,18 @@ export interface BuildUnderbuildLayerParams {
   >;
   startPoleIdx: number;
   endPoleIdx: number;
+  jenisJaringan: string;
   statusJaringan: "Perluasan" | "Existing";
+  kondukturJenis?: "AAAC" | "AAAC/S";
   kondukturUkuran: number;
   circuits: 1 | 2 | 3;
   offsetSide: number;
+  rabCategory?: "JTM" | "GARDU" | "JTR";
   label?: string;
 }
 
 /**
- * Membentuk NetworkLayer khusus Underbuild SKUTR yang menumpang pada rentang tiang layer host.
+ * Membentuk NetworkLayer khusus Underbuild (bisa SUTM, SKUTM, SKUTR, dll.) yang menumpang pada rentang tiang host.
  */
 export function buildUnderbuildLayer(params: BuildUnderbuildLayerParams): NetworkLayer {
   const geom = sliceHostSpanGeometry(
@@ -231,21 +267,27 @@ export function buildUnderbuildLayer(params: BuildUnderbuildLayerParams): Networ
   );
   const tStart = params.startPoleIdx + 1;
   const tEnd = params.endPoleIdx + 1;
-  const defaultLabel = `Underbuild SKUTR (${params.hostLayer.label} T${tStart}–T${tEnd})`;
+  const jenis = params.jenisJaringan || "SKUTR";
+  const defaultLabel = `Underbuild ${jenis} (${params.hostLayer.label} T${tStart}–T${tEnd})`;
+  const isJtm = isJtmNetworkType(jenis);
+  const isJtr = isJtrNetworkType(jenis);
+  const resolvedRabCat =
+    params.rabCategory ?? (isJtm && !isJtr ? "JTM" : isJtr && !isJtm ? "JTR" : undefined);
 
   return {
     id: params.id,
     label: (params.label || "").trim() || defaultLabel,
     poles: geom.poles,
     line: geom.line,
-    jenisJaringan: "SKUTR",
+    jenisJaringan: jenis,
     statusJaringan: params.statusJaringan,
     offsetSide: params.offsetSide,
-    jarakGawang: params.hostLayer.jarakGawang || 40,
-    tinggiTiang: params.hostLayer.tinggiTiang || 9,
+    jarakGawang: params.hostLayer.jarakGawang || (isJtm ? 50 : 40),
+    tinggiTiang: params.hostLayer.tinggiTiang || (isJtm ? 12 : 9),
     materialTiang: params.hostLayer.materialTiang || "Beton",
-    kekuatanTiang: params.hostLayer.kekuatanTiang || 200,
-    rabCategory: "JTR",
+    kekuatanTiang: params.hostLayer.kekuatanTiang || (isJtm ? 350 : 200),
+    konduktorJenis: params.kondukturJenis,
+    rabCategory: resolvedRabCat,
     kondukturUkuran: params.kondukturUkuran,
     gardus: {},
     schoors: {},

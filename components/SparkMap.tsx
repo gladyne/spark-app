@@ -296,7 +296,9 @@ interface UnderbuildModalRequest {
   hostLine: [number, number][];
   initialStartIdx: number;
   initialEndIdx: number;
+  initialJenisJaringan?: string;
   initialStatus?: "Perluasan" | "Existing";
+  initialKonduktorJenis?: "AAAC" | "AAAC/S";
   initialUkuran?: number;
   initialCircuits?: 1 | 2 | 3;
   initialOffsetSide?: number;
@@ -573,6 +575,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
 
   // ─── Edit modes ───────────────────────────────────────────────────────────
   const [editMode, setEditMode] = useState<"insert" | "delete" | "gardu" | "schoor" | "konstruksi" | "note" | "underbuild" | null>(null);
+  const [isUnderbuildMode, setIsUnderbuildMode] = useState(false);
   const [underbuildStartPole, setUnderbuildStartPole] = useState<{ layerId: number; poleIdx: number; label: string } | null>(null);
   const [underbuildModalReq, setUnderbuildModalReq] = useState<UnderbuildModalRequest | null>(null);
   const [underbuildNotif, setUnderbuildNotif] = useState<string | null>(null);
@@ -903,7 +906,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
       setJarakGawang(prev => prev < 100 ? 500 : prev);
       return;
     }
-    if (jenisJaringan === "Underbuild SKUTR") {
+    if (isUnderbuildMode) {
       setOffsetSide(prev => (prev === 0 ? 4 : prev));
       return;
     }
@@ -2576,10 +2579,10 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     showUnderbuildToast("🔌 Silahkan pilih rentang jaringan yang akan underbuild", 4500);
   }, [savedLayers, poles.length, isKabelTanah, showUnderbuildToast]);
 
-  const handleJenisJaringanChange = (nextJenis: string) => {
-    if (nextJenis === "Underbuild SKUTR") {
+  const handleStatusSelectionChange = (val: string) => {
+    if (val === "UNDERBUILD_BARU" || val === "UNDERBUILD_EXISTING") {
       let layersForCheck = savedLayers;
-      if (poles.length >= 2 && jenisJaringan !== "Underbuild SKUTR") {
+      if (poles.length >= 2) {
         commitHistory(`Simpan "${saveName || jenisJaringan}" sebelum Underbuild`);
         const snap = buildCommittedDraftSnapshot();
         layersForCheck = snap.nextLayers;
@@ -2588,15 +2591,29 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
         if (activeEditLayerId === null) setLayerCounter(c => c + 1);
         resetDraftWorkspace();
       }
-      setJenisJaringan("Underbuild SKUTR");
-      if (![35, 50, 70, 95].includes(kondukturUkuran)) setKondukturUkuran(70);
+      setStatusJaringan(val === "UNDERBUILD_BARU" ? "Perluasan" : "Existing");
+      setIsUnderbuildMode(true);
       activateUnderbuildMode(layersForCheck);
       return;
     }
-    setJenisJaringan(nextJenis);
+
+    setIsUnderbuildMode(false);
+    setStatusJaringan(val);
     if (editMode === "underbuild") {
       setEditMode(null);
       setUnderbuildStartPole(null);
+    }
+  };
+
+  const handleJenisJaringanChange = (nextJenis: string) => {
+    setJenisJaringan(nextJenis);
+    const nextIsKt = nextJenis === "SKTM" || nextJenis === "SKTR";
+    if (nextIsKt && isUnderbuildMode) {
+      setIsUnderbuildMode(false);
+      if (editMode === "underbuild") {
+        setEditMode(null);
+        setUnderbuildStartPole(null);
+      }
     }
   };
 
@@ -2635,7 +2652,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     }
 
     const defaultStatus: "Perluasan" | "Existing" = statusJaringan === "Existing" ? "Existing" : "Perluasan";
-    const defaultSize = [35, 50, 70, 95].includes(kondukturUkuran) ? kondukturUkuran : 70;
+    const defaultSize = kondukturUkuran || 70;
 
     setUnderbuildModalReq({
       mode: "create",
@@ -2650,12 +2667,14 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
       hostLine: candidateHost.line.length >= 2 ? candidateHost.line : candidateHost.poles,
       initialStartIdx: underbuildStartPole.poleIdx,
       initialEndIdx: poleIdx,
+      initialJenisJaringan: isKabelTanah ? "SKUTR" : jenisJaringan,
       initialStatus: defaultStatus,
+      initialKonduktorJenis: konduktorJenis,
       initialUkuran: defaultSize,
       initialOffsetSide: offsetSide,
     });
     setUnderbuildStartPole(null);
-  }, [savedLayers, poles, line, activeEditLayerId, saveName, statusJaringan, jenisJaringan, tinggiTiang, kekuatanTiang, sisipPoles, kondukturUkuran, offsetSide, underbuildStartPole]);
+  }, [savedLayers, poles, line, activeEditLayerId, saveName, statusJaringan, jenisJaringan, isKabelTanah, tinggiTiang, kekuatanTiang, sisipPoles, konduktorJenis, kondukturUkuran, offsetSide, underbuildStartPole]);
 
   const handleOpenEditUnderbuild = useCallback((ubLayer: NetworkLayer) => {
     const host = savedLayers.find(l => l.id === ubLayer.underbuildHost?.hostLayerId);
@@ -2679,7 +2698,9 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
       hostLine,
       initialStartIdx: startIdx,
       initialEndIdx: endIdx,
+      initialJenisJaringan: ubLayer.jenisJaringan || "SKUTR",
       initialStatus: (ubLayer.statusJaringan || "").toLowerCase().includes("exist") ? "Existing" : "Perluasan",
+      initialKonduktorJenis: ubLayer.konduktorJenis ?? "AAAC/S",
       initialUkuran: ubLayer.kondukturUkuran || 70,
       initialCircuits: (ubLayer.underbuildHost?.circuits ?? 1) as 1 | 2 | 3,
       initialOffsetSide: ubLayer.offsetSide ?? 4,
@@ -2702,7 +2723,9 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
               label: data.label,
               poles: geom.poles,
               line: geom.line,
+              jenisJaringan: data.jenisJaringan,
               statusJaringan: data.statusJaringan,
+              kondukturJenis: data.kondukturJenis,
               kondukturUkuran: data.kondukturUkuran,
               offsetSide: data.offsetSide,
               underbuildHost: l.underbuildHost
@@ -2715,7 +2738,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
       return;
     }
 
-    commitHistory(`Sisip Underbuild ${data.statusJaringan} (${req.hostLabel})`);
+    commitHistory(`Sisip Underbuild ${data.jenisJaringan} ${data.statusJaringan} (${req.hostLabel})`);
     let baseLayers = savedLayers;
     let baseJunctions = junctions;
     let resolvedHostLayer = savedLayers.find(l => l.id === req.hostLayerId);
@@ -2741,7 +2764,9 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
       hostLayer: resolvedHostLayer,
       startPoleIdx: data.startPoleIdx,
       endPoleIdx: data.endPoleIdx,
+      jenisJaringan: data.jenisJaringan,
       statusJaringan: data.statusJaringan,
+      kondukturJenis: data.kondukturJenis,
       kondukturUkuran: data.kondukturUkuran,
       circuits: data.circuits,
       offsetSide: data.offsetSide,
@@ -4339,6 +4364,8 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
           offsetSide={offsetSide} setOffsetSide={setOffsetSide}
           isKabelTanah={isKabelTanah}
           kondukturUkuran={kondukturUkuran} setKondukturUkuran={setKondukturUkuran}
+          isUnderbuildMode={isUnderbuildMode}
+          onStatusSelectionChange={handleStatusSelectionChange}
           isUnderbuildPickerActive={editMode === "underbuild"}
           onStartUnderbuildPicker={() => activateUnderbuildMode(savedLayers)}
         />
@@ -4351,7 +4378,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
           endCoord={endPos}
           snapStart={snapStart}
           snapEnd={snapEnd}
-          isUnderbuildSelected={jenisJaringan === "Underbuild SKUTR"}
+          isUnderbuildSelected={isUnderbuildMode}
           onPickUnderbuildSpan={() => activateUnderbuildMode(savedLayers)}
           onSetStart={() => { setMode("start"); setEditMode(null); }}
           onSetEnd={() => {
@@ -4588,7 +4615,9 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
           allSavedLayers={savedLayers}
           initialStartIdx={underbuildModalReq.initialStartIdx}
           initialEndIdx={underbuildModalReq.initialEndIdx}
+          initialJenisJaringan={underbuildModalReq.initialJenisJaringan}
           initialStatus={underbuildModalReq.initialStatus}
+          initialKonduktorJenis={underbuildModalReq.initialKonduktorJenis}
           initialUkuran={underbuildModalReq.initialUkuran}
           initialCircuits={underbuildModalReq.initialCircuits}
           initialOffsetSide={underbuildModalReq.initialOffsetSide}

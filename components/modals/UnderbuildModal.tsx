@@ -1,13 +1,20 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { computeUnderbuildCapacityForRange, sliceHostSpanGeometry } from "../../lib/underbuildUtils";
+import {
+  computeUnderbuildCapacityForRange,
+  isJtmNetworkType,
+  isJtrNetworkType,
+  sliceHostSpanGeometry,
+} from "../../lib/underbuildUtils";
 import type { NetworkLayer, SisipPoleConfig } from "../../types/spark";
 
 export interface UnderbuildModalSubmit {
   startPoleIdx: number;
   endPoleIdx: number;
+  jenisJaringan: string;
   statusJaringan: "Perluasan" | "Existing";
+  kondukturJenis?: "AAAC" | "AAAC/S";
   kondukturUkuran: number;
   circuits: 1 | 2 | 3;
   offsetSide: number;
@@ -29,7 +36,9 @@ interface UnderbuildModalProps {
   allSavedLayers: NetworkLayer[];
   initialStartIdx: number;
   initialEndIdx: number;
+  initialJenisJaringan?: string;
   initialStatus?: "Perluasan" | "Existing";
+  initialKonduktorJenis?: "AAAC" | "AAAC/S";
   initialUkuran?: number;
   initialCircuits?: 1 | 2 | 3;
   initialOffsetSide?: number;
@@ -38,7 +47,19 @@ interface UnderbuildModalProps {
   onCancel: () => void;
 }
 
-const KABEL_SIZES = [35, 50, 70, 95];
+const UNDERBUILD_NETWORK_OPTIONS = [
+  { value: "SKUTR", label: "SKUTR (LVTC Udara)" },
+  { value: "SUTM", label: "SUTM (Saluran Udara TM)" },
+  { value: "SKUTM", label: "SKUTM (MVTIC TM)" },
+  { value: "SUTM + SKUTR", label: "SUTM + SKUTR (TM + TR)" },
+];
+
+function getValidSizesForJenis(jenis: string): number[] {
+  if (jenis === "SKUTM") return [70, 95, 150, 240];
+  if (jenis.includes("SUTM") && !jenis.includes("SKUTR")) return [35, 50, 70, 95, 120, 150, 240];
+  if (jenis.includes("SUTM")) return [50, 70, 95, 120, 150, 240];
+  return [35, 50, 70, 95];
+}
 
 export default function UnderbuildModal({
   mode,
@@ -55,7 +76,9 @@ export default function UnderbuildModal({
   allSavedLayers,
   initialStartIdx,
   initialEndIdx,
+  initialJenisJaringan = "SKUTR",
   initialStatus = "Perluasan",
+  initialKonduktorJenis = "AAAC/S",
   initialUkuran = 70,
   initialCircuits = 1,
   initialOffsetSide = 4,
@@ -65,11 +88,18 @@ export default function UnderbuildModal({
 }: UnderbuildModalProps) {
   const [startIdx, setStartIdx] = useState<number>(initialStartIdx);
   const [endIdx, setEndIdx] = useState<number>(initialEndIdx);
+  const [jenisJaringan, setJenisJaringan] = useState<string>(initialJenisJaringan);
   const [statusJaringan, setStatusJaringan] = useState<"Perluasan" | "Existing">(initialStatus);
+  const [kondukturJenis, setKondukturJenis] = useState<"AAAC" | "AAAC/S">(initialKonduktorJenis);
   const [kondukturUkuran, setKondukturUkuran] = useState<number>(initialUkuran);
   const [circuits, setCircuits] = useState<1 | 2 | 3>(initialCircuits);
   const [offsetSide, setOffsetSide] = useState<number>(initialOffsetSide >= 0 ? 4 : -4);
   const [customLabel, setCustomLabel] = useState<string>(initialLabel);
+
+  const isJtmSelected = isJtmNetworkType(jenisJaringan);
+  const isJtrSelected = isJtrNetworkType(jenisJaringan);
+  const validSizes = useMemo(() => getValidSizesForJenis(jenisJaringan), [jenisJaringan]);
+  const effectiveUkuran = validSizes.includes(kondukturUkuran) ? kondukturUkuran : validSizes[0] ?? 70;
 
   const validSpan = startIdx !== endIdx && hostPoles.length >= 2;
   const geom = useMemo(
@@ -84,13 +114,14 @@ export default function UnderbuildModal({
           id: hostLayerId,
           jenisJaringan: hostJenisJaringan,
           poles: hostPoles,
-          tinggiTiang: hostTinggiTiang || (hostJenisJaringan.includes("SKUTR") ? 9 : 12),
+          tinggiTiang: hostTinggiTiang || (isJtmNetworkType(hostJenisJaringan) ? 12 : 9),
           kekuatanTiang: hostKekuatanTiang,
           sisipPoles: hostSisipPoles,
         },
         allSavedLayers,
         startIdx,
         endIdx,
+        jenisJaringan,
         editLayerId
       ),
     [
@@ -103,21 +134,23 @@ export default function UnderbuildModal({
       allSavedLayers,
       startIdx,
       endIdx,
+      jenisJaringan,
       editLayerId,
     ]
   );
 
   const effectiveCircuits: 1 | 2 | 3 =
-    capacity.remainingJtrSlots <= 0
+    capacity.remainingSlotsForSelected <= 0
       ? circuits
-      : (Math.min(circuits, capacity.remainingJtrSlots) as 1 | 2 | 3);
+      : (Math.min(circuits, capacity.remainingSlotsForSelected) as 1 | 2 | 3);
 
-  const exceedsCapacity = capacity.remainingJtrSlots <= 0 || effectiveCircuits > capacity.remainingJtrSlots;
+  const exceedsCapacity =
+    capacity.remainingSlotsForSelected <= 0 || effectiveCircuits > capacity.remainingSlotsForSelected;
   const canSubmit = validSpan && !exceedsCapacity;
 
   const poleCount = geom.poles.length;
   const lenMeters = Math.round(geom.lengthM);
-  const effectiveDefaultLabel = `Underbuild SKUTR (${hostLabel} T${startIdx + 1}–T${endIdx + 1})`;
+  const effectiveDefaultLabel = `Underbuild ${jenisJaringan} (${hostLabel} T${startIdx + 1}–T${endIdx + 1})`;
 
   const handleSwapDirection = () => {
     setStartIdx(endIdx);
@@ -164,7 +197,7 @@ export default function UnderbuildModal({
                 type="button"
                 onClick={handleSwapDirection}
                 className="text-[10px] font-bold text-blue-700 hover:text-blue-800 bg-blue-100/80 hover:bg-blue-100 px-2 py-0.5 rounded-md cursor-pointer"
-                title="Tukar titik awal FDE & akhir BDL+DE"
+                title="Tukar titik awal & akhir tarikan"
               >
                 ⇄ Balik Arah
               </button>
@@ -173,7 +206,7 @@ export default function UnderbuildModal({
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className="text-[10px] font-semibold text-slate-500 block mb-1">
-                  Tiang Awal (FDE)
+                  Tiang Awal ({isJtmSelected && !isJtrSelected ? "A3 Pole" : "FDE"})
                 </label>
                 <select
                   value={startIdx}
@@ -189,7 +222,7 @@ export default function UnderbuildModal({
               </div>
               <div>
                 <label className="text-[10px] font-semibold text-slate-500 block mb-1">
-                  Tiang Akhir (BDL+DE)
+                  Tiang Akhir ({isJtmSelected && !isJtrSelected ? "A3 Pole" : "BDL+DE"})
                 </label>
                 <select
                   value={endIdx}
@@ -221,79 +254,76 @@ export default function UnderbuildModal({
             {/* Kapasitas Tiang Underbuild */}
             <div
               className={`rounded-lg border px-2.5 py-2 text-[10.5px] leading-snug ${
-                capacity.remainingJtrSlots <= 0
+                capacity.remainingSlotsForSelected <= 0
                   ? "bg-red-50 border-red-200 text-red-800"
                   : "bg-blue-50/70 border-blue-200 text-slate-700"
               }`}
             >
               <div className="flex items-center justify-between font-bold">
                 <span>Kapasitas Tiang #{capacity.bottleneckPoleIdx + 1} ({capacity.bottleneckSpecLabel})</span>
-                <span className={capacity.remainingJtrSlots <= 0 ? "text-red-700" : "text-blue-700"}>
-                  Sisa {capacity.remainingJtrSlots} JTR
+                <span className={capacity.remainingSlotsForSelected <= 0 ? "text-red-700" : "text-blue-700"}>
+                  Sisa {capacity.remainingSlotsForSelected} {isJtmSelected && !isJtrSelected ? "TM" : "Jaringan"}
                 </span>
               </div>
               <div className="mt-0.5 text-[10px]">
-                {capacity.ruleSummary} · Terpasang: <b>{capacity.maxExistingJtr}/{capacity.maxJtrAllowed} JTR</b>
-                {capacity.maxTmAllowed > 0 ? ` (${capacity.maxExistingTm}/${capacity.maxTmAllowed} TM)` : ""}
+                {capacity.ruleSummary} · Terpasang:{" "}
+                <b>
+                  {capacity.maxTmAllowed > 0 ? `${capacity.maxExistingTm}/${capacity.maxTmAllowed} TM, ` : ""}
+                  {capacity.maxExistingJtr}/{capacity.maxJtrAllowed} JTR
+                </b>
               </div>
-              {capacity.remainingJtrSlots <= 0 && (
+              {capacity.remainingSlotsForSelected <= 0 && (
                 <div className="mt-1 font-bold text-red-700">
-                  ⚠️ Kapasitas underbuild pada tiang rentang ini sudah penuh.
+                  {isJtmSelected && capacity.maxTmAllowed === 0
+                    ? "⚠️ Underbuild TM (SUTM/SKUTM) hanya boleh pada tiang min. 12 meter."
+                    : "⚠️ Kapasitas underbuild pada tiang rentang ini sudah penuh."}
                 </div>
               )}
             </div>
           </div>
 
-          {/* Status Underbuild: Baru (Perluasan) vs Eksisting */}
-          <div>
-            <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wide block mb-1.5">
-              Status Jaringan Underbuild
-            </label>
-            <div className="grid grid-cols-2 gap-2">
-              {([
-                { val: "Perluasan", title: "Baru (Biru)", sub: "Masuk RAB & List Material" },
-                { val: "Existing", title: "Existing (Hitam)", sub: "Hanya visual, 0 material" },
-              ] as const).map((opt) => {
-                const active = statusJaringan === opt.val;
-                return (
-                  <button
-                    key={opt.val}
-                    type="button"
-                    onClick={() => setStatusJaringan(opt.val)}
-                    className={`rounded-xl border p-2.5 text-left transition cursor-pointer ${
-                      active
-                        ? opt.val === "Perluasan"
-                          ? "border-blue-600 bg-blue-50 ring-1 ring-blue-500/30"
-                          : "border-slate-700 bg-slate-100 ring-1 ring-slate-600/30"
-                        : "border-slate-200 bg-white hover:bg-slate-50"
-                    }`}
-                  >
-                    <div className="flex items-center gap-1.5">
-                      <span
-                        className={`w-2.5 h-2.5 rounded-full inline-block ${
-                          opt.val === "Perluasan" ? "bg-blue-600" : "bg-slate-800"
-                        }`}
-                      />
-                      <span className={`text-xs font-bold ${active ? "text-slate-900" : "text-slate-700"}`}>
-                        {opt.title}
-                      </span>
-                    </div>
-                    <div className="text-[10px] text-slate-500 mt-0.5">{opt.sub}</div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Jumlah Jaringan Underbuild (1/2/3 sesuai kapasitas) & Ukuran Kabel */}
+          {/* Jenis Jaringan & Status Underbuild */}
           <div className="grid grid-cols-2 gap-2.5">
             <div>
               <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wide block mb-1">
-                Jumlah Jaringan JTR
+                Jenis Jaringan Underbuild
+              </label>
+              <select
+                value={jenisJaringan}
+                onChange={(e) => setJenisJaringan(e.target.value)}
+                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-700 outline-none focus:border-blue-500"
+              >
+                {UNDERBUILD_NETWORK_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wide block mb-1">
+                Status Underbuild
+              </label>
+              <select
+                value={statusJaringan}
+                onChange={(e) => setStatusJaringan(e.target.value as "Perluasan" | "Existing")}
+                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-700 outline-none focus:border-blue-500"
+              >
+                <option value="Perluasan">Underbuild Baru (Biru / RAB)</option>
+                <option value="Existing">Underbuild Existing (Hitam)</option>
+              </select>
+            </div>
+          </div>
+
+          {/* Jumlah Jaringan Underbuild (1/2/3 sesuai kapasitas) & Ukuran Konduktor */}
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wide block mb-1">
+                Jumlah Jaringan {isJtmSelected && !isJtrSelected ? "TM" : "JTR"}
               </label>
               <div className="grid grid-cols-3 gap-1">
                 {([1, 2, 3] as const).map((cnt) => {
-                  const disabled = cnt > capacity.remainingJtrSlots;
+                  const disabled = cnt > capacity.remainingSlotsForSelected;
                   const active = !disabled && effectiveCircuits === cnt;
                   return (
                     <button
@@ -309,7 +339,7 @@ export default function UnderbuildModal({
                           : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50 cursor-pointer"
                       }`}
                     >
-                      {cnt}x TR
+                      {cnt}x
                     </button>
                   );
                 })}
@@ -317,19 +347,33 @@ export default function UnderbuildModal({
             </div>
             <div>
               <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wide block mb-1">
-                Kabel NFA2X-T (mm²)
+                {jenisJaringan.includes("SUTM") ? "Tipe & Ukuran Konduktor" : "Ukuran Kabel (mm²)"}
               </label>
-              <select
-                value={kondukturUkuran}
-                onChange={(e) => setKondukturUkuran(Number(e.target.value))}
-                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-700 outline-none focus:border-blue-500"
-              >
-                {KABEL_SIZES.map((sz) => (
-                  <option key={sz} value={sz}>
-                    3x{sz} + {sz} mm²
-                  </option>
-                ))}
-              </select>
+              <div className="flex gap-1">
+                {jenisJaringan.includes("SUTM") && (
+                  <select
+                    value={kondukturJenis}
+                    onChange={(e) => setKondukturJenis(e.target.value as "AAAC" | "AAAC/S")}
+                    className="w-1/2 rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs font-semibold text-slate-700 outline-none focus:border-blue-500"
+                  >
+                    <option value="AAAC/S">AAAC/S</option>
+                    <option value="AAAC">AAAC</option>
+                  </select>
+                )}
+                <select
+                  value={effectiveUkuran}
+                  onChange={(e) => setKondukturUkuran(Number(e.target.value))}
+                  className={`${jenisJaringan.includes("SUTM") ? "w-1/2" : "w-full"} rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-700 outline-none focus:border-blue-500`}
+                >
+                  {validSizes.map((sz) => (
+                    <option key={sz} value={sz}>
+                      {jenisJaringan.includes("SUTM") || jenisJaringan === "SKUTM"
+                        ? `${sz} mm²`
+                        : `3x${sz} + ${sz} mm²`}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
           </div>
 
@@ -382,7 +426,7 @@ export default function UnderbuildModal({
             }`}
           >
             <div className="font-bold flex items-center justify-between">
-              <span>Estimasi Material Underbuild</span>
+              <span>Estimasi Material Underbuild ({jenisJaringan})</span>
               <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-white border border-current/20">
                 0 Tiang Baru
               </span>
@@ -390,22 +434,17 @@ export default function UnderbuildModal({
             {statusJaringan === "Perluasan" ? (
               <ul className="list-disc pl-4 space-y-0.5 text-[10.5px]">
                 <li>
-                  Kabel SKUTR NFA2X-T 3x{kondukturUkuran}+{kondukturUkuran}mm²:{" "}
-                  <b>{lenMeters * effectiveCircuits} m</b> ({effectiveCircuits} jaringan)
+                  Panjang Konduktor / Kabel {effectiveUkuran}mm²:{" "}
+                  <b>{lenMeters * effectiveCircuits} m</b> ({effectiveCircuits}x sirkuit)
                 </li>
                 <li>
-                  FDE ({effectiveCircuits} set) di Tiang #{startIdx + 1}, BDL+DE ({effectiveCircuits} set) di Tiang #
-                  {endIdx + 1}
-                  {poleCount > 2 ? `, S/LA (${(poleCount - 2) * effectiveCircuits} set) tengah` : ""}
-                </li>
-                <li>
-                  Sistim Kumisan ({poleCount * effectiveCircuits} set) + Arde JTR ({poleCount > 0 ? 1 : 0}+ set)
+                  Aksesoris konstruksi {poleCount} tiang ({effectiveCircuits}x) sesuai {jenisJaringan}
                 </li>
                 <li>Tidak menambah Tiang Beton/Baja (menumpang tiang {hostLabel})</li>
               </ul>
             ) : (
               <p className="text-[10.5px] text-slate-600">
-                Status <b>Existing</b>: tampil sebagai garis hitam putus-putus paralel di peta &amp; skematik PDF
+                Status <b>Existing</b>: tampil sebagai garis hitam paralel di peta &amp; skematik PDF
                 tanpa menghitung material baru di RAB / List Material.
               </p>
             )}
@@ -428,8 +467,10 @@ export default function UnderbuildModal({
               onConfirm({
                 startPoleIdx: startIdx,
                 endPoleIdx: endIdx,
+                jenisJaringan,
                 statusJaringan,
-                kondukturUkuran,
+                kondukturJenis: jenisJaringan.includes("SUTM") ? kondukturJenis : undefined,
+                kondukturUkuran: effectiveUkuran,
                 circuits: effectiveCircuits,
                 offsetSide,
                 label: customLabel.trim() || effectiveDefaultLabel,
