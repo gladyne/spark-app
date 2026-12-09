@@ -13,6 +13,7 @@ import {
   buildRehabInletRabEntries,
   createDefaultOutletBaruConfig,
   createDefaultRehabInletConfig,
+  sanitizeNoteTargetLabel,
 } from "../../lib/rab/specialWorkRab";
 import { RAB_CATALOG_BY_ROW } from "../../lib/rab/rabCatalogData";
 
@@ -78,7 +79,9 @@ export default function NoteModal({ draft, onSave, onDelete, onClose }: Props) {
   const activeLng =
     !useSnapped && draft.rawClickLatLng ? draft.rawClickLatLng[1] : draft.lng;
   const activeTargetLabel =
-    !useSnapped && draft.rawClickLatLng ? "Titik Peta" : draft.targetLabel;
+    !useSnapped && draft.rawClickLatLng
+      ? undefined
+      : sanitizeNoteTargetLabel(draft.targetLabel);
 
   const handleSelectWorkType = (next: MapNoteWorkType) => {
     setWorkType(next);
@@ -216,7 +219,7 @@ export default function NoteModal({ draft, onSave, onDelete, onClose }: Props) {
           <div className="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 flex flex-col gap-1">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-bold text-slate-700 truncate">
-                📍 {activeTargetLabel || "Titik Peta"}
+                📍 {activeTargetLabel || "Lokasi Catatan"}
               </span>
               <span className="text-[11px] font-mono text-slate-500 flex-shrink-0">
                 {activeLat.toFixed(6)}, {activeLng.toFixed(6)}

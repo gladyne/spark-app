@@ -47,6 +47,7 @@ export interface SchematicNode {
   trafoKva?: number; // 25, 50, 100, 160, 200, 250, 400, 630, 1000
   trafoLamaKva?: number;
   upratingTrafo?: boolean;
+  garduPole2Konstruksi?: string;
   fasa?: "1 phs" | "3 phs";
   rotationDeg?: number; // 0-360°
   offsetX?: number; // visual offset dari tiang/titik sambung (pixel)
@@ -56,7 +57,12 @@ export interface SchematicNode {
   boxKva?: number; // misal 197 kVA, 41.5 kVA
   boxType?: string; // misal Pengukuran Tidak Langsung
   boxDudukan?: "Tiang" | "Tembok" | "Tanpa Rangka";
-  boxStatus?: "Baru" | "Existing";
+  boxStatus?: "Baru" | "Existing" | "Perubahan Daya";
+  boxOldKva?: number;
+  boxOldType?: string;
+  boxOldDudukan?: "Tiang" | "Tembok" | "Tanpa Rangka";
+  boxBongkarRangkaLama?: boolean;
+  boxPasangRangkaBaru?: boolean;
 
   // Atribut Penopang Mekanis (Schoor)
   schoor?: {

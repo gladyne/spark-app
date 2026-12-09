@@ -5,7 +5,7 @@ import { Marker, useMap } from "react-leaflet";
 import L from "leaflet";
 import type { MapNote } from "../../types/spark";
 import { DEFAULT_NOTE_OFFSET, getMapNoteStyle, getMapNoteWorkMeta } from "../../lib/mapNoteStyles";
-import { formatMapNoteSummaryLine } from "../../lib/rab/specialWorkRab";
+import { formatMapNoteSummaryLine, sanitizeNoteTargetLabel } from "../../lib/rab/specialWorkRab";
 
 interface Props {
   notes: MapNote[];
@@ -207,7 +207,8 @@ export default function MapNotesRenderer({
             : "";
 
         const safeText = escapeHtml(note.text);
-        const safeTarget = note.targetLabel ? escapeHtml(note.targetLabel) : "";
+        const cleanTarget = sanitizeNoteTargetLabel(note.targetLabel);
+        const safeTarget = cleanTarget ? escapeHtml(cleanTarget) : "";
 
         const boxIcon = L.divIcon({
           className: "spark-note-interactive bg-transparent border-0",

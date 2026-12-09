@@ -671,6 +671,7 @@ export function buildMapSyncPlan(
             ? parseKva(pole.gardu.uprating.trafoLama)
             : undefined,
         upratingTrafo: Boolean(pole.gardu?.uprating?.enabled),
+        garduPole2Konstruksi: pole.gardu?.pole2Konstruksi,
         rotationDeg:
           pole.gardu?.rotationDeg ||
           (pole.gardu?.orientasi === "Vertikal" ? 90 : 0),
@@ -756,6 +757,7 @@ export function buildMapSyncPlan(
             ? parseKva(pole.gardu.uprating.trafoLama)
             : undefined,
         upratingTrafo: Boolean(pole.gardu?.uprating?.enabled),
+        garduPole2Konstruksi: pole.gardu?.pole2Konstruksi,
         schoor: schoorData,
       };
 
@@ -777,6 +779,11 @@ export function buildMapSyncPlan(
     const boxDudukan = app.config?.dudukan || "Tembok";
     const boxStatus = app.config?.status || "Baru";
     const boxType = app.config?.jenisPengukuran;
+    const boxOldKva = app.config?.oldKva ? parseKva(app.config.oldKva) : undefined;
+    const boxOldType = app.config?.oldJenisPengukuran;
+    const boxOldDudukan = app.config?.oldDudukan;
+    const boxBongkarRangkaLama = app.config?.bongkarRangkaLama;
+    const boxPasangRangkaBaru = app.config?.pasangRangkaBaru;
 
     if (!existing) {
       const newAppNode: SchematicNode = {
@@ -794,6 +801,11 @@ export function buildMapSyncPlan(
         boxType,
         boxDudukan,
         boxStatus,
+        boxOldKva,
+        boxOldType,
+        boxOldDudukan,
+        boxBongkarRangkaLama,
+        boxPasangRangkaBaru,
       };
       toAddNodes.push(newAppNode);
       candidateNodes.push(newAppNode);
@@ -813,6 +825,11 @@ export function buildMapSyncPlan(
         boxType,
         boxDudukan,
         boxStatus,
+        boxOldKva,
+        boxOldType,
+        boxOldDudukan,
+        boxBongkarRangkaLama,
+        boxPasangRangkaBaru,
       };
       if (changes.length > 0) {
         toUpdateNodes.push({ node: updatedAppNode, isNew: false, changes });

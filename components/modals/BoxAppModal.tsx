@@ -3,10 +3,9 @@
 import type { BoxAppConfig, BoxAppJenisPengukuran } from "../../types/spark";
 import {
   BOX_APP_JENIS_OPTIONS,
+  buildBoxAppRabEntries,
   getDefaultKvaForBoxAppJenis,
   inferBoxAppJenisFromKva,
-  resolveBoxAppRangkaRow,
-  resolveBoxAppRow,
 } from "../../lib/rab/specialWorkRab";
 import { RAB_CATALOG_BY_ROW } from "../../lib/rab/rabCatalogData";
 
@@ -47,6 +46,17 @@ export default function BoxAppModal({
     BOX_APP_JENIS_OPTIONS.find((opt) => opt.value === activeJenis) || BOX_APP_JENIS_OPTIONS[1];
   const activeDudukan = allowTembokOnly ? "Tembok" : tempBoxApp.dudukan || "Tiang";
   const activeStatus = tempBoxApp.status || "Baru";
+  const isPd = activeStatus === "Perubahan Daya";
+  const activeOldJenis: BoxAppJenisPengukuran =
+    tempBoxApp.oldJenisPengukuran || inferBoxAppJenisFromKva(tempBoxApp.oldKva || "23");
+  const oldJenisSpec =
+    BOX_APP_JENIS_OPTIONS.find((opt) => opt.value === activeOldJenis) || BOX_APP_JENIS_OPTIONS[0];
+  const activeOldKva = tempBoxApp.oldKva || oldJenisSpec.defaultKva;
+  const activeOldDudukan = allowTembokOnly
+    ? tempBoxApp.oldDudukan === "Tanpa Rangka"
+      ? "Tanpa Rangka"
+      : "Tembok"
+    : tempBoxApp.oldDudukan || activeDudukan;
 
   const effectiveCfg: BoxAppConfig = {
     ...tempBoxApp,
@@ -54,15 +64,34 @@ export default function BoxAppModal({
     kva: tempBoxApp.kva || jenisSpec.defaultKva,
     dudukan: activeDudukan,
     status: activeStatus,
+    ...(isPd
+      ? {
+          oldJenisPengukuran: activeOldJenis,
+          oldKva: activeOldKva,
+          oldDudukan: activeOldDudukan,
+          bongkarRangkaLama: tempBoxApp.bongkarRangkaLama !== false,
+          pasangRangkaBaru: tempBoxApp.pasangRangkaBaru !== false,
+        }
+      : {}),
   };
 
-  const appRow = resolveBoxAppRow(effectiveCfg);
-  const rangkaRow = resolveBoxAppRangkaRow(effectiveCfg, poleMaterial, poleTinggi, poleKekuatan);
-  const appCat = RAB_CATALOG_BY_ROW.get(appRow);
-  const rangkaCat = rangkaRow ? RAB_CATALOG_BY_ROW.get(rangkaRow) : undefined;
-  const unitPrice = (c?: { harga_satuan_bahan?: number | null; harga_satuan_upah?: number | null }) =>
-    c ? (c.harga_satuan_bahan || 0) + (c.harga_satuan_upah || 0) : 0;
-  const estTotal = activeStatus === "Existing" ? 0 : unitPrice(appCat) + unitPrice(rangkaCat);
+  const previewEntries = buildBoxAppRabEntries(effectiveCfg, {
+    material: poleMaterial,
+    tinggi: poleTinggi,
+    kekuatan: poleKekuatan,
+  });
+  const entryCost = (sheet: "pasang" | "bongkar" | "perbaikan", row: number, qty: number) => {
+    const c = RAB_CATALOG_BY_ROW.get(row);
+    if (!c) return 0;
+    const rate =
+      sheet === "bongkar"
+        ? (c.harga_satuan_upah || 0) * 0.6
+        : sheet === "perbaikan"
+        ? (c.harga_satuan_upah || 0) * 0.4
+        : (c.harga_satuan_bahan || 0) + (c.harga_satuan_upah || 0);
+    return rate * qty;
+  };
+  const estTotal = previewEntries.reduce((sum, e) => sum + entryCost(e.sheet, e.row, e.qty), 0);
 
   return (
     <div
@@ -100,33 +129,134 @@ export default function BoxAppModal({
             <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1.5">
               Status Pemasangan
             </label>
-            <div className="grid grid-cols-2 gap-2">
-              {(["Baru", "Existing"] as const).map((st) => {
+            <div className="grid grid-cols-3 gap-1.5">
+              {(["Baru", "Perubahan Daya", "Existing"] as const).map((st) => {
                 const selected = activeStatus === st;
                 return (
                   <button
                     key={st}
                     type="button"
-                    onClick={() => setTempBoxApp({ ...effectiveCfg, status: st })}
-                    className={`py-2 px-3 rounded-xl border-2 text-xs font-bold transition cursor-pointer ${
+                    onClick={() => {
+                      if (st === "Perubahan Daya") {
+                        setTempBoxApp({
+                          ...effectiveCfg,
+                          status: st,
+                          oldJenisPengukuran: effectiveCfg.oldJenisPengukuran || BOX_APP_JENIS_OPTIONS[0].value,
+                          oldKva: effectiveCfg.oldKva || BOX_APP_JENIS_OPTIONS[0].defaultKva,
+                          oldDudukan: effectiveCfg.oldDudukan || activeDudukan,
+                          bongkarRangkaLama: effectiveCfg.bongkarRangkaLama !== false,
+                          pasangRangkaBaru: effectiveCfg.pasangRangkaBaru !== false,
+                        });
+                      } else {
+                        setTempBoxApp({ ...effectiveCfg, status: st });
+                      }
+                    }}
+                    className={`py-2 px-2 rounded-xl border-2 text-[11px] font-bold transition cursor-pointer ${
                       selected
                         ? st === "Baru"
                           ? "border-blue-600 bg-blue-50 text-blue-800"
+                          : st === "Perubahan Daya"
+                          ? "border-sky-600 bg-sky-50 text-sky-900"
                           : "border-slate-700 bg-slate-100 text-slate-900"
                         : "border-slate-200 bg-white text-slate-500 hover:bg-slate-50"
                     }`}
                   >
-                    {st === "Baru" ? "📦 Pasang Baru (RAB)" : "⬛ Box APP Eksisting"}
+                    {st === "Baru"
+                      ? "📦 Pasang Baru"
+                      : st === "Perubahan Daya"
+                      ? "🔄 PD / Ubah Daya"
+                      : "⬛ Eksisting"}
                   </button>
                 );
               })}
             </div>
           </div>
 
+          {isPd && (
+            <div className="rounded-xl border border-amber-300 bg-amber-50/75 p-3 space-y-2">
+              <div className="text-[10.5px] font-extrabold text-amber-900 uppercase tracking-wide">
+                Box APP Lama (Bongkar - RAB Bongkar 60%)
+              </div>
+              <div>
+                <label className="text-[10px] font-bold text-slate-600 block mb-0.5">
+                  Jenis Pengukuran Lama
+                </label>
+                <select
+                  value={activeOldJenis}
+                  onChange={(e) => {
+                    const nextOld = e.target.value as BoxAppJenisPengukuran;
+                    setTempBoxApp({
+                      ...effectiveCfg,
+                      oldJenisPengukuran: nextOld,
+                      oldKva: getDefaultKvaForBoxAppJenis(nextOld),
+                    });
+                  }}
+                  className="w-full rounded-lg border border-amber-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 outline-none focus:border-amber-500"
+                >
+                  {BOX_APP_JENIS_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="text-[10px] font-bold text-slate-600 block mb-0.5">
+                    Daya Lama (kVA)
+                  </label>
+                  <select
+                    value={activeOldKva}
+                    onChange={(e) => setTempBoxApp({ ...effectiveCfg, oldKva: e.target.value })}
+                    className="w-full rounded-lg border border-amber-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 outline-none focus:border-amber-500"
+                  >
+                    {oldJenisSpec.kvaOptions.map((k) => (
+                      <option key={k} value={k}>
+                        {k} kVA
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold text-slate-600 block mb-0.5">
+                    Dudukan Lama
+                  </label>
+                  <select
+                    value={activeOldDudukan}
+                    onChange={(e) =>
+                      setTempBoxApp({
+                        ...effectiveCfg,
+                        oldDudukan: e.target.value as BoxAppConfig["dudukan"],
+                      })
+                    }
+                    className="w-full rounded-lg border border-amber-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 outline-none focus:border-amber-500"
+                  >
+                    {!allowTembokOnly && <option value="Tiang">Di Tiang</option>}
+                    <option value="Tembok">Di Tembok</option>
+                    <option value="Tanpa Rangka">Tanpa Rangka</option>
+                  </select>
+                </div>
+              </div>
+              {activeOldDudukan !== "Tanpa Rangka" && (
+                <label className="flex items-center gap-2 text-[11px] font-semibold text-amber-900 cursor-pointer pt-0.5">
+                  <input
+                    type="checkbox"
+                    checked={effectiveCfg.bongkarRangkaLama !== false}
+                    onChange={(e) =>
+                      setTempBoxApp({ ...effectiveCfg, bongkarRangkaLama: e.target.checked })
+                    }
+                    className="accent-amber-600"
+                  />
+                  <span>Hitung Bongkar Rangka Dudukan APP Lama (60% upah)</span>
+                </label>
+              )}
+            </div>
+          )}
+
           {/* Jenis Pengukuran KHS */}
           <div>
             <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1">
-              Jenis Pengukuran (KHS 2026)
+              {isPd ? "Jenis Pengukuran Baru (Pasang KHS 2026)" : "Jenis Pengukuran (KHS 2026)"}
             </label>
             <select
               value={activeJenis}
@@ -188,6 +318,20 @@ export default function BoxAppModal({
             </div>
           </div>
 
+          {isPd && activeDudukan !== "Tanpa Rangka" && (
+            <label className="flex items-center gap-2 text-[11px] font-semibold text-blue-800 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={effectiveCfg.pasangRangkaBaru !== false}
+                onChange={(e) =>
+                  setTempBoxApp({ ...effectiveCfg, pasangRangkaBaru: e.target.checked })
+                }
+                className="accent-blue-600"
+              />
+              <span>Pasang Rangka Dudukan APP Baru (RAB Pasang)</span>
+            </label>
+          )}
+
           {/* Label Opsional */}
           <div>
             <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1">
@@ -197,7 +341,11 @@ export default function BoxAppModal({
               type="text"
               value={tempBoxApp.label || ""}
               onChange={(e) => setTempBoxApp({ ...effectiveCfg, label: e.target.value })}
-              placeholder={`Contoh: APP ${effectiveCfg.kva} kVA / Pelanggan ...`}
+              placeholder={
+                isPd
+                  ? `Contoh: PD APP ${activeOldKva} -> ${effectiveCfg.kva} kVA`
+                  : `Contoh: APP ${effectiveCfg.kva} kVA / Pelanggan ...`
+              }
               className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 outline-none focus:border-blue-500"
             />
           </div>
@@ -213,15 +361,30 @@ export default function BoxAppModal({
                 Status <b>Eksisting</b>: Box APP digambar sebagai aset existing dan tidak masuk pengadaan RAB baru.
               </p>
             ) : (
-              <ul className="text-[11px] text-slate-700 space-y-0.5">
-                <li>
-                  • 1 set <b>{appCat?.description || `Box APP (Row ${appRow})`}</b> ({formatRp(unitPrice(appCat))})
-                </li>
-                {rangkaCat && (
-                  <li>
-                    • 1 set <b>{rangkaCat.description}</b> ({formatRp(unitPrice(rangkaCat))})
-                  </li>
-                )}
+              <ul className="text-[11px] text-slate-700 space-y-1">
+                {previewEntries.map((ent, idx) => {
+                  const cat = RAB_CATALOG_BY_ROW.get(ent.row);
+                  const cost = entryCost(ent.sheet, ent.row, ent.qty);
+                  return (
+                    <li key={`${ent.sheet}-${ent.row}-${idx}`} className="flex items-start justify-between gap-2">
+                      <span>
+                        •{" "}
+                        {ent.sheet === "bongkar" && (
+                          <span className="inline-block mr-1 px-1 py-0.5 rounded bg-rose-100 text-rose-800 text-[9px] font-extrabold uppercase">
+                            Bongkar 60%
+                          </span>
+                        )}
+                        {ent.sheet === "pasang" && isPd && (
+                          <span className="inline-block mr-1 px-1 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-extrabold uppercase">
+                            Pasang Baru
+                          </span>
+                        )}
+                        {ent.qty} set <b>{cat?.description || `Row ${ent.row}`}</b>
+                      </span>
+                      <span className="font-mono font-bold shrink-0">{formatRp(cost)}</span>
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </div>

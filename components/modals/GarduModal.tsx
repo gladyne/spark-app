@@ -212,6 +212,31 @@ export default function GarduModal({
         </div>
       </div>
 
+      {tempGardu.jenis === "Portal" && (
+        <div className="mb-3">
+          <label className="text-xs text-gray-600 font-bold mb-1 block">
+            Konstruksi Tiang Gardu #2 (Portal):
+          </label>
+          <select
+            className="w-full p-2 border border-gray-300 rounded-lg bg-gray-50 text-xs font-semibold focus:ring-2 focus:ring-purple-400 outline-none"
+            value={tempGardu.pole2Konstruksi || ""}
+            onChange={(e) =>
+              setTempGardu({
+                ...tempGardu,
+                pole2Konstruksi: e.target.value || undefined,
+              })
+            }
+          >
+            <option value="">Otomatis / Ikuti Konstruksi Tiang #1</option>
+            {["A1", "A2", "A3", "A3 Pole", "A3 Branch", "B3", "2xA3", "FDE", "S", "LA", "BDL+DE"].map((code) => (
+              <option key={code} value={code}>
+                {code}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
       {/* ── Opsi Uprating Trafo (Khusus Gardu Eksisting) ── */}
       {isExisting && (
         <div className="mb-3 rounded-xl border border-sky-200 bg-sky-50/70 p-3 space-y-2.5">

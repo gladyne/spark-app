@@ -29,10 +29,10 @@ import type {
 } from "../types/spark";
 import { haversineMeters } from "../lib/geo";
 import { DEFAULT_NOTE_OFFSET, getMapNoteWorkMeta } from "../lib/mapNoteStyles";
-import { countPoleTypes, computePoleTypes, computeGroundedIndices, filterJtmJunctionSets, isDualSutmSkutr, layerHasJtm, poleSupportsJtm, parseDualKonstruksiOverride, buildAffiliatedKonstruksiEntries, buildUpdatedOverridesPerLayer } from "../lib/computePoleData";
+import { countPoleTypes, computePoleTypes, computeGroundedIndices, filterJtmJunctionSets, isDualSutmSkutr, layerHasJtm, poleSupportsJtm, parseDualKonstruksiOverride, buildAffiliatedKonstruksiEntries, buildUpdatedOverridesPerLayer, extractGarduPole2UpdatesPerLayer } from "../lib/computePoleData";
 import { buildBranchTapSpecsForLayer, buildUnifiedSavedLayerStats, getLayerJunctionSets, resolveJunctionSets, sanitizeJunctions } from "../lib/networkGrouping";
 import { buildBoxAppSvg, buildGarduSvg, buildSchoorSvg } from "../lib/svgUtils";
-import { getValidTiangCombo, getPoleStyle, handleTiangMaterialChange, SPARK_ASSET_COLORS } from "../lib/assetStyles";
+import { formatGarduUpratingText, getValidTiangCombo, getPoleStyle, handleTiangMaterialChange, SPARK_ASSET_COLORS } from "../lib/assetStyles";
 
 import MapClickHandler from "./map/MapClickHandler";
 import MapFlyTo from "./map/MapFlyTo";
@@ -50,6 +50,7 @@ import {
   createDefaultOutletBaruConfig,
   createDefaultRehabInletConfig,
   inferBoxAppJenisFromKva,
+  sanitizeNoteTargetLabel,
 } from "../lib/rab/specialWorkRab";
 
 import SearchBar from "./sidebar/SearchBar";
@@ -1878,11 +1879,11 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     });
   };
   const handleSavedPoleEdit = (layerId: number, poleIdx: number, mode: string) => {
-    if (!highlightedLayerIds.has(layerId)) return;
     if (mode === "konstruksi") {
       setSelectedKonstruksiSaved({ layerId, poleIdx });
       return;
     }
+    if (!highlightedLayerIds.has(layerId)) return;
     const targetLayer = savedLayers.find(l => l.id === layerId);
     if (!targetLayer) return;
     if (mode === "delete" && targetLayer.poles.length <= 2) {
@@ -3008,18 +3009,19 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
   const openNewNoteAt = useCallback((
     lat: number,
     lng: number,
-    targetLabel = "Titik Peta",
+    targetLabel?: string,
     rawClickLatLng?: [number, number],
     initialWorkType: MapNoteWorkType = "note",
     garduName?: string
   ) => {
     mapRef.current?.closePopup();
     const workMeta = getMapNoteWorkMeta(initialWorkType);
+    const cleanedTarget = sanitizeNoteTargetLabel(targetLabel) || (garduName ? garduName.trim() : undefined);
     setNoteModalDraft({
       lat,
       lng,
       rawClickLatLng,
-      targetLabel,
+      targetLabel: cleanedTarget,
       text: "",
       color: workMeta.defaultColor,
       workType: initialWorkType,
@@ -3032,7 +3034,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
 
   const findNearestPoleOrGardu = useCallback((latlng: { lat: number; lng: number }, maxDistM = 15) => {
     let nearestDist = Infinity;
-    let nearestHit: { lat: number; lng: number; label: string; garduName?: string } | null = null;
+    let nearestHit: { lat: number; lng: number; label?: string; garduName?: string } | null = null;
 
     for (let i = 0; i < poles.length; i++) {
       const p = poles[i];
@@ -3040,9 +3042,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
       if (d <= maxDistM && d < nearestDist) {
         nearestDist = d;
         const g = gardus[i];
-        const gLabel = g?.namaGardu ? `${g.namaGardu} · ` : "";
-        const lbl = `${gLabel}${i === poles.length - 1 ? "Tiang Akhir (N)" : `Draft · Tiang #${i + 1}`}`;
-        nearestHit = { lat: p[0], lng: p[1], label: lbl, garduName: g?.namaGardu };
+        nearestHit = { lat: p[0], lng: p[1], label: g?.namaGardu, garduName: g?.namaGardu };
       }
     }
     for (const layer of savedLayers) {
@@ -3052,8 +3052,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
         if (d <= maxDistM && d < nearestDist) {
           nearestDist = d;
           const g = layer.gardus?.[i];
-          const gLabel = g?.namaGardu ? `${g.namaGardu} · ` : "";
-          nearestHit = { lat: p[0], lng: p[1], label: `${gLabel}${layer.label} · Tiang #${i + 1}`, garduName: g?.namaGardu };
+          nearestHit = { lat: p[0], lng: p[1], label: g?.namaGardu, garduName: g?.namaGardu };
         }
       }
     }
@@ -3063,9 +3062,9 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
   const handleMapClickForNote = (latlng: { lat: number; lng: number }) => {
     const nearestHit = findNearestPoleOrGardu(latlng, 10);
     if (nearestHit) {
-      openNewNoteAt(nearestHit.lat, nearestHit.lng, nearestHit.label, [latlng.lat, latlng.lng], "note");
+      openNewNoteAt(nearestHit.lat, nearestHit.lng, nearestHit.label, [latlng.lat, latlng.lng], "note", nearestHit.garduName);
     } else {
-      openNewNoteAt(latlng.lat, latlng.lng, "Titik Peta", undefined, "note");
+      openNewNoteAt(latlng.lat, latlng.lng, undefined, undefined, "note");
     }
   };
 
@@ -3074,7 +3073,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     if (nearestHit) {
       openNewNoteAt(nearestHit.lat, nearestHit.lng, nearestHit.label, [latlng.lat, latlng.lng], workType, nearestHit.garduName);
     } else {
-      openNewNoteAt(latlng.lat, latlng.lng, workType === "outlet-baru" ? "Outlet Baru" : "Rehab Inlet", undefined, workType);
+      openNewNoteAt(latlng.lat, latlng.lng, undefined, undefined, workType);
     }
   };
 
@@ -3259,13 +3258,14 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     offsetY: number;
   }) => {
     const now = Date.now();
+    const cleanedTargetLabel = sanitizeNoteTargetLabel(payload.targetLabel);
     if (payload.id) {
       commitHistory("Edit catatan gambar");
       setMapNotes(prev => prev.map(n => n.id === payload.id ? {
         ...n,
         lat: payload.lat,
         lng: payload.lng,
-        targetLabel: payload.targetLabel,
+        targetLabel: cleanedTargetLabel,
         text: payload.text,
         color: payload.color,
         workType: payload.workType,
@@ -3281,7 +3281,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
         id: `note_${now}_${Math.random().toString(36).slice(2, 7)}`,
         lat: payload.lat,
         lng: payload.lng,
-        targetLabel: payload.targetLabel,
+        targetLabel: cleanedTargetLabel,
         text: payload.text,
         color: payload.color,
         workType: payload.workType,
@@ -4220,7 +4220,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
             onEditSavedGardu={openEditSavedGardu}
             onOpenBoxAppForPole={openBoxAppForPole}
             onAddNoteAt={(lat, lng, targetLabel) => openNewNoteAt(lat, lng, targetLabel)}
-            onAddSpecialWorkAt={(workType, lat, lng, targetLabel) => openNewNoteAt(lat, lng, targetLabel, undefined, workType)}
+            onAddSpecialWorkAt={(workType, lat, lng, targetLabel) => openNewNoteAt(lat, lng, targetLabel, undefined, workType, targetLabel || undefined)}
             onPoleDragEndWithSnap={handleSavedPoleDragEnd}
             onEditSisipPole={handleEditSisipPole}
             onDeleteSavedPole={handleDeleteSavedPole}
@@ -4244,16 +4244,21 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
           {standaloneBoxApps.map((app) => {
             const cfg = app.config || {};
             const isEx = cfg.status === "Existing";
-            const borderC = isEx ? "#334155" : SPARK_ASSET_COLORS.BOX_APP.border;
-            const bgC = isEx ? "#e2e8f0" : SPARK_ASSET_COLORS.BOX_APP.bg;
-            const textC = isEx ? "#0f172a" : SPARK_ASSET_COLORS.BOX_APP.text;
-            const labelTxt = cfg.label || `${cfg.kva || "41.5"} kVA`;
+            const isPd = cfg.status === "Perubahan Daya";
+            const borderC = isEx ? "#334155" : isPd ? "#0284c7" : SPARK_ASSET_COLORS.BOX_APP.border;
+            const bgC = isEx ? "#e2e8f0" : isPd ? "#e0f2fe" : SPARK_ASSET_COLORS.BOX_APP.bg;
+            const accentC = isEx ? "#94a3b8" : isPd ? "#f59e0b" : SPARK_ASSET_COLORS.BOX_APP.accent;
+            const textC = isEx ? "#0f172a" : isPd ? "#0369a1" : SPARK_ASSET_COLORS.BOX_APP.text;
+            const defaultTxt = isPd
+              ? `PD ${cfg.oldKva || "23"} -> ${cfg.kva || "41.5"} kVA`
+              : `${cfg.kva || "41.5"} kVA`;
+            const labelTxt = cfg.label || defaultTxt;
             const icon = L.divIcon({
               className: "spark-note-interactive bg-transparent border-0",
               html: `<div style="position:relative;display:flex;flex-direction:column;align-items:center;">
                 <div style="width:24px;height:20px;background:${bgC};border:2px solid ${borderC};border-radius:4px;box-shadow:0 2px 6px rgba(0,0,0,0.4);display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;">
-                  <div style="width:15px;height:4px;background:${isEx ? "#94a3b8" : SPARK_ASSET_COLORS.BOX_APP.accent};border-radius:1px;margin-bottom:1px;"></div>
-                  <span style="font-size:7px;font-weight:900;line-height:1;color:${textC};font-family:sans-serif;">APP</span>
+                  <div style="width:15px;height:4px;background:${accentC};border-radius:1px;margin-bottom:1px;"></div>
+                  <span style="font-size:7px;font-weight:900;line-height:1;color:${textC};font-family:sans-serif;">${isPd ? "PD" : "APP"}</span>
                 </div>
                 <div style="margin-top:2px;font-size:9.5px;font-weight:900;color:${borderC};white-space:nowrap;text-shadow:-1px -1px 0 #fff,1px -1px 0 #fff,-1px 1px 0 #fff,1px 1px 0 #fff;pointer-events:none;">📦 ${labelTxt}</div>
               </div>`,
@@ -4428,17 +4433,33 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
             if (gardu) {
               const isGrdEx = gardu.status === "Existing";
               const isGrdUp = Boolean(gardu.uprating?.enabled);
-              const gClr = isGrdUp ? "#0284c7" : isGrdEx ? "#334155" : "#7e22ce";
-              const gName = gardu.namaGardu ? `<b>${gardu.namaGardu}</b> · ` : "";
-              const gStatus = isGrdUp ? "UPRATING" : isGrdEx ? "Eksisting" : "";
-              const gCap = isGrdUp && gardu.uprating
-                ? `${gardu.uprating.trafoLama}→${gardu.uprating.trafoBaru}`
-                : gardu.trafo;
-              mapLabelHtml += `<br/><span style="color:${gClr}; font-size:10px;">${gName}Gardu ${gardu.jenis}${gStatus ? ` (${gStatus})` : ""}<br/>${gCap}</span>`;
+              const t2Tag =
+                gardu.jenis === "Portal" && gardu.pole2Konstruksi
+                  ? ` | T2: ${gardu.pole2Konstruksi}`
+                  : "";
+              if (isGrdUp && gardu.uprating) {
+                const upTxt = formatGarduUpratingText(
+                  gardu.namaGardu,
+                  gardu.uprating.trafoLama || gardu.trafo,
+                  gardu.uprating.trafoBaru || gardu.trafo
+                );
+                mapLabelHtml += `<br/><span style="color:#0284c7; font-size:10px; font-weight:800;">${upTxt}<br/>Gardu ${gardu.jenis}${t2Tag}</span>`;
+              } else {
+                const gClr = isGrdEx ? "#334155" : "#7e22ce";
+                const gName = gardu.namaGardu ? `<b>${gardu.namaGardu}</b> · ` : "";
+                const gStatus = isGrdEx ? "Eksisting" : "";
+                mapLabelHtml += `<br/><span style="color:${gClr}; font-size:10px;">${gName}Gardu ${gardu.jenis}${gStatus ? ` (${gStatus})` : ""}<br/>${gardu.trafo}${t2Tag}</span>`;
+              }
             }
             if (boxApp) {
-              const appLbl = boxApp.label || `APP ${boxApp.kva || "41.5"} kVA`;
-              mapLabelHtml += `<br/><span style="color:${boxApp.status === "Existing" ? "#334155" : "#1d4ed8"}; font-size:9.5px; font-weight:800;">📦 ${appLbl}</span>`;
+              const isPd = boxApp.status === "Perubahan Daya";
+              const isExApp = boxApp.status === "Existing";
+              const defaultAppLbl = isPd
+                ? `PD ${boxApp.oldKva || "23"} -> ${boxApp.kva || "41.5"} kVA`
+                : `APP ${boxApp.kva || "41.5"} kVA`;
+              const appLbl = boxApp.label || defaultAppLbl;
+              const appClr = isExApp ? "#334155" : isPd ? "#0369a1" : "#1d4ed8";
+              mapLabelHtml += `<br/><span style="color:${appClr}; font-size:9.5px; font-weight:800;">📦 ${appLbl}</span>`;
             }
             if (activeSisipCfg) {
               const sTag = `<span style="display:inline-block;margin-top:1px;background:#eef2ff;color:#4338ca;border:1px solid #c7d2fe;border-radius:3px;padding:0 3px;font-size:8px;font-weight:800;">SISIP ${activeSisipCfg.tinggi}m</span>`;
@@ -4616,15 +4637,14 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                       } else if (editMode === "box-app") {
                         openBoxAppForPole(activeEditLayerId ?? ACTIVE_LAYER_ID, idx);
                       } else if (editMode === "outlet-baru" || editMode === "rehab-inlet") {
-                        const baseLbl = isLast ? "Tiang Akhir (N)" : `Draft ${jenisJaringan} · Tiang #${idx + 1}`;
-                        openNewNoteAt(pos[0], pos[1], gardu?.namaGardu ? `${gardu.namaGardu} (${baseLbl})` : baseLbl, undefined, editMode, gardu?.namaGardu);
+                        openNewNoteAt(pos[0], pos[1], gardu?.namaGardu, undefined, editMode, gardu?.namaGardu);
                       } else if (editMode === "schoor") {
                         if (schoors[idx] || effectiveSchoors[idx]) setSelectedSchoorIdx(idx);
                         else { commitHistory(`Pasang schoor ${paletteSchoorJenis}`); setSchoors(prev => ({ ...prev, [idx]: { jenis: paletteSchoorJenis, rotation: bisectorOutwardAngle } })); }
                       } else if (editMode === "konstruksi") {
                         setSelectedKonstruksiIdx(idx);
                       } else if (editMode === "note") {
-                        openNewNoteAt(pos[0], pos[1], isLast ? "Tiang Akhir (N)" : `Draft ${jenisJaringan} · Tiang #${idx + 1}`);
+                        openNewNoteAt(pos[0], pos[1], gardu?.namaGardu);
                       } else if (editMode === "underbuild") {
                         handleSelectUnderbuildPole(activeEditLayerId ?? ACTIVE_LAYER_ID, idx);
                       }
@@ -4664,17 +4684,27 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                               ? "bg-slate-100 border-slate-300 text-slate-800"
                               : "bg-purple-100 border-purple-300 text-purple-900"
                           }`}>
-                            {gardu.namaGardu ? `${gardu.namaGardu} · ` : ""}
-                            ⚡ GARDU {gardu.jenis.toUpperCase()} ({gardu.status === "Existing" ? "EKSISTING" : "BARU"})
-                            <br />
                             {gardu.uprating?.enabled
-                              ? `Uprating ${gardu.uprating.trafoLama} → ${gardu.uprating.trafoBaru}`
-                              : `Trafo Kapasitas ${gardu.trafo}`}
+                              ? formatGarduUpratingText(
+                                  gardu.namaGardu,
+                                  gardu.uprating.trafoLama || gardu.trafo,
+                                  gardu.uprating.trafoBaru || gardu.trafo
+                                )
+                              : `${gardu.namaGardu ? `${gardu.namaGardu} · ` : ""}⚡ GARDU ${gardu.jenis.toUpperCase()} (${gardu.status === "Existing" ? "EKSISTING" : "BARU"}) · ${gardu.trafo}`}
+                            {gardu.jenis === "Portal" && gardu.pole2Konstruksi
+                              ? ` · T2: ${gardu.pole2Konstruksi}`
+                              : ""}
                           </div>
                         )}
                         {boxApp && (
                           <div className="bg-blue-50 p-2 mt-2 border border-blue-200 rounded text-blue-900 font-bold text-xs shadow-sm">
-                            📦 {boxApp.label || `BOX APP ${boxApp.kva || "41.5"} kVA`} ({boxApp.status === "Existing" ? "Eksisting" : "Baru"})
+                            📦 {boxApp.label || `BOX APP ${boxApp.kva || "41.5"} kVA`} (
+                            {boxApp.status === "Existing"
+                              ? "Eksisting"
+                              : boxApp.status === "Perubahan Daya"
+                              ? `Perubahan Daya ${boxApp.oldKva || "23"} -> ${boxApp.kva || "41.5"} kVA`
+                              : "Baru"}
+                            )
                           </div>
                         )}
                         {schoor && (
@@ -4728,7 +4758,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                           )}
                         </div>
                         <div className="mt-2 flex flex-wrap gap-1.5 justify-center">
-                          {(pData.jtmTypeShort || pData.jtrTypeShort || pData.skutmTypeShort || pData.kabelTypeShort) && (
+                          {(pData.jtmTypeShort || pData.jtrTypeShort || pData.skutmTypeShort || pData.kabelTypeShort || Boolean(gardu)) && (
                             <button
                               onClick={() => {
                                 mapRef.current?.closePopup();
@@ -4756,19 +4786,19 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                             {boxApp ? "📦 Edit APP" : "📦 +Box APP"}
                           </button>
                           <button
-                            onClick={() => openNewNoteAt(pos[0], pos[1], isLast ? "Tiang Akhir (N)" : `Draft ${jenisJaringan} · Tiang #${idx + 1}`, undefined, "outlet-baru", gardu?.namaGardu)}
+                            onClick={() => openNewNoteAt(pos[0], pos[1], gardu?.namaGardu, undefined, "outlet-baru", gardu?.namaGardu)}
                             className="text-[11px] bg-emerald-600 text-white px-2.5 py-1 rounded-full font-bold hover:bg-emerald-700 cursor-pointer"
                           >
                             ⚡ +Outlet
                           </button>
                           <button
-                            onClick={() => openNewNoteAt(pos[0], pos[1], isLast ? "Tiang Akhir (N)" : `Draft ${jenisJaringan} · Tiang #${idx + 1}`, undefined, "rehab-inlet", gardu?.namaGardu)}
+                            onClick={() => openNewNoteAt(pos[0], pos[1], gardu?.namaGardu, undefined, "rehab-inlet", gardu?.namaGardu)}
                             className="text-[11px] bg-cyan-600 text-white px-2.5 py-1 rounded-full font-bold hover:bg-cyan-700 cursor-pointer"
                           >
                             🔧 +Inlet
                           </button>
                           <button
-                            onClick={() => openNewNoteAt(pos[0], pos[1], isLast ? "Tiang Akhir (N)" : `Draft ${jenisJaringan} · Tiang #${idx + 1}`)}
+                            onClick={() => openNewNoteAt(pos[0], pos[1], gardu?.namaGardu)}
                             className="text-[11px] bg-amber-500 text-white px-2.5 py-1 rounded-full font-bold hover:bg-amber-600 cursor-pointer"
                           >
                             📝 Catatan
@@ -5339,6 +5369,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                 jenisJaringan,
                 statusJaringan,
                 konstruksiOverrides,
+                gardus,
                 sisipPoles,
               }]
             : []),
@@ -5379,6 +5410,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
             entries={modalEntries}
             onSave={(valuesByKey) => {
               const updatesByLayerId = buildUpdatedOverridesPerLayer(modalEntries, valuesByKey);
+              const pole2UpdatesByLayerId = extractGarduPole2UpdatesPerLayer(modalEntries, valuesByKey);
               commitHistory(`Edit konstruksi tiang #${targetPoleIdx + 1}`);
 
               if (poles.length > 0 && updatesByLayerId.has(activeTargetLayerId)) {
@@ -5394,20 +5426,55 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                 });
               }
 
-              const hasSavedUpdates = Array.from(updatesByLayerId.keys()).some(
+              if (poles.length > 0 && pole2UpdatesByLayerId.has(activeTargetLayerId)) {
+                const p2Updates = pole2UpdatesByLayerId.get(activeTargetLayerId)!;
+                setGardus(prev => {
+                  const next = { ...prev };
+                  Object.entries(p2Updates).forEach(([idxStr, val]) => {
+                    const i = Number(idxStr);
+                    if (!next[i]) return;
+                    next[i] = { ...next[i], pole2Konstruksi: val };
+                  });
+                  return next;
+                });
+              }
+
+              const touchedSavedLayerIds = new Set<number>([
+                ...Array.from(updatesByLayerId.keys()),
+                ...Array.from(pole2UpdatesByLayerId.keys()),
+              ]);
+              const hasSavedUpdates = Array.from(touchedSavedLayerIds).some(
                 id => !(poles.length > 0 && id === activeTargetLayerId) || savedLayers.some(l => l.id === id)
               );
               if (hasSavedUpdates) {
                 setSavedLayers(prev => prev.map(l => {
                   const upd = updatesByLayerId.get(l.id);
-                  if (!upd) return l;
-                  const overrides = { ...(l.konstruksiOverrides ?? {}) };
-                  Object.entries(upd).forEach(([idxStr, val]) => {
-                    const i = Number(idxStr);
-                    if (val === undefined) delete overrides[i];
-                    else overrides[i] = val;
-                  });
-                  return { ...l, konstruksiOverrides: overrides };
+                  const p2Upd = pole2UpdatesByLayerId.get(l.id);
+                  if (!upd && !p2Upd) return l;
+                  let nextOverrides = l.konstruksiOverrides;
+                  if (upd) {
+                    nextOverrides = { ...(l.konstruksiOverrides ?? {}) };
+                    Object.entries(upd).forEach(([idxStr, val]) => {
+                      const i = Number(idxStr);
+                      if (val === undefined) delete nextOverrides![i];
+                      else nextOverrides![i] = val;
+                    });
+                  }
+                  let nextGardus = l.gardus;
+                  if (p2Upd && l.gardus) {
+                    nextGardus = { ...l.gardus };
+                    Object.entries(p2Upd).forEach(([idxStr, val]) => {
+                      const i = Number(idxStr);
+                      if (nextGardus![i]) {
+                        nextGardus![i] = { ...nextGardus![i], pole2Konstruksi: val };
+                      }
+                    });
+                  }
+                  return {
+                    ...l,
+                    ...(nextOverrides !== undefined ? { konstruksiOverrides: nextOverrides } : {}),
+                    ...(nextGardus !== undefined ? { gardus: nextGardus } : {}),
+                  };
                 }));
               }
 

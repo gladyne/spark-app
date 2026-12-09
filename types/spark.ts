@@ -22,6 +22,7 @@ export type GarduConfig = {
   fasa?: "1 phs" | "3 phs";
   lvBoardType?: "2 Jurusan" | "4 Jurusan";
   pipaSize?: '2.5"' | '3"';
+  pole2Konstruksi?: string; // override konstruksi Tiang ke-2 pada Gardu Portal
   uprating?: GarduUpratingConfig;
 };
 
@@ -35,7 +36,12 @@ export type BoxAppConfig = {
   jenisPengukuran?: BoxAppJenisPengukuran;
   kva?: string;
   dudukan?: "Tiang" | "Tembok" | "Tanpa Rangka";
-  status?: "Baru" | "Existing";
+  status?: "Baru" | "Existing" | "Perubahan Daya";
+  oldJenisPengukuran?: BoxAppJenisPengukuran;
+  oldKva?: string;
+  oldDudukan?: "Tiang" | "Tembok" | "Tanpa Rangka";
+  bongkarRangkaLama?: boolean;
+  pasangRangkaBaru?: boolean;
   label?: string;
   offsetX?: number;
   offsetY?: number;

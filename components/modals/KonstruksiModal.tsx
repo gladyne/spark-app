@@ -50,7 +50,13 @@ function getBaseOptions(jenisJaringan: string): { value: string; label: string }
 }
 
 function getOptionsForEntry(entry: AffiliatedKonstruksiEntry): { value: string; label: string }[] {
-  const opts = [...getBaseOptions(entry.jenisJaringan)];
+  const opts =
+    entry.role === "gardu-pole2"
+      ? [
+          ...getBaseOptions("SUTM"),
+          ...getBaseOptions("SKUTR").filter((o) => o.value !== "LA"),
+        ]
+      : [...getBaseOptions(entry.jenisJaringan)];
   const extras = [entry.computedShort, entry.overrideValue].filter((v): v is string => Boolean(v));
   extras.forEach((v) => {
     if (!opts.some((o) => o.value === v)) {
@@ -61,6 +67,9 @@ function getOptionsForEntry(entry: AffiliatedKonstruksiEntry): { value: string; 
 }
 
 function getBadgeStyle(entry: AffiliatedKonstruksiEntry): string {
+  if (entry.role === "gardu-pole2") {
+    return "bg-purple-50 text-purple-800 border-purple-200";
+  }
   if (entry.badge.includes("Underbuild")) {
     return "bg-emerald-50 text-emerald-700 border-emerald-200";
   }

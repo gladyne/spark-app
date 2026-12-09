@@ -70,6 +70,7 @@ export function convertSchematicToRabLayers(schematic: SchematicData): LayerInpu
       trafo: `${g.trafoKva || 100} kVA`,
       orientasi: "Horizontal",
       fasa: g.fasa || "3 phs",
+      pole2Konstruksi: g.garduPole2Konstruksi,
       uprating: g.upratingTrafo
         ? {
             enabled: true,
@@ -86,11 +87,17 @@ export function convertSchematicToRabLayers(schematic: SchematicData): LayerInpu
   const boxApps: Record<number, BoxAppConfig> = {};
   boxAppNodes.forEach((b, idx) => {
     const kvaStr = String(b.boxKva || 41.5);
+    const oldKvaStr = b.boxOldKva ? String(b.boxOldKva) : undefined;
     boxApps[idx] = {
       jenisPengukuran: (b.boxType as BoxAppJenisPengukuran) || inferBoxAppJenisFromKva(kvaStr),
       kva: kvaStr,
       dudukan: b.boxDudukan || "Tiang",
       status: b.boxStatus || "Baru",
+      oldJenisPengukuran: (b.boxOldType as BoxAppJenisPengukuran) || (oldKvaStr ? inferBoxAppJenisFromKva(oldKvaStr) : undefined),
+      oldKva: oldKvaStr,
+      oldDudukan: b.boxOldDudukan,
+      bongkarRangkaLama: b.boxBongkarRangkaLama,
+      pasangRangkaBaru: b.boxPasangRangkaBaru,
       label: b.label,
     };
   });

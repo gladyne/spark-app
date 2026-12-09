@@ -20,11 +20,10 @@ import { haversineMeters } from "../geo";
 import { computePoleTypes, computeGroundedIndices, isDualSutmSkutr, isStatusExisting, parseDualKonstruksiOverride } from "../computePoleData";
 import type { BranchTapSpec } from "../networkGrouping";
 import {
+  buildBoxAppRabEntries,
   buildGarduUpratingRabEntries,
   buildSpecialWorkRabEntriesFromNote,
   inferBoxAppJenisFromKva,
-  resolveBoxAppRangkaRow,
-  resolveBoxAppRow,
   resolveCcoRow,
   resolveJointAlTensionRow,
   resolveJtrOrSrCableSpec,
@@ -727,6 +726,36 @@ export function calculateRabVolumes(
           .map((t) => t.poleIdx)
       );
 
+      const emitSutmPoleKonstruksi = (
+        jtmCode: string,
+        pMat: TiangMaterial,
+        pHeight: number,
+        detailPrefix: string,
+        mult: number,
+        tapPoleIdx?: number
+      ) => {
+        if (jtmCode === "A1") {
+          const a1Row = pMat === "Beton" ? 625 : (pHeight >= 14 ? 626 : pHeight === 13 ? 627 : 628);
+          addVolume(a1Row, mult, "JTM", `Cross Arm Type A1 ${detailPrefix}`);
+          addVolume(isoTumpuRow, 3 * mult, "JTM", `Isolator Tumpu 20 kV ${detailPrefix}`);
+        } else if (jtmCode === "A2") {
+          const a2Row = pMat === "Beton" ? 635 : (pHeight >= 14 ? 636 : pHeight === 13 ? 637 : 638);
+          addVolume(a2Row, mult, "JTM", `Cross Arm Type A2 ${detailPrefix}`);
+          addVolume(isoTarikRow, 3 * mult, "JTM", `Isolator Tarik 20 kV ${detailPrefix}`);
+        } else if (jtmCode.includes("A3")) {
+          const a3Row = pMat === "Beton" ? 640 : (pHeight >= 14 ? 641 : pHeight === 13 ? 642 : 643);
+          const multiplier = (jtmCode === "2xA3" ? 2 : 1) * mult;
+          addVolume(a3Row, multiplier, "JTM", `Cross Arm Type ${jtmCode} ${detailPrefix}`);
+          addVolume(isoTarikRow, 3 * multiplier, "JTM", `Isolator Tarik 20 kV ${detailPrefix}`);
+          if (tapPoleIdx !== undefined) jtmTapArmedPoles.add(tapPoleIdx);
+        } else if (jtmCode.includes("B3")) {
+          const b3Row = pMat === "Beton" ? 645 : (pHeight >= 14 ? 646 : pHeight === 13 ? 647 : 648);
+          addVolume(b3Row, mult, "JTM", `Cross Arm Type B3 ${detailPrefix}`);
+          addVolume(isoTarikRow, 6 * mult, "JTM", `Isolator Tarik 20 kV ${detailPrefix}`);
+          if (tapPoleIdx !== undefined) jtmTapArmedPoles.add(tapPoleIdx);
+        }
+      };
+
       for (let i = 0; i < layer.poles.length; i++) {
         // Lewati tiang cabang pada titik sambung junction karena fisiknya milik host layer
         if (suppressedSet.has(i)) continue;
@@ -762,7 +791,8 @@ export function calculateRabVolumes(
         const pMat = spec.mat;
         const pHeight = spec.height;
         const pDaN = spec.daN;
-        const hasGardu = Boolean(layer.gardus && layer.gardus[i]);
+        const grdAtPole = layer.gardus?.[i];
+        const hasGardu = Boolean(grdAtPole);
         const isGrounded = groundedSet.has(i);
         const kCode = layer.konstruksiOverrides?.[i] || poleTypes[i]?.short || "";
 
@@ -774,25 +804,9 @@ export function calculateRabVolumes(
             jtmPoleTypes[i]?.short ||
             ((i === 0 || i === layer.poles.length - 1) ? "A3 Pole" : "A1");
 
-          if (jtmCode === "A1") {
-            const a1Row = pMat === "Beton" ? 625 : (pHeight >= 14 ? 626 : pHeight === 13 ? 627 : 628);
-            addVolume(a1Row, tmCircuitMult, "JTM", `Cross Arm Type A1 Tiang #${i + 1}`);
-            addVolume(isoTumpuRow, 3 * tmCircuitMult, "JTM", `Isolator Tumpu 20 kV Tiang #${i + 1}`);
-          } else if (jtmCode === "A2") {
-            const a2Row = pMat === "Beton" ? 635 : (pHeight >= 14 ? 636 : pHeight === 13 ? 637 : 638);
-            addVolume(a2Row, tmCircuitMult, "JTM", `Cross Arm Type A2 Tiang #${i + 1}`);
-            addVolume(isoTarikRow, 3 * tmCircuitMult, "JTM", `Isolator Tarik 20 kV Tiang #${i + 1}`);
-          } else if (jtmCode.includes("A3")) {
-            const a3Row = pMat === "Beton" ? 640 : (pHeight >= 14 ? 641 : pHeight === 13 ? 642 : 643);
-            const multiplier = (jtmCode === "2xA3" ? 2 : 1) * tmCircuitMult;
-            addVolume(a3Row, multiplier, "JTM", `Cross Arm Type ${jtmCode} Tiang #${i + 1}`);
-            addVolume(isoTarikRow, 3 * multiplier, "JTM", `Isolator Tarik 20 kV Tiang #${i + 1}`);
-            jtmTapArmedPoles.add(i);
-          } else if (jtmCode.includes("B3")) {
-            const b3Row = pMat === "Beton" ? 645 : (pHeight >= 14 ? 646 : pHeight === 13 ? 647 : 648);
-            addVolume(b3Row, tmCircuitMult, "JTM", `Cross Arm Type B3 Tiang #${i + 1}`);
-            addVolume(isoTarikRow, 6 * tmCircuitMult, "JTM", `Isolator Tarik 20 kV Tiang #${i + 1}`);
-            jtmTapArmedPoles.add(i);
+          emitSutmPoleKonstruksi(jtmCode, pMat, pHeight, `Tiang #${i + 1}`, tmCircuitMult, i);
+          if (grdAtPole && grdAtPole.status !== "Existing" && grdAtPole.jenis === "Portal" && grdAtPole.pole2Konstruksi) {
+            emitSutmPoleKonstruksi(grdAtPole.pole2Konstruksi, pMat, pHeight, `Tiang Gardu #2 Portal (Tiang #${i + 1})`, tmCircuitMult);
           }
 
           if (!hasGardu && isGrounded) {
@@ -968,21 +982,20 @@ export function calculateRabVolumes(
     // ─── 5b. BOX APP (KWH METER) ──────────────────────────────────────────────
     if (layer.boxApps && Object.keys(layer.boxApps).length > 0) {
       for (const [poleIdxStr, boxCfg] of Object.entries(layer.boxApps)) {
-        if (boxCfg.status === "Existing") continue;
         const poleIdx = Number(poleIdxStr);
         const poleSpec = getPoleSpecAt(poleIdx);
-        const appRow = resolveBoxAppRow(boxCfg);
-        const label = boxCfg.label || boxCfg.kva ? `${boxCfg.label || boxCfg.kva + " kVA"}` : `Tiang #${poleIdx + 1}`;
-        addVolume(appRow, 1, "JTR", `Box APP (${label}) pada "${layer.label}"`);
-        const rkAppRow = resolveBoxAppRangkaRow(boxCfg, poleSpec.mat, poleSpec.height, poleSpec.daN);
-        if (rkAppRow) {
-          addVolume(
-            rkAppRow,
-            1,
-            "JTR",
-            boxCfg.dudukan === "Tembok"
-              ? `Rangka Dudukan APP Tembok (${label})`
-              : `Rangka Dudukan APP Tiang (${poleSpec.mat} ${poleSpec.height}m)`
+        const entries = buildBoxAppRabEntries(boxCfg, {
+          material: poleSpec.mat,
+          tinggi: poleSpec.height,
+          kekuatan: poleSpec.daN,
+        });
+        for (const item of entries) {
+          addSheetVolume(
+            item.sheet,
+            item.row,
+            item.qty,
+            item.category,
+            `${item.note || "Box APP"} pada "${layer.label}" (Tiang #${poleIdx + 1})`
           );
         }
       }
@@ -993,12 +1006,13 @@ export function calculateRabVolumes(
         jenisPengukuran: inferBoxAppJenisFromKva(kvaStr),
         dudukan: "Tiang",
       };
-      const appRow = resolveBoxAppRow(fallbackCfg);
-      addVolume(appRow, layer.boxAppCount, "JTR", `Pemasangan Box APP Pengukuran (${kvaStr} kVA)`);
-
-      const rkAppRow = resolveBoxAppRangkaRow(fallbackCfg, layerMaterial, layerHeight, layerDaN);
-      if (rkAppRow) {
-        addVolume(rkAppRow, layer.boxAppCount, "JTR", `Rangka Dudukan APP di Tiang`);
+      const entries = buildBoxAppRabEntries(fallbackCfg, {
+        material: layerMaterial,
+        tinggi: layerHeight,
+        kekuatan: layerDaN,
+      });
+      for (const item of entries) {
+        addSheetVolume(item.sheet, item.row, layer.boxAppCount * item.qty, item.category, item.note || `Box APP (${kvaStr} kVA)`);
       }
     }
   }
@@ -1007,17 +1021,14 @@ export function calculateRabVolumes(
   if (options.standaloneBoxApps && options.standaloneBoxApps.length > 0) {
     for (const sBox of options.standaloneBoxApps) {
       const cfg = sBox.config || {};
-      if (cfg.status === "Existing") continue;
       const effectiveCfg: BoxAppConfig = {
         ...cfg,
         dudukan: cfg.dudukan || "Tembok",
+        oldDudukan: cfg.oldDudukan || cfg.dudukan || "Tembok",
       };
-      const appRow = resolveBoxAppRow(effectiveCfg);
-      const lbl = cfg.label || (cfg.kva ? `${cfg.kva} kVA` : "Standalone");
-      addVolume(appRow, 1, "JTR", `Box APP Tembok (${lbl})`);
-      const rkRow = resolveBoxAppRangkaRow(effectiveCfg);
-      if (rkRow) {
-        addVolume(rkRow, 1, "JTR", `Rangka Dudukan APP di Tembok (${lbl})`);
+      const entries = buildBoxAppRabEntries(effectiveCfg);
+      for (const item of entries) {
+        addSheetVolume(item.sheet, item.row, item.qty, item.category, item.note || "Box APP Tembok");
       }
     }
   }

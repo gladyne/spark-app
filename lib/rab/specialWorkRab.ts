@@ -203,6 +203,135 @@ export function resolveBoxAppRangkaRow(
   return 929;
 }
 
+export function buildBoxAppRabEntries(
+  config: BoxAppConfig,
+  poleMeta?: { material?: string; tinggi?: number; kekuatan?: number }
+): SpecialWorkRabEntry[] {
+  if (config.status === "Existing") return [];
+
+  const entries: SpecialWorkRabEntry[] = [];
+  const label = config.label || (config.kva ? `${config.kva} kVA` : "Box APP");
+
+  if (config.status === "Perubahan Daya") {
+    const oldCfg: BoxAppConfig = {
+      jenisPengukuran: config.oldJenisPengukuran || inferBoxAppJenisFromKva(config.oldKva || "41.5"),
+      kva: config.oldKva || "41.5",
+      dudukan: config.oldDudukan || config.dudukan || "Tiang",
+    };
+    entries.push({
+      sheet: "bongkar",
+      row: resolveBoxAppRow(oldCfg),
+      qty: 1,
+      category: "JTR",
+      note: `[PD Bongkar Box APP Lama ${oldCfg.kva || "41.5"} kVA] ${label}`,
+    });
+    if (oldCfg.dudukan !== "Tanpa Rangka" && config.bongkarRangkaLama !== false) {
+      const oldRk = resolveBoxAppRangkaRow(
+        oldCfg,
+        poleMeta?.material,
+        poleMeta?.tinggi,
+        poleMeta?.kekuatan
+      );
+      if (oldRk) {
+        entries.push({
+          sheet: "bongkar",
+          row: oldRk,
+          qty: 1,
+          category: "JTR",
+          note: `[PD Bongkar Rangka APP Lama (${oldCfg.dudukan || "Tiang"})] ${label}`,
+        });
+      }
+    }
+  }
+
+  const appRow = resolveBoxAppRow(config);
+  const newPrefix =
+    config.status === "Perubahan Daya"
+      ? `[PD Pasang Box APP Baru ${config.kva || "41.5"} kVA] ${label}`
+      : `Box APP (${label})`;
+  entries.push({
+    sheet: "pasang",
+    row: appRow,
+    qty: 1,
+    category: "JTR",
+    note: newPrefix,
+  });
+
+  const shouldInstallRangka =
+    config.dudukan !== "Tanpa Rangka" &&
+    (config.status !== "Perubahan Daya" || config.pasangRangkaBaru !== false);
+  if (shouldInstallRangka) {
+    const rkRow = resolveBoxAppRangkaRow(
+      config,
+      poleMeta?.material,
+      poleMeta?.tinggi,
+      poleMeta?.kekuatan
+    );
+    if (rkRow) {
+      entries.push({
+        sheet: "pasang",
+        row: rkRow,
+        qty: 1,
+        category: "JTR",
+        note:
+          config.dudukan === "Tembok"
+            ? `Rangka Dudukan APP Tembok (${label})`
+            : `Rangka Dudukan APP Tiang (${poleMeta?.material || "Beton"} ${poleMeta?.tinggi || 9}m)`,
+      });
+    }
+  }
+
+  return entries;
+}
+
+function ensureKvaUnit(val: string | number | undefined, fallback = "50"): string {
+  const s = String(val ?? "").trim();
+  if (!s) return `${fallback} kVA`;
+  if (/kva/i.test(s)) return s.replace(/\s*kva/i, " kVA");
+  return `${s} kVA`;
+}
+
+export function formatGarduUpratingText(
+  namaGardu?: string,
+  trafoLama?: string | number,
+  trafoBaru?: string | number
+): string {
+  const nama = (namaGardu || "").trim();
+  const lama = ensureKvaUnit(trafoLama, "50");
+  const baru = ensureKvaUnit(trafoBaru, "100");
+  return nama
+    ? `Uprating Trafo ${nama} dari ${lama} ke ${baru}`
+    : `Uprating Trafo dari ${lama} ke ${baru}`;
+}
+
+export function sanitizeNoteTargetLabel(raw?: string): string | undefined {
+  if (!raw) return undefined;
+  let cleaned = raw
+    .replace(/\s*\([^()]*·\s*T#\d+\)\s*$/i, "")
+    .trim();
+  if (!cleaned) return undefined;
+
+  if (/^(Tiang Akhir \(N\)|Titik Peta|Outlet Baru|Rehab Inlet)$/i.test(cleaned)) {
+    return undefined;
+  }
+
+  const isAutoLayerSegment = (seg: string) =>
+    /^(Draft\b|Layer Aktif\b|(?:SUTM|SKUTM|SKUTR|SKTM|SKTR|SR|Underbuild)\b|Tiang #\d+$)/i.test(
+      seg.trim()
+    );
+
+  const parts = cleaned.split(/\s*·\s*/).map((s) => s.trim()).filter(Boolean);
+  if (parts.length >= 2 && /^Tiang #\d+$/i.test(parts[parts.length - 1])) {
+    // Buang "Tiang #N" serta nama layer jaringan di depannya jika ada
+    const kept = parts.slice(0, Math.max(0, parts.length - 2)).filter((seg) => !isAutoLayerSegment(seg));
+    cleaned = kept.join(" · ").trim();
+  } else if (parts.length === 1 && isAutoLayerSegment(parts[0])) {
+    cleaned = "";
+  }
+
+  return cleaned || undefined;
+}
+
 export function resolvePipaInOutletRow(params: {
   tiangType?: "1 Tiang 2 Jur" | "2 Tiang 4 Jur";
   posisi?: "Bawah" | "Samping";

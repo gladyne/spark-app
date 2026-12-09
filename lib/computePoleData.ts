@@ -374,6 +374,15 @@ export interface AffiliatedKonstruksiLayerLike {
   jenisJaringan: string;
   statusJaringan: string;
   konstruksiOverrides?: Record<number, string>;
+  gardus?: Record<
+    number,
+    {
+      jenis: "Cantol" | "Portal";
+      status?: "Baru" | "Existing";
+      namaGardu?: string;
+      pole2Konstruksi?: string;
+    }
+  >;
   sisipPoles?: Record<number, { material?: string; tinggi: number; kekuatan?: number; daN?: number; isJtmSupport?: boolean }>;
   underbuildHost?: {
     hostLayerId: number;
@@ -387,7 +396,7 @@ export interface AffiliatedKonstruksiEntry {
   key: string;
   targetLayerId: number;
   targetPoleIdx: number;
-  role: "tm" | "tr" | "single";
+  role: "tm" | "tr" | "single" | "gardu-pole2";
   badge: string;
   layerLabel: string;
   parentJenisJaringan: string;
@@ -450,7 +459,33 @@ export function buildAffiliatedKonstruksiEntries(params: {
     const jtmJunc = filterJtmJunctionSets(layer.id, resolvedJunctions, allLayers);
     const rawOv = layer.konstruksiOverrides?.[idx];
     const sisipCfg = layer.sisipPoles?.[idx];
+    const grd = layer.gardus?.[idx];
     const allowJtm = poleSupportsJtm(layer.jenisJaringan, sisipCfg);
+    const garduPole1Prefix = grd
+      ? grd.jenis === "Portal"
+        ? "Tiang Gardu #1 (Portal)"
+        : "Tiang Gardu (Cantol)"
+      : "";
+    const resolvedPrefix = [badgePrefix, garduPole1Prefix].filter(Boolean).join(" • ");
+    const pushPortalPole2Entry = (defaultJenis: string) => {
+      if (badgePrefix || grd?.jenis !== "Portal") return;
+      const p2Key = `${layer.id}:${idx}:gardu-pole2`;
+      if (seenKeys.has(p2Key)) return;
+      seenKeys.add(p2Key);
+      entries.push({
+        key: p2Key,
+        targetLayerId: layer.id,
+        targetPoleIdx: idx,
+        role: "gardu-pole2",
+        badge: "Tiang Gardu #2 (Portal) • Konstruksi",
+        layerLabel: layer.label,
+        parentJenisJaringan: layer.jenisJaringan,
+        jenisJaringan: defaultJenis,
+        computedShort: "(Sesuai T1)",
+        computedLong: "Ikuti Tiang #1 atau pilih konstruksi khusus",
+        overrideValue: grd.pole2Konstruksi,
+      });
+    };
 
     if (isDualSutmSkutr(layer.jenisJaringan)) {
       const parsed = parseDualKonstruksiOverride(layer.jenisJaringan, rawOv);
@@ -467,7 +502,7 @@ export function buildAffiliatedKonstruksiEntries(params: {
           targetLayerId: layer.id,
           targetPoleIdx: idx,
           role: "tm",
-          badge: badgePrefix ? `${badgePrefix} • Sisi Atas (SUTM)` : "Sisi Atas • JTM (SUTM)",
+          badge: resolvedPrefix ? `${resolvedPrefix} • Sisi Atas (SUTM)` : "Sisi Atas • JTM (SUTM)",
           layerLabel: layer.label,
           parentJenisJaringan: layer.jenisJaringan,
           jenisJaringan: "SUTM",
@@ -485,8 +520,8 @@ export function buildAffiliatedKonstruksiEntries(params: {
           targetLayerId: layer.id,
           targetPoleIdx: idx,
           role: "tr",
-          badge: badgePrefix
-            ? `${badgePrefix} • Sisi Bawah (SKUTR)`
+          badge: resolvedPrefix
+            ? `${resolvedPrefix} • Sisi Bawah (SKUTR)`
             : allowJtm
             ? "Sisi Bawah • JTR (SKUTR)"
             : `Sisip ${sisipCfg?.tinggi ?? 9}m • JTR (SKUTR)`,
@@ -498,6 +533,7 @@ export function buildAffiliatedKonstruksiEntries(params: {
           overrideValue: parsed.jtrOverride,
         });
       }
+      pushPortalPole2Entry(allowJtm ? "SUTM" : "SKUTR");
       return;
     }
 
@@ -512,7 +548,7 @@ export function buildAffiliatedKonstruksiEntries(params: {
       useJtmSets ? jtmJunc.branchIdxs : branchIdxs,
       useJtmSets ? jtmJunc.hostIdxs : hostIdxs
     );
-    const res = types[idx];
+    const res = types[idx] ?? (grd ? { short: "A1", long: "Tiang Gardu" } : undefined);
     if (!res?.short) return;
     const singleKey = `${layer.id}:${idx}:single`;
     if (seenKeys.has(singleKey)) return;
@@ -522,7 +558,7 @@ export function buildAffiliatedKonstruksiEntries(params: {
       targetLayerId: layer.id,
       targetPoleIdx: idx,
       role: "single",
-      badge: badgePrefix || (sisipCfg && !allowJtm ? `Sisip ${sisipCfg.tinggi}m • JTR (SKUTR)` : layer.jenisJaringan),
+      badge: resolvedPrefix || (sisipCfg && !allowJtm ? `Sisip ${sisipCfg.tinggi}m • JTR (SKUTR)` : layer.jenisJaringan),
       layerLabel: layer.label,
       parentJenisJaringan: layer.jenisJaringan,
       jenisJaringan: effectiveJenis,
@@ -530,6 +566,7 @@ export function buildAffiliatedKonstruksiEntries(params: {
       computedLong: res.long,
       overrideValue: rawOv,
     });
+    pushPortalPole2Entry(effectiveJenis);
   };
 
   const pushUnderbuildsOnHost = (host: AffiliatedKonstruksiLayerLike, hostIdx: number) => {
@@ -581,6 +618,7 @@ export function buildUpdatedOverridesPerLayer(
   const byLayerPole = new Map<string, { layerId: number; poleIdx: number; parentJenis: string; tm?: string; tr?: string; single?: string; hasDual: boolean }>();
 
   entries.forEach((entry) => {
+    if (entry.role === "gardu-pole2") return;
     const val = valuesByKey[entry.key];
     const lpKey = `${entry.targetLayerId}:${entry.targetPoleIdx}`;
     let rec = byLayerPole.get(lpKey);
@@ -616,5 +654,23 @@ export function buildUpdatedOverridesPerLayer(
       : rec.single;
   });
 
+  return out;
+}
+
+export function extractGarduPole2UpdatesPerLayer(
+  entries: AffiliatedKonstruksiEntry[],
+  valuesByKey: Record<string, string | undefined>
+): Map<number, Record<number, string | undefined>> {
+  const out = new Map<number, Record<number, string | undefined>>();
+  entries.forEach((entry) => {
+    if (entry.role !== "gardu-pole2") return;
+    if (!(entry.key in valuesByKey)) return;
+    let rec = out.get(entry.targetLayerId);
+    if (!rec) {
+      rec = {};
+      out.set(entry.targetLayerId, rec);
+    }
+    rec[entry.targetPoleIdx] = valuesByKey[entry.key];
+  });
   return out;
 }

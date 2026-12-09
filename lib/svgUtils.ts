@@ -1,5 +1,10 @@
 import type { BoxAppConfig, GarduConfig, SchoorConfig } from "../types/spark";
-import { SPARK_ASSET_COLORS } from "./assetStyles";
+import {
+  formatGarduUpratingText,
+  formatSvgTriPoints,
+  getUpperTwoThirdsTrianglePoints,
+  SPARK_ASSET_COLORS,
+} from "./assetStyles";
 
 export function buildSchoorSvg(
   schoor: SchoorConfig,
@@ -95,20 +100,35 @@ export function buildGarduSvg(
       </svg>`
     : "";
 
-  const upratingBadge = isUprating
-    ? `<div title="Uprating ${gardu.uprating?.trafoLama || gardu.trafo}→${gardu.uprating?.trafoBaru || gardu.trafo} kVA" style="position:absolute;top:-${poleSize + 10}px;right:-10px;background:#0284c7;color:#fff;font-size:8px;font-weight:900;line-height:1;padding:2px 4px;border-radius:9999px;border:1.5px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,0.45);z-index:12;pointer-events:none;">↑UP</div>`
-    : isExisting
+  const upratingTitle = isUprating
+    ? formatGarduUpratingText(
+        gardu.namaGardu,
+        gardu.uprating?.trafoLama || gardu.trafo,
+        gardu.uprating?.trafoBaru || gardu.trafo
+      )
+    : "";
+
+  const upratingBadge = !isUprating && isExisting
     ? `<div style="position:absolute;top:-${poleSize + 9}px;right:-8px;background:#334155;color:#fff;font-size:7px;font-weight:800;line-height:1;padding:1.5px 3.5px;border-radius:4px;border:1px solid #fff;box-shadow:0 1px 2px rgba(0,0,0,0.4);z-index:12;pointer-events:none;">EX</div>`
     : "";
+
+  const upperWhitePts = formatSvgTriPoints(
+    getUpperTwoThirdsTrianglePoints([50, 0], [100, 100], [0, 100])
+  );
+  const buildTrafoSvgInner = (strokeSize: number) =>
+    isUprating
+      ? `<polygon points="50,0 100,100 0,100" fill="#111827" stroke="#000000" stroke-width="${strokeSize}" stroke-linejoin="round"/>
+         <polygon points="${upperWhitePts}" fill="#ffffff" stroke="#000000" stroke-width="${Math.max(3, strokeSize - 1)}" stroke-linejoin="round"/>`
+      : `<polygon points="50,0 100,100 0,100" fill="${trafoBg}" stroke="${trafoColor}" stroke-width="${strokeSize}" stroke-linejoin="round"/>`;
 
   if (gardu.jenis === "Cantol") {
     return `${leaderLineHtml}
     <div class="gardu-group" style="position:absolute;top:${offY}px;left:${offX}px;width:${poleSize}px;height:${poleSize}px;z-index:9;pointer-events:auto;">
       <div style="position:absolute;top:0;left:0;width:${poleSize}px;height:${poleSize}px;transform:rotate(${rot}deg);transform-origin:${poleSize / 2}px ${poleSize / 2}px;overflow:visible;">
         <!-- Trafo segitiga (Drag handle untuk geser) -->
-        <div class="gardu-drag-handle" title="Drag untuk geser posisi gardu (${offX}, ${offY})" style="position:absolute;top:-${poleSize}px;left:0px;width:${poleSize}px;height:${poleSize}px;z-index:8;cursor:move;">
+        <div class="gardu-drag-handle" title="${upratingTitle || `Drag untuk geser posisi gardu (${offX}, ${offY})`}" style="position:absolute;top:-${poleSize}px;left:0px;width:${poleSize}px;height:${poleSize}px;z-index:8;cursor:move;">
           <svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none" style="overflow:visible;">
-            <polygon points="50,0 100,100 0,100" fill="${trafoBg}" stroke="${trafoColor}" stroke-width="${isUprating ? "6" : "4"}" stroke-linejoin="round"/>
+            ${buildTrafoSvgInner(4.5)}
           </svg>
         </div>
         ${upratingBadge}
@@ -127,9 +147,9 @@ export function buildGarduSvg(
       <!-- Tiang ke-2 (Portal) -->
       <div class="gardu-drag-handle" style="position:absolute;top:0px;left:-${poleSize + gap}px;width:${poleSize}px;height:${poleSize}px;border:${strokeW}px solid ${currentPoleBorder};background:${secPoleBg};border-radius:50%;z-index:9;box-shadow:0px 2px 4px rgba(0,0,0,0.5);cursor:move;" title="Drag untuk geser posisi gardu"></div>
       <!-- Balok Trafo melintang kedua tiang -->
-      <div class="gardu-drag-handle" style="position:absolute;top:-${poleSize}px;left:-${poleSize + gap}px;width:${poleSize * 2 + gap}px;height:${poleSize}px;z-index:8;cursor:move;" title="Drag untuk geser posisi gardu (${offX}, ${offY})">
+      <div class="gardu-drag-handle" style="position:absolute;top:-${poleSize}px;left:-${poleSize + gap}px;width:${poleSize * 2 + gap}px;height:${poleSize}px;z-index:8;cursor:move;" title="${upratingTitle || `Drag untuk geser posisi gardu (${offX}, ${offY})`}">
         <svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none" style="overflow:visible;">
-          <polygon points="50,0 100,100 0,100" fill="${trafoBg}" stroke="${trafoColor}" stroke-width="${isUprating ? "6" : "4"}" stroke-linejoin="round"/>
+          ${buildTrafoSvgInner(4.5)}
         </svg>
       </div>
       ${upratingBadge}
@@ -141,20 +161,25 @@ export function buildGarduSvg(
 
 export function buildBoxAppSvg(boxApp: BoxAppConfig, poleSize: number = 17): string {
   const isExisting = boxApp.status === "Existing";
+  const isPd = boxApp.status === "Perubahan Daya";
   const offX = boxApp.offsetX ?? 16;
   const offY = boxApp.offsetY ?? -14;
-  const borderColor = isExisting ? "#334155" : SPARK_ASSET_COLORS.BOX_APP.border;
-  const bgColor = isExisting ? "#e2e8f0" : SPARK_ASSET_COLORS.BOX_APP.bg;
-  const textColor = isExisting ? "#0f172a" : SPARK_ASSET_COLORS.BOX_APP.text;
-  const kvaLabel = boxApp.kva ? `${boxApp.kva}` : "APP";
+  const borderColor = isExisting ? "#334155" : isPd ? "#0284c7" : SPARK_ASSET_COLORS.BOX_APP.border;
+  const bgColor = isExisting ? "#e2e8f0" : isPd ? "#e0f2fe" : SPARK_ASSET_COLORS.BOX_APP.bg;
+  const accentColor = isExisting ? "#94a3b8" : isPd ? "#f59e0b" : SPARK_ASSET_COLORS.BOX_APP.accent;
+  const textColor = isExisting ? "#0f172a" : isPd ? "#0369a1" : SPARK_ASSET_COLORS.BOX_APP.text;
+  const badgeTxt = isPd ? "PD" : "APP";
+  const tooltipStatus = isPd
+    ? `PD ${boxApp.oldKva || "23"} -> ${boxApp.kva || "41.5"} kVA`
+    : `${boxApp.kva ? boxApp.kva + " kVA" : ""}`;
 
   return `
     <svg style="position:absolute;top:0;left:0;width:${poleSize}px;height:${poleSize}px;overflow:visible;pointer-events:none;z-index:10;">
       <line x1="${poleSize / 2}" y1="${poleSize / 2}" x2="${poleSize / 2 + offX}" y2="${poleSize / 2 + offY}" stroke="${borderColor}" stroke-width="1.5" stroke-dasharray="2.5,2.5" opacity="0.85"/>
     </svg>
-    <div class="boxapp-drag-handle" title="Box APP ${boxApp.kva ? boxApp.kva + " kVA" : ""} (${boxApp.dudukan || "Tiang"})" style="position:absolute;top:${poleSize / 2 + offY - 9}px;left:${poleSize / 2 + offX - 11}px;width:22px;height:18px;background:${bgColor};border:2px solid ${borderColor};border-radius:3px;display:flex;flex-direction:column;align-items:center;justify-content:center;box-shadow:0 1px 4px rgba(0,0,0,0.35);cursor:move;z-index:12;pointer-events:auto;">
-      <div style="width:14px;height:4px;background:${isExisting ? "#94a3b8" : SPARK_ASSET_COLORS.BOX_APP.accent};border-radius:1px;margin-bottom:1px;"></div>
-      <span style="font-size:6.5px;font-weight:900;line-height:1;color:${textColor};font-family:sans-serif;letter-spacing:-0.3px;">${kvaLabel.length <= 4 ? "APP" : "APP"}</span>
+    <div class="boxapp-drag-handle" title="Box APP ${tooltipStatus} (${boxApp.dudukan || "Tiang"})" style="position:absolute;top:${poleSize / 2 + offY - 9}px;left:${poleSize / 2 + offX - 11}px;width:22px;height:18px;background:${bgColor};border:2px solid ${borderColor};border-radius:3px;display:flex;flex-direction:column;align-items:center;justify-content:center;box-shadow:0 1px 4px rgba(0,0,0,0.35);cursor:move;z-index:12;pointer-events:auto;">
+      <div style="width:14px;height:4px;background:${accentColor};border-radius:1px;margin-bottom:1px;"></div>
+      <span style="font-size:6.5px;font-weight:900;line-height:1;color:${textColor};font-family:sans-serif;letter-spacing:-0.3px;">${badgeTxt}</span>
     </div>
   `;
 }

@@ -3585,6 +3585,7 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
                       renderBoxAppSvg({
                         boxKva: node.boxKva || 197,
                         size: 18,
+                        boxStatus: node.boxStatus,
                       })
                     )}
 
@@ -3638,7 +3639,7 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
                           textAnchor="middle"
                           fontSize="9.5"
                           fontWeight="800"
-                          fill="#7e22ce"
+                          fill={lblConfig.garduColor || "#7e22ce"}
                           stroke="#ffffff"
                           strokeWidth={2.5}
                           strokeLinejoin="round"
@@ -3657,7 +3658,7 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
                           textAnchor="middle"
                           fontSize="9.5"
                           fontWeight="900"
-                          fill={lblConfig.garduText ? "#7e22ce" : "#1e3a8a"}
+                          fill={lblConfig.garduText ? lblConfig.garduColor || "#7e22ce" : lblConfig.primaryColor || "#1e3a8a"}
                           stroke="#ffffff"
                           strokeWidth={2.5}
                           strokeLinejoin="round"
@@ -4073,20 +4074,41 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
                     </div>
 
                     {selectedNode.garduStatus === "Existing" && (
-                      <label className="flex items-center gap-1 px-2 py-1 rounded border border-sky-200 bg-sky-50 text-[11px] font-bold text-sky-800 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={Boolean(selectedNode.upratingTrafo)}
-                          onChange={(e) =>
-                            updateSelectedNode({
-                              upratingTrafo: e.target.checked,
-                              trafoLamaKva: selectedNode.trafoLamaKva || 50,
-                            })
-                          }
-                          className="accent-sky-600"
-                        />
-                        <span>Uprating</span>
-                      </label>
+                      <>
+                        <label className="flex items-center gap-1 px-2 py-1 rounded border border-sky-200 bg-sky-50 text-[11px] font-bold text-sky-800 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(selectedNode.upratingTrafo)}
+                            onChange={(e) =>
+                              updateSelectedNode({
+                                upratingTrafo: e.target.checked,
+                                trafoLamaKva: selectedNode.trafoLamaKva || 50,
+                              })
+                            }
+                            className="accent-sky-600"
+                          />
+                          <span>Uprating</span>
+                        </label>
+                        {selectedNode.upratingTrafo && (
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-sky-700 font-bold">Lama:</span>
+                            <select
+                              value={selectedNode.trafoLamaKva || 50}
+                              onChange={(e) => updateSelectedNode({ trafoLamaKva: parseInt(e.target.value) })}
+                              className="px-2 py-1 border border-sky-300 bg-sky-50 rounded font-semibold text-xs outline-none"
+                            >
+                              {getValidTrafoOptions(selectedNode.garduJenis || "Portal").map((opt) => {
+                                const kvaNum = parseKva(opt);
+                                return (
+                                  <option key={opt} value={kvaNum}>
+                                    {kvaNum} kVA
+                                  </option>
+                                );
+                              })}
+                            </select>
+                          </div>
+                        )}
+                      </>
                     )}
 
                     <div className="flex items-center gap-1.5">
@@ -4105,6 +4127,35 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
                         <option value="Cantol">Cantol (1 Tiang)</option>
                       </select>
                     </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-slate-500 font-bold">Konst. T1:</span>
+                      <select
+                        value={selectedNode.konstruksi || "A1"}
+                        onChange={(e) => updateSelectedNode({ konstruksi: e.target.value })}
+                        className="px-2 py-1 border border-slate-300 rounded font-semibold text-xs outline-none"
+                      >
+                        {["A1", "A2", "A3", "A3 Pole", "A3 Branch", "B3", "2xA3", "FDE", "S", "LA", "BDL+DE", "Exist"].map((k) => (
+                          <option key={k} value={k}>{k}</option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {(selectedNode.garduJenis || "Portal") === "Portal" && (
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-slate-500 font-bold">Konst. T2:</span>
+                        <select
+                          value={selectedNode.garduPole2Konstruksi || ""}
+                          onChange={(e) => updateSelectedNode({ garduPole2Konstruksi: e.target.value || undefined })}
+                          className="px-2 py-1 border border-slate-300 rounded font-semibold text-xs outline-none"
+                        >
+                          <option value="">(Ikuti T1)</option>
+                          {["A1", "A2", "A3", "A3 Pole", "A3 Branch", "B3", "2xA3", "FDE", "S", "LA", "BDL+DE"].map((k) => (
+                            <option key={k} value={k}>{k}</option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
 
                     <div className="flex items-center gap-1.5">
                       <span className="text-slate-500 font-bold">Kapasitas Trafo:</span>
@@ -4186,8 +4237,60 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
 
                 {/* Atribut Box APP */}
                 {selectedNode.type === "box-app" && (
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-slate-500 font-bold">Daya APP:</span>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-slate-500 font-bold">Status:</span>
+                    <select
+                      value={selectedNode.boxStatus || "Baru"}
+                      onChange={(e) => {
+                        const st = e.target.value as "Baru" | "Existing" | "Perubahan Daya";
+                        updateSelectedNode({
+                          boxStatus: st,
+                          ...(st === "Perubahan Daya"
+                            ? {
+                                boxOldKva: selectedNode.boxOldKva || 23,
+                                boxOldType: selectedNode.boxOldType || "Langsung Tanpa MCB (23-41.5 kVA)",
+                                boxOldDudukan: selectedNode.boxOldDudukan || selectedNode.boxDudukan || "Tiang",
+                                boxBongkarRangkaLama: selectedNode.boxBongkarRangkaLama !== false,
+                                boxPasangRangkaBaru: selectedNode.boxPasangRangkaBaru !== false,
+                              }
+                            : {}),
+                        });
+                      }}
+                      className="px-2 py-1 border border-slate-300 rounded font-semibold text-xs outline-none"
+                    >
+                      <option value="Baru">Pasang Baru</option>
+                      <option value="Perubahan Daya">Perubahan Daya (PD)</option>
+                      <option value="Existing">Eksisting</option>
+                    </select>
+                    {selectedNode.boxStatus === "Perubahan Daya" && (
+                      <>
+                        <span className="text-amber-700 font-bold ml-1">Daya Lama:</span>
+                        <select
+                          value={selectedNode.boxOldKva || 23}
+                          onChange={(e) => {
+                            const kv = parseFloat(e.target.value);
+                            const tp =
+                              kv >= 200
+                                ? "Pengukuran TM"
+                                : kv >= 53
+                                ? "Tidak Langsung MCCB (53-197 kVA)"
+                                : Math.abs(kv - 41.5) < 0.01
+                                ? "Langsung MCCB 41.5 kVA"
+                                : "Langsung Tanpa MCB (23-41.5 kVA)";
+                            updateSelectedNode({ boxOldKva: kv, boxOldType: tp });
+                          }}
+                          className="px-2 py-1 border border-amber-300 bg-amber-50 rounded font-semibold text-xs outline-none"
+                        >
+                          <option value={23}>23 s/d 41,5 kVA (Tanpa MCB)</option>
+                          <option value={41.5}>41,5 kVA (MCCB)</option>
+                          <option value={197}>53 s/d 197 kVA (Tidak Langsung MCCB)</option>
+                          <option value={240}>Pengukuran TM</option>
+                        </select>
+                      </>
+                    )}
+                    <span className="text-slate-500 font-bold ml-1">
+                      {selectedNode.boxStatus === "Perubahan Daya" ? "Daya Baru:" : "Daya APP:"}
+                    </span>
                     <select
                       value={selectedNode.boxKva || 41.5}
                       onChange={(e) => {

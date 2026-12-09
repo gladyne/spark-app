@@ -1,5 +1,25 @@
 import React from "react";
 import type { BoxAppConfig, GarduConfig, SchoorConfig } from "../types/spark";
+import { formatGarduUpratingText } from "./rab/specialWorkRab";
+
+export { formatGarduUpratingText };
+
+export function getUpperTwoThirdsTrianglePoints(
+  apex: [number, number],
+  right: [number, number],
+  left: [number, number],
+  ratio = 2 / 3
+): [[number, number], [number, number], [number, number]] {
+  return [
+    apex,
+    [apex[0] + (right[0] - apex[0]) * ratio, apex[1] + (right[1] - apex[1]) * ratio],
+    [apex[0] + (left[0] - apex[0]) * ratio, apex[1] + (left[1] - apex[1]) * ratio],
+  ];
+}
+
+export function formatSvgTriPoints(pts: readonly [number, number][]): string {
+  return pts.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join(" ");
+}
 
 /**
  * SPARK Asset Styles & Constants
@@ -29,8 +49,8 @@ export const SPARK_ASSET_COLORS = {
     strokeWidth: 3,
     existingStroke: "#334155",
     existingFill: "#cbd5e1",
-    upratingStroke: "#0284c7",
-    upratingFill: "#fef3c7",
+    upratingStroke: "#0f172a",
+    upratingFill: "#111827",
   },
 
   // 3. Schoor / Penopang (dari svgUtils.ts)
@@ -568,13 +588,38 @@ export function renderGarduSvg({
             {renderMainPole && (
               <circle cx="0" cy="0" r={r} fill={poleFill} stroke="#000000" strokeWidth={2} />
             )}
-            <polygon
-              points={`0,-${r + 14} ${r},-${r - 1} -${r},-${r - 1}`}
-              fill={trafoBg}
-              stroke={trafoColor}
-              strokeWidth={2}
-              strokeLinejoin="round"
-            />
+            {uprating ? (
+              <>
+                <polygon
+                  points={`0,-${r + 14} ${r},-${r - 1} -${r},-${r - 1}`}
+                  fill="#111827"
+                  stroke="#000000"
+                  strokeWidth={2}
+                  strokeLinejoin="round"
+                />
+                <polygon
+                  points={formatSvgTriPoints(
+                    getUpperTwoThirdsTrianglePoints(
+                      [0, -(r + 14)],
+                      [r, -(r - 1)],
+                      [-r, -(r - 1)]
+                    )
+                  )}
+                  fill="#ffffff"
+                  stroke="#000000"
+                  strokeWidth={1.5}
+                  strokeLinejoin="round"
+                />
+              </>
+            ) : (
+              <polygon
+                points={`0,-${r + 14} ${r},-${r - 1} -${r},-${r - 1}`}
+                fill={trafoBg}
+                stroke={trafoColor}
+                strokeWidth={2}
+                strokeLinejoin="round"
+              />
+            )}
 
             {/* Handle Rotasi On-Canvas saat terseleksi */}
             {showHandles && (
@@ -658,17 +703,46 @@ export function renderGarduSvg({
             </>
           )}
           {/* Balok / Segitiga trafo di atas kedua tiang */}
-          <polygon
-            points={`
-              ${offset / 2},-${r + 14}
-              ${r * 0.8},-${r - 1}
-              ${offset - r * 0.8},-${r - 1}
-            `}
-            fill={trafoBg}
-            stroke={trafoColor}
-            strokeWidth={2.2}
-            strokeLinejoin="round"
-          />
+          {uprating ? (
+            <>
+              <polygon
+                points={formatSvgTriPoints([
+                  [offset / 2, -(r + 14)],
+                  [r * 0.8, -(r - 1)],
+                  [offset - r * 0.8, -(r - 1)],
+                ])}
+                fill="#111827"
+                stroke="#000000"
+                strokeWidth={2.2}
+                strokeLinejoin="round"
+              />
+              <polygon
+                points={formatSvgTriPoints(
+                  getUpperTwoThirdsTrianglePoints(
+                    [offset / 2, -(r + 14)],
+                    [r * 0.8, -(r - 1)],
+                    [offset - r * 0.8, -(r - 1)]
+                  )
+                )}
+                fill="#ffffff"
+                stroke="#000000"
+                strokeWidth={1.6}
+                strokeLinejoin="round"
+              />
+            </>
+          ) : (
+            <polygon
+              points={`
+                ${offset / 2},-${r + 14}
+                ${r * 0.8},-${r - 1}
+                ${offset - r * 0.8},-${r - 1}
+              `}
+              fill={trafoBg}
+              stroke={trafoColor}
+              strokeWidth={2.2}
+              strokeLinejoin="round"
+            />
+          )}
 
           {/* Handle Rotasi On-Canvas saat terseleksi */}
           {showHandles && (
@@ -796,11 +870,19 @@ export function renderSchoorSvg({
 export function renderBoxAppSvg({
   boxKva = 197,
   size = 18,
+  boxStatus = "Baru",
 }: {
   boxKva?: number;
   size?: number;
+  boxStatus?: "Baru" | "Existing" | "Perubahan Daya";
 }) {
   const hs = size / 2;
+  const isEx = boxStatus === "Existing";
+  const isPd = boxStatus === "Perubahan Daya";
+  const border = isEx ? "#334155" : isPd ? "#0284c7" : SPARK_ASSET_COLORS.BOX_APP.border;
+  const bg = isEx ? "#e2e8f0" : isPd ? "#e0f2fe" : SPARK_ASSET_COLORS.BOX_APP.bg;
+  const accent = isEx ? "#94a3b8" : isPd ? "#f59e0b" : SPARK_ASSET_COLORS.BOX_APP.accent;
+  const text = isEx ? "#0f172a" : isPd ? "#0369a1" : SPARK_ASSET_COLORS.BOX_APP.text;
   return (
     <g>
       <rect
@@ -808,8 +890,8 @@ export function renderBoxAppSvg({
         y={-hs}
         width={size}
         height={size}
-        fill={SPARK_ASSET_COLORS.BOX_APP.bg}
-        stroke={SPARK_ASSET_COLORS.BOX_APP.border}
+        fill={bg}
+        stroke={border}
         strokeWidth={2}
         rx={2}
       />
@@ -818,19 +900,19 @@ export function renderBoxAppSvg({
         y={-hs * 0.65}
         width={size * 0.65}
         height={size * 0.28}
-        fill={SPARK_ASSET_COLORS.BOX_APP.accent}
+        fill={accent}
         rx={1}
       />
       <text
         x="0"
         y={hs * 0.6}
         textAnchor="middle"
-        fontSize={size * 0.35}
+        fontSize={size * 0.34}
         fontWeight="900"
-        fill={SPARK_ASSET_COLORS.BOX_APP.text}
+        fill={text}
         fontFamily="sans-serif"
       >
-        APP
+        {isPd ? "PD" : "APP"}
       </text>
     </g>
   );
@@ -850,14 +932,18 @@ export function getNodeLabelConfig(node: {
   trafoKva?: number;
   trafoLamaKva?: number;
   upratingTrafo?: boolean;
+  garduPole2Konstruksi?: string;
   boxKva?: number;
   boxType?: string;
   boxDudukan?: string;
+  boxStatus?: "Baru" | "Existing" | "Perubahan Daya";
+  boxOldKva?: number;
   isStartPoint?: boolean;
 }): {
   primaryText: string;
   primaryColor: string;
   garduText?: string;
+  garduColor?: string;
   trafoText?: string;
   secondaryText?: string;
   startText?: string;
@@ -868,19 +954,36 @@ export function getNodeLabelConfig(node: {
     const ktr = node.konstruksi || (node.garduStatus === "Existing" ? "Exist" : "A1");
     const statusLabel = node.garduStatus === "Existing" ? " (Ex)" : "";
     const gName = node.namaGardu ? `${node.namaGardu} · ` : "";
+    const gColor = node.upratingTrafo
+      ? "#0284c7"
+      : node.garduStatus === "Existing"
+      ? "#334155"
+      : "#7e22ce";
+    const t2Suffix =
+      node.garduJenis === "Portal" && node.garduPole2Konstruksi
+        ? ` | T2: ${node.garduPole2Konstruksi}`
+        : "";
+    if (node.upratingTrafo) {
+      return {
+        primaryText: `${ktr}${t2Suffix}`,
+        primaryColor: "#0284c7",
+        garduText: formatGarduUpratingText(
+          node.namaGardu,
+          node.trafoLamaKva || 50,
+          node.trafoKva || 100
+        ),
+        garduColor: "#0284c7",
+        trafoText: `Gardu ${node.garduJenis || "Portal"}`,
+        ...startSuffix,
+      };
+    }
     const gType = `${gName}Gardu ${node.garduJenis || "Portal"}${statusLabel}`;
-    const kva =
-      node.upratingTrafo && node.trafoLamaKva
-        ? `UP ${node.trafoLamaKva}→${node.trafoKva || 100} kVA`
-        : `${node.trafoKva || 100} kVA`;
+    const kva = `${node.trafoKva || 100} kVA`;
     return {
-      primaryText: ktr,
-      primaryColor: node.upratingTrafo
-        ? "#0284c7"
-        : node.garduStatus === "Existing"
-        ? "#334155"
-        : "#c2410c",
+      primaryText: `${ktr}${t2Suffix}`,
+      primaryColor: node.garduStatus === "Existing" ? "#334155" : "#c2410c",
       garduText: gType,
+      garduColor: gColor,
       trafoText: kva,
       ...startSuffix,
     };
@@ -888,10 +991,14 @@ export function getNodeLabelConfig(node: {
 
   if (node.type === "box-app") {
     const dudukanTag = node.boxDudukan === "Tembok" ? " [Tembok]" : "";
+    const isPd = node.boxStatus === "Perubahan Daya";
+    const isEx = node.boxStatus === "Existing";
     return {
-      primaryText: node.label || `BOX APP${dudukanTag}`,
-      primaryColor: "#1e3a8a",
-      trafoText: `${node.boxKva || 41.5} kVA`,
+      primaryText: node.label || (isPd ? `PD BOX APP${dudukanTag}` : `BOX APP${dudukanTag}`),
+      primaryColor: isEx ? "#334155" : isPd ? "#0369a1" : "#1e3a8a",
+      trafoText: isPd
+        ? `${node.boxOldKva || 23} -> ${node.boxKva || 41.5} kVA`
+        : `${node.boxKva || 41.5} kVA`,
       ...startSuffix,
     };
   }

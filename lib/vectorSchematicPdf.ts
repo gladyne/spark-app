@@ -18,7 +18,11 @@ import type {
   StandaloneBoxApp,
 } from "../types/spark";
 import { DEFAULT_NOTE_OFFSET, getMapNoteStyle, getMapNoteWorkMeta } from "./mapNoteStyles";
-import { formatMapNoteSummaryLine } from "./rab/specialWorkRab";
+import {
+  formatGarduUpratingText,
+  formatMapNoteSummaryLine,
+  sanitizeNoteTargetLabel,
+} from "./rab/specialWorkRab";
 import {
   computeGroundedIndices,
   computePoleTypes,
@@ -42,7 +46,12 @@ import {
 } from "./geoRoads";
 import { getLayerColor } from "./layerColors";
 import { offsetCartesianPolyline } from "./underbuildUtils";
-import { SPARK_ASSET_COLORS, getCableStyle, getNodeLabelConfig } from "./assetStyles";
+import {
+  SPARK_ASSET_COLORS,
+  getCableStyle,
+  getNodeLabelConfig,
+  getUpperTwoThirdsTrianglePoints,
+} from "./assetStyles";
 import type { RabSummary, RabItemResult } from "./rab/types";
 import {
   UP3_KOP_LAYOUT,
@@ -215,6 +224,7 @@ export interface VectorNodeItem {
   groundingKind?: "arrester" | "grounding";
   groundingAngleDeg?: number;
   boxKva?: number;
+  boxStatus?: "Baru" | "Existing" | "Perubahan Daya";
   isStartPoint?: boolean;
 }
 
@@ -1738,34 +1748,57 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
         const isGrdEx = grd.status === "Existing";
         const isGrdUp = Boolean(grd.uprating?.enabled);
         const gClr = isGrdUp ? "#0284c7" : isGrdEx ? "#334155" : "#7e22ce";
-        const gName = grd.namaGardu ? `${grd.namaGardu} · ` : "";
-        const gCap = isGrdUp && grd.uprating
-          ? `UP ${grd.uprating.trafoLama}→${grd.uprating.trafoBaru}`
-          : grd.trafo;
-        labelLines.push({
-          text: `${gName}Gardu ${grd.jenis}${isGrdEx && !isGrdUp ? " (Ex)" : ""} ${gCap}`,
-          color: gClr,
-          fontSizePt: 5.5,
-          bold: true,
-        });
+        const t2Txt = grd.jenis === "Portal" && grd.pole2Konstruksi ? ` | T2: ${grd.pole2Konstruksi}` : "";
+        if (isGrdUp && grd.uprating) {
+          labelLines.push({
+            text: formatGarduUpratingText(
+              grd.namaGardu,
+              grd.uprating.trafoLama || grd.trafo,
+              grd.uprating.trafoBaru || grd.trafo
+            ),
+            color: "#0284c7",
+            fontSizePt: 5.5,
+            bold: true,
+          });
+          labelLines.push({
+            text: `Gardu ${grd.jenis}${t2Txt}`,
+            color: "#0f172a",
+            fontSizePt: 5.2,
+            bold: true,
+          });
+        } else {
+          const gName = grd.namaGardu ? `${grd.namaGardu} · ` : "";
+          labelLines.push({
+            text: `${gName}Gardu ${grd.jenis}${isGrdEx ? " (Ex)" : ""} ${grd.trafo}${t2Txt}`,
+            color: gClr,
+            fontSizePt: 5.5,
+            bold: true,
+          });
+        }
       }
       const boxApp = l.boxApps?.[idx];
       if (boxApp) {
         const appPt = { x: pt.x + (boxApp.offsetX ?? 16) * 0.22, y: pt.y + (boxApp.offsetY ?? -14) * 0.22 };
+        const isAppPd = boxApp.status === "Perubahan Daya";
+        const isAppEx = boxApp.status === "Existing";
         nodes.push({
           id: `map_pole_app_${l.id}_${idx}`,
           x: appPt.x,
           y: appPt.y,
           kind: "box-app",
-          isExisting: boxApp.status === "Existing",
+          isExisting: isAppEx,
           isBaja: false,
           isLast: false,
           radiusMm: poleRadiusMm * 0.85,
           boxKva: parseFloat(String(boxApp.kva || "41.5")) || 41.5,
+          boxStatus: boxApp.status || "Baru",
         });
+        const pdDesc = isAppPd
+          ? `PD Box APP ${boxApp.oldKva || "23"} -> ${boxApp.kva || "41.5"} kVA`
+          : `Box APP ${boxApp.kva || "41.5"} kVA`;
         labelLines.push({
-          text: boxApp.label || `Box APP ${boxApp.kva || "41.5"} kVA`,
-          color: "#1e3a8a",
+          text: boxApp.label || pdDesc,
+          color: isAppEx ? "#334155" : isAppPd ? "#0369a1" : "#1e3a8a",
           fontSizePt: 5.2,
           bold: true,
         });
@@ -1999,12 +2032,13 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
     }
     if (wrappedLines.length === 0) wrappedLines.push(note.text || "-");
 
+    const cleanTarget = sanitizeNoteTargetLabel(note.targetLabel);
     const lineH = fontSizePt * 0.44;
     const badgeH = 2.6;
-    const targetH = note.targetLabel ? 2.1 : 0;
+    const targetH = cleanTarget ? 2.1 : 0;
     const maxLineW = Math.max(
       estimateTextWidthMm(style.shortLabel, 4.4, true) + 3,
-      note.targetLabel ? Math.min(40, estimateTextWidthMm(note.targetLabel, 4.3, true)) : 0,
+      cleanTarget ? Math.min(40, estimateTextWidthMm(cleanTarget, 4.3, true)) : 0,
       ...wrappedLines.map((ln) => estimateTextWidthMm(ln, fontSizePt, true))
     );
     const boxW = Math.min(44, Math.max(18, maxLineW + 3.6));
@@ -2050,7 +2084,7 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
       anchorY: anchor.y,
       box: placed.box,
       badgeText: note.workType && note.workType !== "note" ? getMapNoteWorkMeta(note.workType).badge : style.shortLabel,
-      targetLabel: note.targetLabel,
+      targetLabel: cleanTarget,
       lines: (() => {
         const sum = formatMapNoteSummaryLine(note);
         return sum ? [...wrappedLines, `RAB: ${sum}`] : wrappedLines;
@@ -2068,6 +2102,7 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
     const pt = project(app.lat, app.lng);
     const appR = poleRadiusMm * 0.9;
     const isEx = app.config?.status === "Existing";
+    const isPd = app.config?.status === "Perubahan Daya";
     const appNode: VectorNodeItem = {
       id: `map_standalone_app_${app.id || sIdx}`,
       x: pt.x,
@@ -2078,11 +2113,16 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
       isLast: false,
       radiusMm: appR,
       boxKva: parseFloat(String(app.config?.kva || "41.5")) || 41.5,
+      boxStatus: app.config?.status || "Baru",
     };
     nodes.push(appNode);
     poleCircles.push({ x: pt.x, y: pt.y, r: appR * 1.2 });
 
-    const lbl = app.config?.label || `Box APP ${app.config?.kva || "41.5"} kVA`;
+    const lbl =
+      app.config?.label ||
+      (isPd
+        ? `PD Box APP ${app.config?.oldKva || "23"} -> ${app.config?.kva || "41.5"} kVA`
+        : `Box APP ${app.config?.kva || "41.5"} kVA`);
     const placed = findBestLabelPlacement({
       anchorX: pt.x,
       anchorY: pt.y,
@@ -2101,7 +2141,7 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
     nodeLabels.push({
       x: placed.cx,
       y: placed.cy,
-      lines: [{ text: lbl, color: isEx ? "#334155" : "#1e3a8a", fontSizePt: 5.4, bold: true }],
+      lines: [{ text: lbl, color: isEx ? "#334155" : isPd ? "#0369a1" : "#1e3a8a", fontSizePt: 5.4, bold: true }],
       align: "center",
       box: placed.box,
     });
@@ -2589,6 +2629,7 @@ export function buildSceneFromSchematicData(
       groundingKind: n.hasArrester ? "arrester" : n.hasGrounding ? "grounding" : undefined,
       groundingAngleDeg,
       boxKva: n.boxKva,
+      boxStatus: n.boxStatus,
       isStartPoint: n.isStartPoint,
     };
     nodes.push(item);
@@ -2709,12 +2750,12 @@ export function buildSceneFromSchematicData(
       lines.push({ text: cfg.primaryText, color: cfg.primaryColor, fontSizePt: 6.2, bold: true });
     }
     if (cfg.garduText) {
-      lines.push({ text: cfg.garduText, color: "#7e22ce", fontSizePt: 5.5, bold: true });
+      lines.push({ text: cfg.garduText, color: cfg.garduColor || "#7e22ce", fontSizePt: 5.5, bold: true });
     }
     if (cfg.trafoText) {
       lines.push({
         text: cfg.trafoText,
-        color: cfg.garduText ? "#7e22ce" : "#1e3a8a",
+        color: cfg.garduText ? cfg.garduColor || "#7e22ce" : cfg.primaryColor || "#1e3a8a",
         fontSizePt: 5.5,
         bold: true,
       });
@@ -3939,14 +3980,25 @@ export async function renderVectorSchematicToPdf(
       pdf.circle(gx, gy, r, "FD");
 
       if (node.garduJenis === "Cantol") {
-        setFillRgb(pdf, grdFill);
-        setDrawRgb(pdf, grdStroke);
-        pdf.setLineWidth(0.45);
-        drawPolygonPdf(
-          pdf,
-          [tPt(0, -(r + 3.0)), tPt(r, -(r - 0.2)), tPt(-r, -(r - 0.2))],
-          "FD"
-        );
+        const apex = tPt(0, -(r + 3.0));
+        const right = tPt(r, -(r - 0.2));
+        const left = tPt(-r, -(r - 0.2));
+        if (node.upratingTrafo) {
+          pdf.setFillColor(17, 24, 39);
+          pdf.setDrawColor(0, 0, 0);
+          pdf.setLineWidth(0.45);
+          drawPolygonPdf(pdf, [apex, right, left], "FD");
+
+          pdf.setFillColor(255, 255, 255);
+          pdf.setDrawColor(0, 0, 0);
+          pdf.setLineWidth(0.35);
+          drawPolygonPdf(pdf, getUpperTwoThirdsTrianglePoints(apex, right, left), "FD");
+        } else {
+          setFillRgb(pdf, grdFill);
+          setDrawRgb(pdf, grdStroke);
+          pdf.setLineWidth(0.45);
+          drawPolygonPdf(pdf, [apex, right, left], "FD");
+        }
       } else {
         const secondOffset = -(r * 2 + 0.8);
         const p2 = tPt(secondOffset, 0);
@@ -3955,29 +4007,41 @@ export async function renderVectorSchematicToPdf(
         pdf.setLineWidth(0.42);
         pdf.circle(p2[0], p2[1], r, "FD");
 
-        setFillRgb(pdf, grdFill);
-        setDrawRgb(pdf, grdStroke);
-        pdf.setLineWidth(0.45);
-        drawPolygonPdf(
-          pdf,
-          [
-            tPt(secondOffset / 2, -(r + 3.0)),
-            tPt(r * 0.8, -(r - 0.2)),
-            tPt(secondOffset - r * 0.8, -(r - 0.2)),
-          ],
-          "FD"
-        );
+        const apex = tPt(secondOffset / 2, -(r + 3.0));
+        const right = tPt(r * 0.8, -(r - 0.2));
+        const left = tPt(secondOffset - r * 0.8, -(r - 0.2));
+        if (node.upratingTrafo) {
+          pdf.setFillColor(17, 24, 39);
+          pdf.setDrawColor(0, 0, 0);
+          pdf.setLineWidth(0.45);
+          drawPolygonPdf(pdf, [apex, right, left], "FD");
+
+          pdf.setFillColor(255, 255, 255);
+          pdf.setDrawColor(0, 0, 0);
+          pdf.setLineWidth(0.35);
+          drawPolygonPdf(pdf, getUpperTwoThirdsTrianglePoints(apex, right, left), "FD");
+        } else {
+          setFillRgb(pdf, grdFill);
+          setDrawRgb(pdf, grdStroke);
+          pdf.setLineWidth(0.45);
+          drawPolygonPdf(pdf, [apex, right, left], "FD");
+        }
       }
     } else if (node.kind === "box-app") {
       const s = r * 2.1;
-      setFillRgb(pdf, node.isExisting ? "#e2e8f0" : SPARK_ASSET_COLORS.BOX_APP.bg);
-      setDrawRgb(pdf, node.isExisting ? "#334155" : SPARK_ASSET_COLORS.BOX_APP.border);
+      const isPd = node.boxStatus === "Perubahan Daya";
+      setFillRgb(pdf, node.isExisting ? "#e2e8f0" : isPd ? "#e0f2fe" : SPARK_ASSET_COLORS.BOX_APP.bg);
+      setDrawRgb(pdf, node.isExisting ? "#334155" : isPd ? "#0284c7" : SPARK_ASSET_COLORS.BOX_APP.border);
       pdf.setLineWidth(0.45);
       pdf.rect(node.x - s / 2, node.y - s / 2, s, s, "FD");
+      if (isPd) {
+        setFillRgb(pdf, "#f59e0b");
+        pdf.rect(node.x - s * 0.34, node.y - s * 0.36, s * 0.68, s * 0.22, "F");
+      }
       pdf.setFont("helvetica", "bold");
       pdf.setFontSize(4.4);
-      setTextRgb(pdf, node.isExisting ? "#0f172a" : SPARK_ASSET_COLORS.BOX_APP.text);
-      pdf.text("APP", node.x, node.y + 0.2, { align: "center", baseline: "middle" });
+      setTextRgb(pdf, node.isExisting ? "#0f172a" : isPd ? "#0369a1" : SPARK_ASSET_COLORS.BOX_APP.text);
+      pdf.text(isPd ? "PD" : "APP", node.x, node.y + 0.25, { align: "center", baseline: "middle" });
     }
   });
 
@@ -4516,35 +4580,67 @@ export function renderVectorSceneToSvgString(scene: VectorSchematicScene): strin
         `<circle cx="${gx.toFixed(2)}" cy="${gy.toFixed(2)}" r="${r.toFixed(2)}" fill="${garduPoleFill}" stroke="#0f172a" stroke-width="0.42" />`
       );
       if (node.garduJenis === "Cantol") {
-        parts.push(
-          svgPoly(
-            [tPt(0, -(r + 3.0)), tPt(r, -(r - 0.2)), tPt(-r, -(r - 0.2))],
-            `fill="${grdFill}" stroke="${grdStroke}" stroke-width="0.45"`
-          )
-        );
+        const apex = tPt(0, -(r + 3.0));
+        const right = tPt(r, -(r - 0.2));
+        const left = tPt(-r, -(r - 0.2));
+        if (node.upratingTrafo) {
+          parts.push(svgPoly([apex, right, left], `fill="#111827" stroke="#000000" stroke-width="0.45"`));
+          parts.push(
+            svgPoly(
+              getUpperTwoThirdsTrianglePoints(apex, right, left),
+              `fill="#ffffff" stroke="#000000" stroke-width="0.35"`
+            )
+          );
+        } else {
+          parts.push(
+            svgPoly(
+              [apex, right, left],
+              `fill="${grdFill}" stroke="${grdStroke}" stroke-width="0.45"`
+            )
+          );
+        }
       } else {
         const secondOffset = -(r * 2 + 0.8);
         const p2 = tPt(secondOffset, 0);
         parts.push(
           `<circle cx="${p2[0].toFixed(2)}" cy="${p2[1].toFixed(2)}" r="${r.toFixed(2)}" fill="${garduPoleFill}" stroke="#0f172a" stroke-width="0.42" />`
         );
-        parts.push(
-          svgPoly(
-            [tPt(secondOffset / 2, -(r + 3.0)), tPt(r * 0.8, -(r - 0.2)), tPt(secondOffset - r * 0.8, -(r - 0.2))],
-            `fill="${grdFill}" stroke="${grdStroke}" stroke-width="0.45"`
-          )
-        );
+        const apex = tPt(secondOffset / 2, -(r + 3.0));
+        const right = tPt(r * 0.8, -(r - 0.2));
+        const left = tPt(secondOffset - r * 0.8, -(r - 0.2));
+        if (node.upratingTrafo) {
+          parts.push(svgPoly([apex, right, left], `fill="#111827" stroke="#000000" stroke-width="0.45"`));
+          parts.push(
+            svgPoly(
+              getUpperTwoThirdsTrianglePoints(apex, right, left),
+              `fill="#ffffff" stroke="#000000" stroke-width="0.35"`
+            )
+          );
+        } else {
+          parts.push(
+            svgPoly(
+              [apex, right, left],
+              `fill="${grdFill}" stroke="${grdStroke}" stroke-width="0.45"`
+            )
+          );
+        }
       }
     } else if (node.kind === "box-app") {
       const s = r * 2.1;
-      const appBg = node.isExisting ? "#e2e8f0" : SPARK_ASSET_COLORS.BOX_APP.bg;
-      const appBd = node.isExisting ? "#334155" : SPARK_ASSET_COLORS.BOX_APP.border;
-      const appTxt = node.isExisting ? "#0f172a" : SPARK_ASSET_COLORS.BOX_APP.text;
+      const isPd = node.boxStatus === "Perubahan Daya";
+      const appBg = node.isExisting ? "#e2e8f0" : isPd ? "#e0f2fe" : SPARK_ASSET_COLORS.BOX_APP.bg;
+      const appBd = node.isExisting ? "#334155" : isPd ? "#0284c7" : SPARK_ASSET_COLORS.BOX_APP.border;
+      const appTxt = node.isExisting ? "#0f172a" : isPd ? "#0369a1" : SPARK_ASSET_COLORS.BOX_APP.text;
       parts.push(
         `<rect x="${(node.x - s / 2).toFixed(2)}" y="${(node.y - s / 2).toFixed(2)}" width="${s.toFixed(2)}" height="${s.toFixed(2)}" fill="${appBg}" stroke="${appBd}" stroke-width="0.45" />`
       );
+      if (isPd) {
+        parts.push(
+          `<rect x="${(node.x - s * 0.34).toFixed(2)}" y="${(node.y - s * 0.36).toFixed(2)}" width="${(s * 0.68).toFixed(2)}" height="${(s * 0.22).toFixed(2)}" fill="#f59e0b" />`
+        );
+      }
       parts.push(
-        `<text x="${node.x.toFixed(2)}" y="${(node.y + 0.2).toFixed(2)}" font-size="${pt2mm(4.4)}" font-weight="700" fill="${appTxt}" text-anchor="middle" dominant-baseline="central">APP</text>`
+        `<text x="${node.x.toFixed(2)}" y="${(node.y + 0.25).toFixed(2)}" font-size="${pt2mm(4.4)}" font-weight="700" fill="${appTxt}" text-anchor="middle" dominant-baseline="central">${isPd ? "PD" : "APP"}</text>`
       );
     }
   });
