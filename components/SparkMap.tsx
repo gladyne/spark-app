@@ -29,7 +29,7 @@ import type {
 } from "../types/spark";
 import { haversineMeters } from "../lib/geo";
 import { DEFAULT_NOTE_OFFSET, getMapNoteWorkMeta } from "../lib/mapNoteStyles";
-import { countPoleTypes, computePoleTypes, computeGroundedIndices, isDualSutmSkutr, poleSupportsJtm, parseDualKonstruksiOverride, buildAffiliatedKonstruksiEntries, buildUpdatedOverridesPerLayer } from "../lib/computePoleData";
+import { countPoleTypes, computePoleTypes, computeGroundedIndices, filterJtmJunctionSets, isDualSutmSkutr, layerHasJtm, poleSupportsJtm, parseDualKonstruksiOverride, buildAffiliatedKonstruksiEntries, buildUpdatedOverridesPerLayer } from "../lib/computePoleData";
 import { buildBranchTapSpecsForLayer, buildUnifiedSavedLayerStats, getLayerJunctionSets, resolveJunctionSets, sanitizeJunctions } from "../lib/networkGrouping";
 import { buildBoxAppSvg, buildGarduSvg, buildSchoorSvg } from "../lib/svgUtils";
 import { getValidTiangCombo, getPoleStyle, handleTiangMaterialChange, SPARK_ASSET_COLORS } from "../lib/assetStyles";
@@ -1270,8 +1270,8 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
   // Memakai haversineMeters() — tidak melalui turf agar tidak ada konversi CRS/rounding.
   const findNearestNode = (
     clickLat: number, clickLng: number
-  ): { pos: [number, number]; layerId: number; label: string; poleIdx: number } | undefined => {
-    type NodeHit = { pos: [number, number]; layerId: number; label: string; poleIdx: number };
+  ): { pos: [number, number]; layerId: number; label: string; poleIdx: number; standaloneBoxAppId?: string } | undefined => {
+    type NodeHit = { pos: [number, number]; layerId: number; label: string; poleIdx: number; standaloneBoxAppId?: string };
     let minDist = Infinity;
     let best: NodeHit | undefined;
     for (const layer of savedLayers) {
@@ -1284,13 +1284,36 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
         }
       }
     }
+    for (const app of standaloneBoxApps) {
+      const d = haversineMeters(clickLat, clickLng, app.lat, app.lng);
+      if (d <= SNAP_NODE_M && d < minDist) {
+        minDist = d;
+        best = {
+          pos: [app.lat, app.lng],
+          layerId: -2,
+          label: app.config?.label || `Box APP ${app.config?.kva || "41.5"} kVA`,
+          poleIdx: -1,
+          standaloneBoxAppId: app.id,
+        };
+      }
+    }
     return best;
   };
 
   const snapToNearestPoint = (clickLat: number, clickLng: number): { pos: [number, number]; info: SnapInfo | null } => {
-    // Fase 1: vertex snap — koordinat pasti dari stored poles
+    // Fase 1: vertex snap — koordinat pasti dari stored poles atau Box APP Tembok
     const node = findNearestNode(clickLat, clickLng);
-    if (node) return { pos: node.pos, info: { layerId: node.layerId, label: node.label, poleIdx: node.poleIdx } };
+    if (node) {
+      return {
+        pos: node.pos,
+        info: {
+          layerId: node.layerId,
+          label: node.label,
+          poleIdx: node.poleIdx,
+          ...(node.standaloneBoxAppId ? { standaloneBoxAppId: node.standaloneBoxAppId } : {}),
+        },
+      };
+    }
 
     // Fase 2: mid-line snap — proyeksi ke segmen (cabang tee-off)
     const clickPt = turf.point([clickLng, clickLat]);
@@ -1496,8 +1519,11 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
           return;
         }
       }
-      // Ada tiang ujung terdekat — minta konfirmasi sebelum snap
-      const confirmed = window.confirm(`Sambungkan ke ujung jaringan "${info.label}"?`);
+      // Ada tiang ujung terdekat / Box APP terdekat — minta konfirmasi sebelum snap
+      const confirmMsg = info.standaloneBoxAppId
+        ? `Sambungkan langsung ke Box APP "${info.label}"?`
+        : `Sambungkan ke ujung jaringan "${info.label}"?`;
+      const confirmed = window.confirm(confirmMsg);
       if (confirmed) {
         if (which === "start") { setStartPos(pos); setSnapStart(info); }
         else { setEndPos(pos); setSnapEnd(info); }
@@ -1510,6 +1536,63 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
       if (which === "start") { setStartPos(pos); setSnapStart(null); }
       else { setEndPos(pos); setSnapEnd(null); }
     }
+  };
+
+  const alignPoleToStandaloneBoxApp = (targetLayerId: number, targetPoleIdx: number, app: StandaloneBoxApp) => {
+    const coord: [number, number] = [app.lat, app.lng];
+    const lbl = app.config?.label || `Box APP ${app.config?.kva || "41.5"} kVA`;
+    const isActiveLayerTarget =
+      targetLayerId === ACTIVE_LAYER_ID || (activeEditLayerId !== null && targetLayerId === activeEditLayerId);
+
+    commitHistory(`Sambungkan ke ${lbl}`);
+    if (isActiveLayerTarget) {
+      setIsEdited(true);
+      const np = [...poles];
+      if (np[targetPoleIdx]) np[targetPoleIdx] = coord;
+      const nl = line.length >= 2 ? [...line] : [...np];
+      if (targetPoleIdx === 0 && nl.length > 0) nl[0] = coord;
+      else if (targetPoleIdx === np.length - 1 && nl.length > 0) nl[nl.length - 1] = coord;
+      setPoles(np);
+      setLine(nl);
+    } else {
+      setSavedLayers(prev =>
+        prev.map(l => {
+          if (l.id !== targetLayerId) return l;
+          const np = [...l.poles];
+          if (np[targetPoleIdx]) np[targetPoleIdx] = coord;
+          const nl = l.line.length >= 2 ? [...l.line] : [...np];
+          if (targetPoleIdx === 0 && nl.length > 0) nl[0] = coord;
+          else if (targetPoleIdx === np.length - 1 && nl.length > 0) nl[nl.length - 1] = coord;
+          return { ...l, poles: np, line: nl };
+        })
+      );
+    }
+    setConnectNotif(`✅ Tiang #${targetPoleIdx + 1} tersambung langsung ke Box APP "${lbl}"!`);
+    setTimeout(() => setConnectNotif(null), 2600);
+  };
+
+  const handleDirectSnapEndpoint = (lat: number, lng: number, app?: StandaloneBoxApp) => {
+    if (mode !== "start" && mode !== "end") return;
+    const which = mode;
+    if (which === "end" && !startPos) {
+      alert("Wajib tentukan Titik Awal (Start) terlebih dahulu!");
+      setMode("start");
+      return;
+    }
+    if (app) {
+      const pos: [number, number] = [app.lat, app.lng];
+      const info: SnapInfo = {
+        layerId: -2,
+        label: app.config?.label || `Box APP ${app.config?.kva || "41.5"} kVA`,
+        poleIdx: -1,
+        standaloneBoxAppId: app.id,
+      };
+      if (which === "start") { setStartPos(pos); setSnapStart(info); }
+      else { setEndPos(pos); setSnapEnd(info); }
+    } else {
+      handleSnapClick(lat, lng, which);
+    }
+    setMode(null);
   };
 
   // ─── Drag-to-connect map effect ───────────────────────────────────────────
@@ -1548,7 +1631,14 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
       setDragSource(prevSrc => {
         setDragSnapTarget(prevTgt => {
           if (prevSrc && prevTgt) {
-            handleCreateJunction(prevTgt.layerId, prevTgt.poleIdx, prevSrc.layerId, prevSrc.poleIdx);
+            if (prevTgt.layerId === -2) {
+              const appMatch = standaloneBoxApps.find(
+                (b) => haversineMeters(b.lat, b.lng, prevTgt.pos[0], prevTgt.pos[1]) <= 2.5
+              );
+              if (appMatch) alignPoleToStandaloneBoxApp(prevSrc.layerId, prevSrc.poleIdx, appMatch);
+            } else {
+              handleCreateJunction(prevTgt.layerId, prevTgt.poleIdx, prevSrc.layerId, prevSrc.poleIdx);
+            }
           }
           return null;
         });
@@ -1594,6 +1684,17 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
 
     if (snapTarget && window.confirm(`Sambungkan ke ujung jaringan "${snapTarget.label}"?`)) {
       handleCreateJunction(snapTarget.layerId, snapTarget.poleIdx, ACTIVE_LAYER_ID, idx);
+      return;
+    }
+
+    const boxSnap = !snapTarget && (idx === 0 || idx === poles.length - 1)
+      ? standaloneBoxApps.find((app) => haversineMeters(newLatLng[0], newLatLng[1], app.lat, app.lng) <= 8)
+      : undefined;
+    if (
+      boxSnap &&
+      window.confirm(`Sambungkan ujung jaringan langsung ke Box APP "${boxSnap.config?.label || `${boxSnap.config?.kva || "41.5"} kVA`}"?`)
+    ) {
+      alignPoleToStandaloneBoxApp(ACTIVE_LAYER_ID, idx, boxSnap);
       return;
     }
 
@@ -1669,6 +1770,17 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     }
 
     const draggedLayer = savedLayers.find(l => l.id === layerId);
+    const boxSnap =
+      draggedLayer && (poleIdx === 0 || poleIdx === draggedLayer.poles.length - 1)
+        ? standaloneBoxApps.find((app) => haversineMeters(droppedCoord[0], droppedCoord[1], app.lat, app.lng) <= 8)
+        : undefined;
+    if (
+      boxSnap &&
+      window.confirm(`Sambungkan ujung jaringan langsung ke Box APP "${boxSnap.config?.label || `${boxSnap.config?.kva || "41.5"} kVA`}"?`)
+    ) {
+      alignPoleToStandaloneBoxApp(layerId, poleIdx, boxSnap);
+      return;
+    }
     const midSpan = findMidSpanTarget(droppedCoord, layerId, 15);
     if (midSpan && draggedLayer) {
       const alreadyConnected = junctions.some(
@@ -2367,7 +2479,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     };
 
     // Auto-junction: snap titik awal (branch pole idx 0)
-    if (snapStart && !snapStart.isMidLine && snapStart.poleIdx !== undefined) {
+    if (snapStart && !snapStart.isMidLine && !snapStart.standaloneBoxAppId && snapStart.poleIdx !== undefined && snapStart.poleIdx >= 0) {
       const hostLayer = nextLayers.find(l => l.id === snapStart.layerId);
       if (hostLayer && hostLayer.poles[snapStart.poleIdx]) {
         const hc = hostLayer.poles[snapStart.poleIdx] as [number, number];
@@ -2389,7 +2501,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
 
     // Auto-junction: snap titik akhir (branch pole idx = last)
     const endIdx = poles.length - 1;
-    if (snapEnd && !snapEnd.isMidLine && snapEnd.poleIdx !== undefined) {
+    if (snapEnd && !snapEnd.isMidLine && !snapEnd.standaloneBoxAppId && snapEnd.poleIdx !== undefined && snapEnd.poleIdx >= 0) {
       const hostLayer = nextLayers.find(l => l.id === snapEnd.layerId);
       if (hostLayer && hostLayer.poles[snapEnd.poleIdx]) {
         const hc = hostLayer.poles[snapEnd.poleIdx] as [number, number];
@@ -3296,10 +3408,23 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
 
   // Tiang di layer aktif yang merupakan titik sambung (branch/host) ke layer lain
   const activeTargetLayerId = activeEditLayerId ?? ACTIVE_LAYER_ID;
+  const activeAllLayersForJtm = useMemo(
+    () =>
+      poles.length > 0
+        ? [...savedLayers, { id: activeTargetLayerId, poles, jenisJaringan, sisipPoles }]
+        : savedLayers,
+    [savedLayers, poles, activeTargetLayerId, jenisJaringan, sisipPoles]
+  );
   const activeResolvedJunctions = useMemo(() => {
-    const allForCheck = poles.length > 0 ? [...savedLayers, { id: activeTargetLayerId, poles }] : savedLayers;
-    return resolveJunctionSets(allForCheck, junctions);
-  }, [savedLayers, poles, activeTargetLayerId, junctions]);
+    return resolveJunctionSets(activeAllLayersForJtm, junctions);
+  }, [activeAllLayersForJtm, junctions]);
+  const activeJtmJunctionSets = useMemo(
+    () =>
+      layerHasJtm(jenisJaringan)
+        ? filterJtmJunctionSets(activeTargetLayerId, activeResolvedJunctions.resolvedJunctions, activeAllLayersForJtm)
+        : null,
+    [jenisJaringan, activeTargetLayerId, activeResolvedJunctions, activeAllLayersForJtm]
+  );
   const activeBranchIdxs = new Set<number>();
   const activeHostIdxs = new Set<number>();
   for (const key of activeResolvedJunctions.suppressedKeys) {
@@ -3343,9 +3468,12 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
       else if (angle > 15) { jtrTypeLong = `Large Angle Assy (LA) - Belok ${angle.toFixed(1)}°`; jtrTypeShort = "LA"; }
     }
     let jtmTypeShort = ""; let jtmTypeLong = "";
+    const isActiveJtmBranch = activeJtmJunctionSets
+      ? activeJtmJunctionSets.branchIdxs.has(idx) || activeJtmJunctionSets.hostIdxs.has(idx)
+      : activeBranchIdxs.has(idx) || activeHostIdxs.has(idx);
     if (jenisJaringan.includes("SUTM") && allowJtm) {
       jtmTypeLong = "A1 (Lurus)"; jtmTypeShort = "A1";
-      if (activeBranchIdxs.has(idx) || activeHostIdxs.has(idx)) { jtmTypeLong = "A3 Branch (Tiang Cabang)"; jtmTypeShort = "A3 Branch"; }
+      if (isActiveJtmBranch) { jtmTypeLong = "A3 Branch (Tiang Cabang)"; jtmTypeShort = "A3 Branch"; }
       else if (idx === 0 || isLast) { jtmTypeLong = "A3 Pole (Tiang Ujung)"; jtmTypeShort = "A3 Pole"; }
       else {
         if (angle > 30) { jtmTypeLong = `2xA3 (Belok ${angle.toFixed(1)}°)`; jtmTypeShort = "2xA3"; }
@@ -3576,6 +3704,73 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
       : `${statusJaringan} ${jenisJaringan}`;
   }, [projectName, savedLayers, statusJaringan, jenisJaringan]);
 
+  const resolveSnapshotLayersAndJunctions = (): {
+    effSavedLayers: NetworkLayer[];
+    effJunctions: JunctionInfo[];
+  } => {
+    let effSavedLayers = savedLayers;
+    let effJunctions = junctions;
+
+    const hasDraftSnapStart =
+      snapStart && (snapStart.isMidLine || (!snapStart.standaloneBoxAppId && snapStart.poleIdx !== undefined && snapStart.poleIdx >= 0));
+    const hasDraftSnapEnd =
+      snapEnd && (snapEnd.isMidLine || (!snapEnd.standaloneBoxAppId && snapEnd.poleIdx !== undefined && snapEnd.poleIdx >= 0));
+
+    if (poles.length > 0 && (hasDraftSnapStart || hasDraftSnapEnd)) {
+      let jSeq = -9000;
+      let tmpLayers: NetworkLayer[] = savedLayers.map(l => ({ ...l }));
+      let tmpJunctions: JunctionInfo[] = [...junctions];
+
+      if (snapStart && !snapStart.isMidLine && !snapStart.standaloneBoxAppId && snapStart.poleIdx !== undefined && snapStart.poleIdx >= 0) {
+        const hl = tmpLayers.find(l => l.id === snapStart.layerId);
+        if (hl && hl.poles[snapStart.poleIdx]) {
+          tmpJunctions = [
+            ...tmpJunctions.filter(j => !(j.branchLayerId === activeTargetLayerId && j.branchPoleIdx === 0)),
+            {
+              id: jSeq--,
+              hostLayerId: snapStart.layerId,
+              hostPoleIdx: snapStart.poleIdx,
+              branchLayerId: activeTargetLayerId,
+              branchPoleIdx: 0,
+              hostCoord: hl.poles[snapStart.poleIdx],
+            },
+          ];
+        }
+      } else if (snapStart?.isMidLine && startPos) {
+        const res = applyMidLineJunction(tmpLayers, tmpJunctions, snapStart, activeTargetLayerId, 0, startPos, jSeq--);
+        tmpLayers = res.nextLayers;
+        tmpJunctions = res.nextJunctions;
+      }
+
+      const endIdx = poles.length - 1;
+      if (snapEnd && !snapEnd.isMidLine && !snapEnd.standaloneBoxAppId && snapEnd.poleIdx !== undefined && snapEnd.poleIdx >= 0) {
+        const hl = tmpLayers.find(l => l.id === snapEnd.layerId);
+        if (hl && hl.poles[snapEnd.poleIdx]) {
+          tmpJunctions = [
+            ...tmpJunctions.filter(j => !(j.branchLayerId === activeTargetLayerId && j.branchPoleIdx === endIdx)),
+            {
+              id: jSeq--,
+              hostLayerId: snapEnd.layerId,
+              hostPoleIdx: snapEnd.poleIdx,
+              branchLayerId: activeTargetLayerId,
+              branchPoleIdx: endIdx,
+              hostCoord: hl.poles[snapEnd.poleIdx],
+            },
+          ];
+        }
+      } else if (snapEnd?.isMidLine && endPos) {
+        const res = applyMidLineJunction(tmpLayers, tmpJunctions, snapEnd, activeTargetLayerId, endIdx, endPos, jSeq--);
+        tmpLayers = res.nextLayers;
+        tmpJunctions = res.nextJunctions;
+      }
+
+      effSavedLayers = tmpLayers;
+      effJunctions = tmpJunctions;
+    }
+
+    return { effSavedLayers, effJunctions };
+  };
+
   // ─── Kalkulasi RAB Otomatis (PLN UP3 Kupang KHS 2026) ─────────────────────
   const rabSummary = useMemo(() => {
     if (poles.length === 0 && savedLayers.length === 0 && mapNotes.length === 0 && standaloneBoxApps.length === 0) {
@@ -3604,60 +3799,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
       };
     }
 
-    let rabSavedLayers = savedLayers;
-    let rabJunctions = junctions;
-
-    if (poles.length > 0 && (snapStart?.isMidLine || snapEnd?.isMidLine || snapStart?.poleIdx !== undefined || snapEnd?.poleIdx !== undefined)) {
-      let jSeq = -9000;
-      let tmpLayers: NetworkLayer[] = savedLayers.map(l => ({ ...l }));
-      let tmpJunctions: JunctionInfo[] = [...junctions];
-
-      if (snapStart && !snapStart.isMidLine && snapStart.poleIdx !== undefined) {
-        const hl = tmpLayers.find(l => l.id === snapStart.layerId);
-        if (hl && hl.poles[snapStart.poleIdx]) {
-          tmpJunctions = [
-            ...tmpJunctions.filter(j => !(j.branchLayerId === activeTargetLayerId && j.branchPoleIdx === 0)),
-            {
-              id: jSeq--,
-              hostLayerId: snapStart.layerId,
-              hostPoleIdx: snapStart.poleIdx,
-              branchLayerId: activeTargetLayerId,
-              branchPoleIdx: 0,
-              hostCoord: hl.poles[snapStart.poleIdx],
-            },
-          ];
-        }
-      } else if (snapStart?.isMidLine && startPos) {
-        const res = applyMidLineJunction(tmpLayers, tmpJunctions, snapStart, activeTargetLayerId, 0, startPos, jSeq--);
-        tmpLayers = res.nextLayers;
-        tmpJunctions = res.nextJunctions;
-      }
-
-      const endIdx = poles.length - 1;
-      if (snapEnd && !snapEnd.isMidLine && snapEnd.poleIdx !== undefined) {
-        const hl = tmpLayers.find(l => l.id === snapEnd.layerId);
-        if (hl && hl.poles[snapEnd.poleIdx]) {
-          tmpJunctions = [
-            ...tmpJunctions.filter(j => !(j.branchLayerId === activeTargetLayerId && j.branchPoleIdx === endIdx)),
-            {
-              id: jSeq--,
-              hostLayerId: snapEnd.layerId,
-              hostPoleIdx: snapEnd.poleIdx,
-              branchLayerId: activeTargetLayerId,
-              branchPoleIdx: endIdx,
-              hostCoord: hl.poles[snapEnd.poleIdx],
-            },
-          ];
-        }
-      } else if (snapEnd?.isMidLine && endPos) {
-        const res = applyMidLineJunction(tmpLayers, tmpJunctions, snapEnd, activeTargetLayerId, endIdx, endPos, jSeq--);
-        tmpLayers = res.nextLayers;
-        tmpJunctions = res.nextJunctions;
-      }
-
-      rabSavedLayers = tmpLayers;
-      rabJunctions = tmpJunctions;
-    }
+    const { effSavedLayers: rabSavedLayers, effJunctions: rabJunctions } = resolveSnapshotLayersAndJunctions();
 
     const activeDraftForRab = poles.length > 0 ? {
       id: activeTargetLayerId,
@@ -4053,13 +4195,25 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
             onConnected={handleConnected}
             onUpdateSchoorRotation={handleUpdateSchoorRotation}
             onUpdateSavedPole={handleUpdateSavedPole}
-            onCreateJunction={handleCreateJunction}
+            onCreateJunction={(hL, hI, bL, bI) => {
+              if (bL === -2 && connectFirst?.standaloneBoxAppId) {
+                const appMatch = standaloneBoxApps.find(b => b.id === connectFirst.standaloneBoxAppId);
+                if (appMatch) {
+                  alignPoleToStandaloneBoxApp(hL, hI, appMatch);
+                  return;
+                }
+              }
+              handleCreateJunction(hL, hI, bL, bI);
+            }}
             dragSource={dragSource}
             dragSnapTarget={dragSnapTarget}
             startDragConn={startDragConn}
             didDragRef={didDragRef}
             highlightedLayerIds={highlightedLayerIds}
             editMode={editMode}
+            standaloneBoxApps={standaloneBoxApps}
+            drawMode={mode}
+            onSnapEndpointClick={(lat, lng) => handleDirectSnapEndpoint(lat, lng)}
             onPoleEdit={handleSavedPoleEdit}
             onEditKonstruksi={(layerId, poleIdx) => setSelectedKonstruksiSaved({ layerId, poleIdx })}
             onUpdateGarduConfig={handleUpdateGarduConfig}
@@ -4111,11 +4265,33 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                 key={app.id}
                 position={[app.lat, app.lng]}
                 icon={icon}
-                draggable={editMode === null || editMode === "box-app"}
+                draggable={!mode && !connectMode && (editMode === null || editMode === "box-app")}
                 zIndexOffset={650}
                 eventHandlers={{
                   click: (e) => {
                     L.DomEvent.stopPropagation(e.originalEvent);
+                    if (mode === "start" || mode === "end") {
+                      handleDirectSnapEndpoint(app.lat, app.lng, app);
+                      return;
+                    }
+                    if (connectMode) {
+                      if (connectFirst && connectFirst.layerId !== -2) {
+                        alignPoleToStandaloneBoxApp(connectFirst.layerId, connectFirst.poleIdx, app);
+                        setConnectFirst(null);
+                        setConnectMode(false);
+                        handleConnected();
+                      } else {
+                        setConnectFirst({
+                          layerId: -2,
+                          poleIdx: -1,
+                          coord: [app.lat, app.lng],
+                          standaloneBoxAppId: app.id,
+                        });
+                        setConnectNotif(`📦 Box APP "${labelTxt}" dipilih — klik tiang ujung SKUTR/SR untuk menyambung!`);
+                        setTimeout(() => setConnectNotif(null), 3000);
+                      }
+                      return;
+                    }
                     openEditStandaloneBoxApp(app);
                   },
                   dragend: (e) => {
@@ -4212,6 +4388,21 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
             }
 
             const activeSisipCfg = sisipPoles[idx];
+            const isActiveEndpoint = poles.length === 1 || idx === 0 || isLast;
+            const isActiveAtStandaloneApp =
+              isActiveEndpoint &&
+              !gardu &&
+              !activeSisipCfg &&
+              standaloneBoxApps.some(
+                (app) => haversineMeters(pos[0], pos[1], app.lat, app.lng) <= 2.5
+              );
+            if (isActiveAtStandaloneApp) {
+              return (
+                <Fragment key={`pole-group-${idx}-boxapp-ep`}>
+                  {segmentLabel}
+                </Fragment>
+              );
+            }
             const isActiveEffectiveExisting =
               (statusJaringan || "").toLowerCase().includes("exist") && !activeSisipCfg;
             const activePoleStyle = getPoleStyle({
@@ -4257,7 +4448,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
             // Gardu & Box APP SVG
             let visualGarduHtml = "";
             if (gardu) {
-              visualGarduHtml = buildGarduSvg(gardu, poleSize, currentPoleBorder, activePoleStyle.isLast);
+              visualGarduHtml = buildGarduSvg(gardu, poleSize, currentPoleBorder, activePoleStyle.isLast, isActiveEffectiveExisting);
             }
             const visualBoxAppHtml = boxApp ? buildBoxAppSvg(boxApp, poleSize) : "";
 
@@ -4385,6 +4576,27 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                     },
                     click: () => {
                       if (didDragRef.current) { didDragRef.current = false; return; }
+                      if (mode === "start" || mode === "end") {
+                        handleDirectSnapEndpoint(pos[0], pos[1]);
+                        return;
+                      }
+                      if (connectMode) {
+                        if (!connectFirst) {
+                          setConnectFirst({ layerId: activeTargetLayerId, poleIdx: idx, coord: pos });
+                        } else if (connectFirst.layerId === -2 && connectFirst.standaloneBoxAppId) {
+                          const appMatch = standaloneBoxApps.find(b => b.id === connectFirst.standaloneBoxAppId);
+                          if (appMatch) alignPoleToStandaloneBoxApp(activeTargetLayerId, idx, appMatch);
+                          setConnectFirst(null);
+                          setConnectMode(false);
+                          handleConnected();
+                        } else if (connectFirst.layerId !== activeTargetLayerId || connectFirst.poleIdx !== idx) {
+                          handleCreateJunction(activeTargetLayerId, idx, connectFirst.layerId, connectFirst.poleIdx);
+                          setConnectFirst(null);
+                          setConnectMode(false);
+                          handleConnected();
+                        }
+                        return;
+                      }
                       if (editMode === "delete") handleDeletePole(idx);
                       else if (editMode === "gardu") {
                         if (gardus[idx]) setSelectedGarduIdx(idx);
@@ -4428,7 +4640,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                     },
                   }}
                 >
-                  {editMode === null && (
+                  {mode === null && !connectMode && editMode === null && (
                     <Popup>
                       <div className="text-center w-56">
                         <b className="text-[14px] text-blue-700">
@@ -4768,6 +4980,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
               try {
                 const projectTitle = resolvedProjectTitle;
 
+                const { effSavedLayers: pdfSavedLayers, effJunctions: pdfJunctions } = resolveSnapshotLayersAndJunctions();
                 const allPdfLayers = [
                   ...(poles.length > 0 ? [{
                     id: activeTargetLayerId,
@@ -4788,15 +5001,19 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                     konstruksiOverrides,
                     sisipPoles,
                   }] : []),
-                  ...savedLayers,
+                  ...pdfSavedLayers,
                 ];
+                const { resolvedJunctions: pdfResolvedJunctions } = resolveJunctionSets(allPdfLayers, pdfJunctions);
+                const pdfDraftJtmSets = layerHasJtm(jenisJaringan)
+                  ? filterJtmJunctionSets(activeTargetLayerId, pdfResolvedJunctions, allPdfLayers)
+                  : getLayerJunctionSets(activeTargetLayerId, pdfResolvedJunctions, allPdfLayers);
 
                 // Build LayerDrawData for each layer (active draft + saved)
                 const layers = [
                   ...(poles.length > 0 ? [{
-                    id: -1, label: "Draft Aktif",
+                    id: activeTargetLayerId, label: saveName.trim() || "Draft Aktif",
                     poles, line,
-                    poleTypes: computePoleTypes(poles, jenisJaringan, konstruksiOverrides, activeBranchIdxs, activeHostIdxs),
+                    poleTypes: computePoleTypes(poles, jenisJaringan, konstruksiOverrides, pdfDraftJtmSets.branchIdxs, pdfDraftJtmSets.hostIdxs),
                     jenisJaringan, statusJaringan,
                     materialTiang,
                     tinggiTiang,
@@ -4809,10 +5026,12 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                     poleData,
                     konstruksiOverrides,
                     sisipPoles,
-                    branchTapSpecs: buildBranchTapSpecsForLayer(activeTargetLayerId, allPdfLayers, junctions),
+                    branchTapSpecs: buildBranchTapSpecsForLayer(activeTargetLayerId, allPdfLayers, pdfJunctions),
                   }] : []),
-                  ...savedLayers.map(l => {
-                    const { branchIdxs, hostIdxs } = getLayerJunctionSets(l.id, junctions, allPdfLayers);
+                  ...pdfSavedLayers.map(l => {
+                    const { branchIdxs, hostIdxs } = layerHasJtm(l.jenisJaringan)
+                      ? filterJtmJunctionSets(l.id, pdfResolvedJunctions, allPdfLayers)
+                      : getLayerJunctionSets(l.id, pdfResolvedJunctions, allPdfLayers);
                     return {
                       id: l.id, label: l.label,
                       poles: l.poles, line: l.line,
@@ -4829,7 +5048,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                       konstruksiOverrides: l.konstruksiOverrides,
                       sisipPoles: l.sisipPoles,
                       underbuildHost: l.underbuildHost,
-                      branchTapSpecs: buildBranchTapSpecsForLayer(l.id, allPdfLayers, junctions),
+                      branchTapSpecs: buildBranchTapSpecsForLayer(l.id, allPdfLayers, pdfJunctions),
                     };
                   }),
                 ];
@@ -4842,7 +5061,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                   activeBranchCount: activeBranchIdxs.size,
                   savedLayerStats,
                   connections,
-                  junctions,
+                  junctions: pdfJunctions,
                   roads: fetchedOsmRoads,
                   mapNotes: showMapNotes ? mapNotes : [],
                   standaloneBoxApps,

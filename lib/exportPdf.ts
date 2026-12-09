@@ -118,6 +118,7 @@ export async function exportToPdf(opts: ExportPdfOptions): Promise<void> {
             tinggiTiang: l.tinggiTiang,
             kondukturJenis: l.kondukturJenis,
             kondukturUkuran: l.kondukturUkuran,
+            kabelTipe: l.kabelTipe,
             offsetSide: l.offsetSide,
             gardus: l.gardus,
             schoors: l.schoors,
@@ -126,7 +127,11 @@ export async function exportToPdf(opts: ExportPdfOptions): Promise<void> {
             sisipPoles: l.sisipPoles,
             underbuildHost: l.underbuildHost,
             branchTapSpecs: l.branchTapSpecs,
-          }))
+          })),
+          {
+            mapNotes: opts.mapNotes,
+            standaloneBoxApps: opts.standaloneBoxApps,
+          }
         )
       : undefined);
 

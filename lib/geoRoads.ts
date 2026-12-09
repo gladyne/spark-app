@@ -651,7 +651,9 @@ export function resolveTitikPengambilanKeys(
       return a.id - b.id;
     });
 
-    const isExisting = (l: RoadLayerLike) => l.statusJaringan === "Existing";
+    const isExisting = (l: RoadLayerLike) =>
+      (l.statusJaringan || "").toLowerCase().includes("exist") ||
+      (l.statusJaringan || "").toLowerCase().includes("eksist");
     const nonExist = ordered.filter((l) => !isExisting(l));
 
     let chosenKey: string | null = null;

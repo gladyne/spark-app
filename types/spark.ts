@@ -146,6 +146,7 @@ export type SnapInfo = {
   isMidLine?: boolean;
   poleIdx?: number;
   sisipConfig?: SisipPoleConfig;
+  standaloneBoxAppId?: string;
 };
 
 // State "klik pertama" dalam mode connect (tiang BRANCH).
@@ -153,6 +154,7 @@ export type ConnectFirstState = {
   layerId: number;
   poleIdx: number;
   coord: [number, number];
+  standaloneBoxAppId?: string;
 } | null;
 
 // Junction topologis: dua tiang dari layer berbeda melebur ke satu koordinat.

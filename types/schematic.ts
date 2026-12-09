@@ -42,6 +42,7 @@ export interface SchematicNode {
   // Atribut Gardu Distribusi
   garduJenis?: "Portal" | "Cantol";
   garduStatus?: "Baru" | "Existing";
+  isPoleExisting?: boolean;
   namaGardu?: string;
   trafoKva?: number; // 25, 50, 100, 160, 200, 250, 400, 630, 1000
   trafoLamaKva?: number;
@@ -55,6 +56,7 @@ export interface SchematicNode {
   boxKva?: number; // misal 197 kVA, 41.5 kVA
   boxType?: string; // misal Pengukuran Tidak Langsung
   boxDudukan?: "Tiang" | "Tembok" | "Tanpa Rangka";
+  boxStatus?: "Baru" | "Existing";
 
   // Atribut Penopang Mekanis (Schoor)
   schoor?: {
@@ -81,6 +83,7 @@ export interface SchematicEdge {
   konduktorJenis?: "AAAC" | "AAAC/S" | "MVTIC" | "NA2XSEYBY";
   kondukturUkuran?: number; // 35, 50, 70, 95, 120, 150, 240, 300
   lengthM: number; // Panjang dalam meter (input manual pengguna atau jarak nyata peta)
+  geoLengthM?: number; // Panjang geodesik presisi dari peta agar pembulatan total kms identik
 }
 
 export interface SchematicKop {

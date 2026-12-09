@@ -3,11 +3,11 @@ import { Fragment, useState, useEffect, useRef, useCallback } from "react";
 import { Marker, Popup, Polyline, useMap } from "react-leaflet";
 import L from "leaflet";
 import * as turf from "@turf/turf";
-import type { NetworkLayer, Connection, ConnectFirstState, JunctionInfo, DragSource, DragTarget, GarduConfig } from "../../types/spark";
+import type { NetworkLayer, Connection, ConnectFirstState, JunctionInfo, DragSource, DragTarget, GarduConfig, StandaloneBoxApp } from "../../types/spark";
 import { getLayerColor } from "../../lib/layerColors";
 import { buildBoxAppSvg, buildGarduSvg, buildSchoorSvg } from "../../lib/svgUtils";
 import { getPoleStyle } from "../../lib/assetStyles";
-import { computePoleTypes, computeGroundedIndices, isDualSutmSkutr, poleSupportsJtm, parseDualKonstruksiOverride, resolveHostJunctionDisplayParts } from "../../lib/computePoleData";
+import { computePoleTypes, computeGroundedIndices, filterJtmJunctionSets, isDualSutmSkutr, isStatusExisting, layerHasJtm, poleSupportsJtm, parseDualKonstruksiOverride, resolveHostJunctionDisplayParts } from "../../lib/computePoleData";
 import { getLayerJunctionSets, resolveJunctionSets } from "../../lib/networkGrouping";
 import { offsetCartesianPolyline } from "../../lib/underbuildUtils";
 
@@ -63,6 +63,9 @@ interface Props {
   ) => void;
   onEditSisipPole?: (layerId: number, poleIdx: number) => void;
   onDeleteSavedPole?: (layerId: number, poleIdx: number) => void;
+  standaloneBoxApps?: StandaloneBoxApp[];
+  drawMode?: "start" | "end" | null;
+  onSnapEndpointClick?: (lat: number, lng: number) => void;
 }
 
 // ─── Tipe data untuk state rotasi aktif ──────────────────────────────────────
@@ -111,7 +114,8 @@ export default function SavedLayersRenderer({
   highlightedLayerIds, editMode, onPoleEdit, onEditKonstruksi, onUpdateGarduConfig,
   onEditSavedGardu, onOpenBoxAppForPole, onAddNoteAt, onAddSpecialWorkAt,
   underbuildStartPole, onSelectUnderbuildPole,
-  onPoleDragEndWithSnap, onEditSisipPole, onDeleteSavedPole
+  onPoleDragEndWithSnap, onEditSisipPole, onDeleteSavedPole,
+  standaloneBoxApps = [], drawMode = null, onSnapEndpointClick
 }: Props) {
   const map = useMap();
   const [mapZoom, setMapZoom] = useState<number>(() => map.getZoom());
@@ -331,8 +335,8 @@ export default function SavedLayersRenderer({
     resolvedJunctions,
   } = resolveJunctionSets(allLayersForJunctions, junctions);
 
-  // Pole dragging is allowed only when NOT in connect mode, NOT rotating, and NOT in note/underbuild mode
-  const isDraggablePole = !connectMode && !isRotating && !isRotatingGardu && !isOffsettingGardu && editMode !== "note" && editMode !== "underbuild";
+  // Pole dragging is allowed only when NOT in draw/connect mode, NOT rotating, and NOT in note/underbuild mode
+  const isDraggablePole = !drawMode && !connectMode && !isRotating && !isRotatingGardu && !isOffsettingGardu && editMode !== "note" && editMode !== "underbuild";
 
   // Indeks peta Underbuild overlay yang menempel di tiang layer host & slot stacking per sisi
   const savedLayerIdSet = new Set(savedLayers.map(l => l.id));
@@ -385,11 +389,9 @@ export default function SavedLayersRenderer({
         const lc = getLayerColor(layer.jenisJaringan, layer.statusJaringan);
         const isDash = layer.jenisJaringan === "SKUTR" || isSr;
 
-        const { branchIdxs: layerBranchIdxs, hostIdxs: layerHostIdxs } = getLayerJunctionSets(
-          layer.id,
-          resolvedJunctions,
-          allLayersForJunctions
-        );
+        const { branchIdxs: layerBranchIdxs, hostIdxs: layerHostIdxs } = layerHasJtm(layer.jenisJaringan)
+          ? filterJtmJunctionSets(layer.id, resolvedJunctions, allLayersForJunctions)
+          : getLayerJunctionSets(layer.id, resolvedJunctions, allLayersForJunctions);
         const layerPoleTypes = computePoleTypes(
           layer.poles,
           layer.jenisJaringan,
@@ -522,7 +524,25 @@ export default function SavedLayersRenderer({
               if (suppressedPoles.has(`${layer.id}-${idx}`)) return null;
 
               const isLastP = idx === layer.poles.length - 1;
+              const isEndpointP = layer.poles.length === 1 || idx === 0 || isLastP;
+              const gardu = layer.gardus[idx];
+              const sisipCfg = layer.sisipPoles?.[idx];
+              if (
+                isEndpointP &&
+                !gardu &&
+                !sisipCfg &&
+                standaloneBoxApps.some(
+                  (app) =>
+                    turf.distance(turf.point([pos[1], pos[0]]), turf.point([app.lng, app.lat]), {
+                      units: "meters",
+                    }) <= 2.5
+                )
+              ) {
+                return null;
+              }
+
               const isJunctionHost = a3HostPoles.has(`${layer.id}-${idx}`);
+              const isJtmJunctionHost = layerHostIdxs.has(idx);
               const isTerminasi = isKT && (idx === 0 || isLastP);
               // Deteksi dini: SUTM host yang tersambung ke SKTM → tampil sebagai terminasi
               const overrideToTerminasi = isJunctionHost && !isKT && resolvedJunctions.some(j => {
@@ -531,9 +551,8 @@ export default function SavedLayersRenderer({
                 const bj = bLayer?.jenisJaringan;
                 return bj === "SKTM" || bj === "SKTR";
               });
-              const sisipCfg = layer.sisipPoles?.[idx];
-              const isLayerExisting = (layer.statusJaringan || "").toLowerCase().includes("exist");
-              const isEffectiveExisting = isLayerExisting && !sisipCfg;
+              const isLayerExisting = isStatusExisting(layer.statusJaringan);
+              const isEffectiveExisting = (isLayerExisting || gardu?.status === "Existing") && !sisipCfg;
               const effectiveMaterial = sisipCfg?.material ?? layer.materialTiang;
               const poleStyle = getPoleStyle({
                 material: effectiveMaterial,
@@ -630,7 +649,7 @@ export default function SavedLayersRenderer({
               if (layer.jenisJaringan.includes("SUTM") && allowJtmOnPole) {
                 if (layer.poles.length < 2) jtmType = "A1";
                 else if (maxSpan >= 70) jtmType = "B3";
-                else if (isJunctionHost) jtmType = "A3 Branch";
+                else if (isJtmJunctionHost) jtmType = "A3 Branch";
                 else if (idx === 0 || isLastP) jtmType = "A3 Pole";
                 else if ((idx + 1) % 10 === 0) jtmType = "A3";
                 else if (angle > 30) jtmType = "2xA3";
@@ -745,7 +764,6 @@ export default function SavedLayersRenderer({
                 mapLabelHtml = baseConstruct;
               }
 
-              const gardu = layer.gardus[idx];
               if (gardu) {
                 const isGrdExist = gardu.status === "Existing";
                 const isGrdUp = Boolean(gardu.uprating?.enabled);
@@ -785,7 +803,7 @@ export default function SavedLayersRenderer({
                 ? `<div style="position:absolute;top:${sz+3}px;left:50%;transform:translateX(-50%);font-size:11px;font-weight:900;color:${defaultLabelColor};text-shadow:-1px -1px 0 #fff, 1px -1px 0 #fff, -1px 1px 0 #fff, 1px 1px 0 #fff;white-space:nowrap;pointer-events:none;z-index:20;text-align:center;line-height:1.1;">${mapLabelHtml}</div>`
                 : "";
                 
-              const garduHtml = gardu ? buildGarduSvg(gardu, sz, bd, poleStyle.isLast) : "";
+              const garduHtml = gardu ? buildGarduSvg(gardu, sz, bd, poleStyle.isLast, isEffectiveExisting) : "";
               const boxAppHtml = boxApp ? buildBoxAppSvg(boxApp, sz) : "";
               const isArresterLayer = allowJtmOnPole;
               const hasNewUbGrounding = ubOverlaysAtPole.some((u) => !u.isExisting && u.isGrounded);
@@ -949,6 +967,10 @@ export default function SavedLayersRenderer({
                     // Klik: mode sambung jaringan atau eksekusi tool edit (Group Edit Mode)
                     click: () => {
                       if (didDragRef.current) { didDragRef.current = false; return; }
+                      if (drawMode === "start" || drawMode === "end") {
+                        if (onSnapEndpointClick) onSnapEndpointClick(pos[0], pos[1]);
+                        return;
+                      }
                       if (connectMode) {
                         if (!connectFirst) {
                           setConnectFirst({ layerId: layer.id, poleIdx: idx, coord: pos });
@@ -977,7 +999,7 @@ export default function SavedLayersRenderer({
                     },
                   }}
                 >
-                  {!connectMode && editMode !== "note" && editMode !== "underbuild" && editMode !== "box-app" && editMode !== "outlet-baru" && editMode !== "rehab-inlet" && (
+                  {!drawMode && !connectMode && editMode !== "note" && editMode !== "underbuild" && editMode !== "box-app" && editMode !== "outlet-baru" && editMode !== "rehab-inlet" && (
                     <Popup>
                       <div className="text-xs w-52">
                         {/* Header */}
@@ -1003,7 +1025,7 @@ export default function SavedLayersRenderer({
                           </div>
                           <div className="flex justify-between">
                             <span className="text-gray-500">Status</span>
-                            <span className={`font-semibold ${layer.statusJaringan === "Existing" ? "text-gray-700" : "text-green-700"}`}>
+                            <span className={`font-semibold ${isStatusExisting(layer.statusJaringan) ? "text-gray-700" : "text-green-700"}`}>
                               {layer.statusJaringan}
                             </span>
                           </div>

@@ -14,7 +14,14 @@ import type {
   MapNote,
   StandaloneBoxApp,
 } from "../../types/spark";
-import { computeGroundedIndices, computePoleTypes, resolveHostJunctionDisplayCode } from "../computePoleData";
+import {
+  computeGroundedIndices,
+  computePoleTypes,
+  filterJtmJunctionSets,
+  isStatusExisting,
+  layerHasJtm,
+  resolveHostJunctionDisplayCode,
+} from "../computePoleData";
 import { buildBranchTapSpecsForLayer, getLayerJunctionSets, resolveJunctionSets } from "../networkGrouping";
 import { haversineMeters } from "../geo";
 import { parseKva } from "../assetStyles";
@@ -299,6 +306,21 @@ export function buildMapSyncPlan(
     return `canonical_${rL}_pole_${rI}`;
   };
 
+  const standaloneBoxApps = mapData.standaloneBoxApps || [];
+  const findStandaloneBoxAppAt = (lat: number, lng: number): StandaloneBoxApp | undefined =>
+    standaloneBoxApps.find((app) => haversineMeters(lat, lng, app.lat, app.lng) <= 2.5);
+  const standaloneAppByPoleKey = new Map<string, StandaloneBoxApp>();
+  activeLayers.forEach((l) => {
+    l.poles.forEach((p, idx) => {
+      const isEndpoint = l.poles.length === 1 || idx === 0 || idx === l.poles.length - 1;
+      if (!isEndpoint || l.gardus?.[idx] || l.sisipPoles?.[idx]) return;
+      const appMatch = findStandaloneBoxAppAt(p[0], p[1]);
+      if (appMatch) {
+        standaloneAppByPoleKey.set(`${l.id}_${idx}`, appMatch);
+      }
+    });
+  });
+
   // 2. Ekstraksi tiang dan gardu dari peta
   interface ExtractedPole {
     canonicalId: string;
@@ -309,6 +331,7 @@ export function buildMapSyncPlan(
     layerId: number;
     poleIdx: number;
     statusJaringan: string;
+    isPoleExisting: boolean;
     jenisJaringan: string;
     materialTiang: "Beton" | "Baja";
     tinggiTiang: number;
@@ -351,17 +374,22 @@ export function buildMapSyncPlan(
       l.jenisJaringan.startsWith("SKUTM") ||
       l.jenisJaringan.startsWith("SKTM");
 
-    const { branchIdxs } = getLayerJunctionSets(l.id, junctions, activeLayers);
+    const junctionSets = layerHasJtm(l.jenisJaringan)
+      ? filterJtmJunctionSets(l.id, junctions, activeLayers)
+      : getLayerJunctionSets(l.id, junctions, activeLayers);
+    const { branchIdxs, hostIdxs } = junctionSets;
     const layerPoleTypes = computePoleTypes(
       l.poles,
       l.jenisJaringan,
       l.konstruksiOverrides ?? {},
-      branchIdxs
+      branchIdxs,
+      hostIdxs
     );
     const isUnderground = l.jenisJaringan === "SKTM" || l.jenisJaringan === "SKTR";
     const layerGrounded = !isUnderground ? computeGroundedIndices(l.poles, layerPoleTypes) : new Set<number>();
 
     l.poles.forEach((p, idx) => {
+      if (standaloneAppByPoleKey.has(`${l.id}_${idx}`)) return;
       const canonicalId = getCanonicalKey(l.id, idx);
       const isStart = idx === 0;
       const isEnd = idx === l.poles.length - 1;
@@ -468,8 +496,12 @@ export function buildMapSyncPlan(
 
       if (!mapPolesMap.has(canonicalId)) {
         const sisipCfg = l.sisipPoles?.[idx];
-        const effStatus = sisipCfg ? "Perluasan" : (l.statusJaringan || "Rencana");
-        const isEffExist = effStatus.toLowerCase().includes("exist");
+        const effStatus = sisipCfg
+          ? "Perluasan"
+          : garduCfg?.status === "Existing"
+          ? "Existing"
+          : l.statusJaringan || "Rencana";
+        const isEffExist = isStatusExisting(effStatus);
         const isAutoGroundedPole = !isEffExist && !isUnderground && layerGrounded.has(idx);
         const effMat = sisipCfg?.material ?? mat;
         const effTinggi = sisipCfg?.tinggi ?? (l.tinggiTiang || (isTM ? 12 : 9));
@@ -483,6 +515,7 @@ export function buildMapSyncPlan(
           layerId: l.id,
           poleIdx: idx,
           statusJaringan: effStatus,
+          isPoleExisting: isEffExist,
           jenisJaringan: l.jenisJaringan,
           materialTiang: effMat,
           tinggiTiang: effTinggi,
@@ -499,6 +532,11 @@ export function buildMapSyncPlan(
       } else {
         // Jika sudah ada (junction host atau endpoint snap), gabungkan atribut terkuat
         const existing = mapPolesMap.get(canonicalId)!;
+        const sisipCfg = l.sisipPoles?.[idx];
+        if (!sisipCfg && (isStatusExisting(l.statusJaringan) || garduCfg?.status === "Existing")) {
+          existing.isPoleExisting = true;
+          existing.statusJaringan = "Existing";
+        }
         if (titikPengambilanKeys.has(`${l.id}-${idx}`)) {
           existing.isStartPoint = true;
         }
@@ -528,12 +566,19 @@ export function buildMapSyncPlan(
     });
   });
 
-  // 3. Proyeksikan koordinat GPS ke kanvas untuk seluruh tiang peta
-  const coordsToProject = Array.from(mapPolesMap.values()).map((p) => ({
-    id: p.sourceId,
-    lat: p.lat,
-    lng: p.lng,
-  }));
+  // 3. Proyeksikan koordinat GPS ke kanvas untuk seluruh tiang & Standalone Box APP peta
+  const coordsToProject = [
+    ...Array.from(mapPolesMap.values()).map((p) => ({
+      id: p.sourceId,
+      lat: p.lat,
+      lng: p.lng,
+    })),
+    ...standaloneBoxApps.map((app) => ({
+      id: `map_standalone_app_${app.id}`,
+      lat: app.lat,
+      lng: app.lng,
+    })),
+  ];
   const { project: canvasProjector, pxPerMeter } = createGeoToCanvasProjectorInfo(coordsToProject);
   const projectedPositions = projectCoordinatesToCanvas(coordsToProject);
 
@@ -565,7 +610,7 @@ export function buildMapSyncPlan(
     let nodeType: SchematicNodeType = "tiang-rencana";
     if (pole.gardu) {
       nodeType = "gardu";
-    } else if (pole.statusJaringan === "Existing") {
+    } else if (isStatusExisting(pole.statusJaringan) || pole.isPoleExisting) {
       nodeType = "tiang-existing";
     } else if (isTM) {
       nodeType = "tiang-tm";
@@ -613,6 +658,7 @@ export function buildMapSyncPlan(
         isStartPoint: pole.isStartPoint,
         garduJenis: pole.gardu?.jenis,
         garduStatus: pole.gardu?.status,
+        isPoleExisting: pole.isPoleExisting,
         namaGardu: pole.gardu?.namaGardu,
         trafoKva:
           pole.gardu?.uprating?.enabled && pole.gardu?.uprating?.trafoBaru
@@ -697,6 +743,7 @@ export function buildMapSyncPlan(
         hasCutOut: hasCutOut || existing.hasCutOut,
         garduJenis: pole.gardu?.jenis,
         garduStatus: pole.gardu?.status,
+        isPoleExisting: pole.isPoleExisting,
         namaGardu: pole.gardu?.namaGardu,
         trafoKva:
           pole.gardu?.uprating?.enabled && pole.gardu?.uprating?.trafoBaru
@@ -719,10 +766,68 @@ export function buildMapSyncPlan(
     }
   });
 
+  const standaloneAppSourceIds = new Set<string>();
+  standaloneBoxApps.forEach((app) => {
+    const srcId = `map_standalone_app_${app.id}`;
+    standaloneAppSourceIds.add(srcId);
+    const existing = currentNodesBySourceId.get(srcId);
+    const proj = projectedPositions.get(srcId) || { x: 400, y: 300 };
+    const kvaNum = parseKva(app.config?.kva) || 41.5;
+    const lbl = app.config?.label || `Box APP ${app.config?.kva || "41.5"} kVA`;
+    const boxDudukan = app.config?.dudukan || "Tembok";
+    const boxStatus = app.config?.status || "Baru";
+    const boxType = app.config?.jenisPengukuran;
+
+    if (!existing) {
+      const newAppNode: SchematicNode = {
+        id: `node_app_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`,
+        sourceId: srcId,
+        geoPlaced: true,
+        schematicPlaced: true,
+        type: "box-app",
+        x: proj.x,
+        y: proj.y,
+        lat: app.lat,
+        lng: app.lng,
+        label: lbl,
+        boxKva: kvaNum,
+        boxType,
+        boxDudukan,
+        boxStatus,
+      };
+      toAddNodes.push(newAppNode);
+      candidateNodes.push(newAppNode);
+    } else {
+      const changes: string[] = [];
+      if (existing.label !== lbl) changes.push(`Label Box APP: ${existing.label || "-"} → ${lbl}`);
+      if (existing.boxKva !== kvaNum) changes.push(`Daya Box APP: ${existing.boxKva || "-"} → ${kvaNum} kVA`);
+      if (existing.boxStatus !== boxStatus) changes.push(`Status Box APP: ${existing.boxStatus || "-"} → ${boxStatus}`);
+      const updatedAppNode: SchematicNode = {
+        ...existing,
+        x: syncPositionsFromMap ? proj.x : existing.x,
+        y: syncPositionsFromMap ? proj.y : existing.y,
+        lat: app.lat,
+        lng: app.lng,
+        label: lbl,
+        boxKva: kvaNum,
+        boxType,
+        boxDudukan,
+        boxStatus,
+      };
+      if (changes.length > 0) {
+        toUpdateNodes.push({ node: updatedAppNode, isNew: false, changes });
+      }
+      candidateNodes.push(updatedAppNode);
+    }
+  });
+
   // 🟠 Node yang dihapus di peta (ada di skematik tapi tidak di peta)
   const toDeleteNodes: SchematicNode[] = [];
   currentNodesBySourceId.forEach((node, sId) => {
-    if (!mapPolesMap.has(sId.replace("map_pole_", ""))) {
+    const isRemoved = sId.startsWith("map_standalone_app_")
+      ? !standaloneAppSourceIds.has(sId)
+      : !mapPolesMap.has(sId.replace("map_pole_", ""));
+    if (isRemoved) {
       toDeleteNodes.push(node);
       // Jika user memilih untuk mempertahankan, tetap masukkan ke candidateNodes
       if (!deleteRemovedNodes || excludedDeleteNodeIds.has(node.id)) {
@@ -786,6 +891,7 @@ export function buildMapSyncPlan(
     fromSourceId: string;
     toSourceId: string;
     lengthM: number;
+    geoLengthM?: number;
     jenisJaringan: string;
     konduktorJenis: "AAAC" | "AAAC/S";
     kondukturUkuran: number;
@@ -802,16 +908,16 @@ export function buildMapSyncPlan(
       l.jenisJaringan.startsWith("SR");
 
     for (let i = 0; i < l.poles.length - 1; i++) {
-      const fromCan = getCanonicalKey(l.id, i);
-      const toCan = getCanonicalKey(l.id, i + 1);
-      const fromSourceId = `map_pole_${fromCan}`;
-      const toSourceId = `map_pole_${toCan}`;
+      const fromApp = standaloneAppByPoleKey.get(`${l.id}_${i}`);
+      const toApp = standaloneAppByPoleKey.get(`${l.id}_${i + 1}`);
+      const fromCan = fromApp ? `app_${fromApp.id}` : getCanonicalKey(l.id, i);
+      const toCan = toApp ? `app_${toApp.id}` : getCanonicalKey(l.id, i + 1);
+      const fromSourceId = fromApp ? `map_standalone_app_${fromApp.id}` : `map_pole_${fromCan}`;
+      const toSourceId = toApp ? `map_standalone_app_${toApp.id}` : `map_pole_${toCan}`;
 
       // Jarak nyata geodesik (meter)
-      const dist = Math.max(
-        1,
-        Math.round(haversineMeters(l.poles[i][0], l.poles[i][1], l.poles[i + 1][0], l.poles[i + 1][1]))
-      );
+      const rawDist = haversineMeters(l.poles[i][0], l.poles[i][1], l.poles[i + 1][0], l.poles[i + 1][1]);
+      const dist = Math.max(1, Math.round(rawDist));
 
       const spanSourceId = `map_span_${fromCan}_${toCan}`;
       mapSpans.push({
@@ -819,6 +925,7 @@ export function buildMapSyncPlan(
         fromSourceId,
         toSourceId,
         lengthM: dist,
+        geoLengthM: rawDist,
         jenisJaringan: l.jenisJaringan,
         konduktorJenis: (l.konduktorJenis === "AAAC" ? "AAAC" : "AAAC/S") as "AAAC" | "AAAC/S",
         kondukturUkuran: l.kondukturUkuran || (isTR ? 70 : 70),
@@ -856,7 +963,8 @@ export function buildMapSyncPlan(
           (s.fromSourceId === toSrc && s.toSourceId === fromSrc)
       );
       if (alreadyExists) return;
-      const dist = Math.max(1, Math.round(haversineMeters(conn.from[0], conn.from[1], conn.to[0], conn.to[1])));
+      const rawDist = haversineMeters(conn.from[0], conn.from[1], conn.to[0], conn.to[1]);
+      const dist = Math.max(1, Math.round(rawDist));
       const fromPoleMeta = allPolesList.find((pl) => pl.sourceId === fromSrc);
       const firstLayer = activeLayers[0];
       mapSpans.push({
@@ -864,6 +972,7 @@ export function buildMapSyncPlan(
         fromSourceId: fromSrc,
         toSourceId: toSrc,
         lengthM: dist,
+        geoLengthM: rawDist,
         jenisJaringan: fromPoleMeta?.jenisJaringan || firstLayer?.jenisJaringan || "SUTM",
         konduktorJenis: "AAAC/S",
         kondukturUkuran: firstLayer?.kondukturUkuran || 70,
@@ -922,7 +1031,7 @@ export function buildMapSyncPlan(
       span.jenisJaringan.startsWith("SR");
 
     let edgeType: SchematicEdgeType = "kabel-rencana";
-    if (span.statusJaringan === "Existing") {
+    if (isStatusExisting(span.statusJaringan)) {
       edgeType = "kabel-existing";
     } else if (isTR) {
       edgeType = "kabel-tr";
@@ -940,6 +1049,7 @@ export function buildMapSyncPlan(
         fromNodeId,
         toNodeId,
         lengthM: span.lengthM,
+        geoLengthM: span.geoLengthM,
         jenisJaringan: span.jenisJaringan,
         statusJaringan: span.statusJaringan,
         konduktorJenis: span.konduktorJenis,
@@ -965,6 +1075,7 @@ export function buildMapSyncPlan(
         toNodeId,
         type: edgeType,
         lengthM: span.lengthM,
+        geoLengthM: span.geoLengthM,
         jenisJaringan: span.jenisJaringan,
         statusJaringan: span.statusJaringan,
         konduktorJenis: span.konduktorJenis,

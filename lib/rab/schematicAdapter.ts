@@ -1,6 +1,7 @@
-import type { SchematicData } from "../../types/schematic";
+import type { SchematicData, SchematicEdge } from "../../types/schematic";
 import type { LayerInputData } from "./rabMapper";
 import type { BoxAppConfig, BoxAppJenisPengukuran, GarduConfig, PoleData, SchoorConfig } from "../../types/spark";
+import type { BranchTapSpec } from "../networkGrouping";
 import { inferBoxAppJenisFromKva } from "./specialWorkRab";
 
 /**
@@ -30,20 +31,28 @@ export function convertSchematicToRabLayers(schematic: SchematicData): LayerInpu
     return [];
   }
 
-  // Siapkan poleData untuk tiang-tiang rencana (jika diperlukan untuk inspeksi)
-  const poleData: PoleData[] = rencanaPoles.map(() => ({
-    jtrTypeShort: "S",
-    jtrTypeLong: "Suspension",
-    jtmTypeShort: "A1",
-    jtmTypeLong: "A1",
-    kabelTypeShort: "",
-    kabelTypeLong: "",
-    skutmTypeShort: "",
-    skutmTypeLong: "",
-    isGrounded: false,
-    angle: 0,
-    turnSign: 0,
-  }));
+  // Siapkan poleData & konstruksiOverrides untuk tiang-tiang rencana
+  const konstruksiOverrides: Record<number, string> = {};
+  const poleData: PoleData[] = rencanaPoles.map((p, idx) => {
+    const k = (p.konstruksi || "").trim();
+    if (k && k !== "Exist") {
+      const tmPlusBranch = k.match(/^((?:2x)?(?:A[123](?:\s+(?:Pole|Branch))?|B3))\+(.+)$/i);
+      konstruksiOverrides[idx] = tmPlusBranch ? tmPlusBranch[1].trim() : k;
+    }
+    return {
+      jtrTypeShort: "S",
+      jtrTypeLong: "Suspension",
+      jtmTypeShort: "A1",
+      jtmTypeLong: "A1",
+      kabelTypeShort: "",
+      kabelTypeLong: "",
+      skutmTypeShort: "",
+      skutmTypeLong: "",
+      isGrounded: Boolean(p.hasGrounding || p.hasArrester),
+      angle: 0,
+      turnSign: 0,
+    };
+  });
 
   // Koordinat virtual untuk poles
   const fakePoles: [number, number][] = rencanaPoles.map(p => [
@@ -81,6 +90,7 @@ export function convertSchematicToRabLayers(schematic: SchematicData): LayerInpu
       jenisPengukuran: (b.boxType as BoxAppJenisPengukuran) || inferBoxAppJenisFromKva(kvaStr),
       kva: kvaStr,
       dudukan: b.boxDudukan || "Tiang",
+      status: b.boxStatus || "Baru",
       label: b.label,
     };
   });
@@ -117,6 +127,7 @@ export function convertSchematicToRabLayers(schematic: SchematicData): LayerInpu
     konduktorJenis: "AAAC" | "AAAC/S";
     kondukturUkuran: number;
     totalLenM: number;
+    edges: SchematicEdge[];
   }>();
 
   for (const edge of rencanaEdges) {
@@ -131,9 +142,26 @@ export function convertSchematicToRabLayers(schematic: SchematicData): LayerInpu
         konduktorJenis: kJenis,
         kondukturUkuran: kUkuran,
         totalLenM: 0,
+        edges: [],
       });
     }
-    cableGroups.get(key)!.totalLenM += (edge.lengthM || 0);
+    const g = cableGroups.get(key)!;
+    g.totalLenM += (edge.geoLengthM ?? edge.lengthM ?? 0);
+    g.edges.push(edge);
+  }
+
+  const rencanaPoleIndexById = new Map(rencanaPoles.map((p, idx) => [p.id, idx]));
+  const nodeById = new Map(nodes.map((n) => [n.id, n]));
+  const incidentEdgeSizeByNodeId = new Map<string, number>();
+  for (const e of edges) {
+    const sz = e.kondukturUkuran;
+    if (!sz) continue;
+    if (!incidentEdgeSizeByNodeId.has(e.fromNodeId) || e.type === "kabel-existing") {
+      incidentEdgeSizeByNodeId.set(e.fromNodeId, sz);
+    }
+    if (!incidentEdgeSizeByNodeId.has(e.toNodeId) || e.type === "kabel-existing") {
+      incidentEdgeSizeByNodeId.set(e.toNodeId, sz);
+    }
   }
 
   const layers: LayerInputData[] = [];
@@ -168,7 +196,52 @@ export function convertSchematicToRabLayers(schematic: SchematicData): LayerInpu
       layerIdx++;
       // Lampirkan poles, gardus, schoors, APP ke layer pertama agar tidak terduplikasi
       const isFirst = layerIdx === 1;
+      const isCgTr =
+        cg.jenisJaringan.includes("SKUTR") ||
+        cg.jenisJaringan.includes("Underbuild") ||
+        cg.jenisJaringan === "SR" ||
+        cg.jenisJaringan === "SKTR";
 
+      // Deteksi ujung SKUTR pada Box APP standalone & tap junction dari node host (Existing / Gardu / TM->TR)
+      const standaloneAppTerminals = new Set<string>();
+      const seenTapHosts = new Set<string>();
+      const branchTapSpecs: BranchTapSpec[] = [];
+
+      for (const e of cg.edges) {
+        for (const epId of [e.fromNodeId, e.toNodeId]) {
+          const n = nodeById.get(epId);
+          if (!n) continue;
+          if (
+            (cg.jenisJaringan.includes("SKUTR") || cg.jenisJaringan.includes("Underbuild")) &&
+            n.type === "box-app" &&
+            n.boxDudukan !== "Tiang" &&
+            n.boxStatus !== "Existing"
+          ) {
+            standaloneAppTerminals.add(n.id);
+          }
+          const isExistHost =
+            n.type === "tiang-existing" ||
+            (n.type === "gardu" && (Boolean(n.isPoleExisting) || n.garduStatus === "Existing"));
+          const isTmHostWithTrBranch =
+            isCgTr && (n.type === "gardu" || n.kategori === "TM");
+          if ((isExistHost || isTmHostWithTrBranch) && !seenTapHosts.has(n.id)) {
+            seenTapHosts.add(n.id);
+            branchTapSpecs.push({
+              poleIdx: rencanaPoleIndexById.get(n.id) ?? -1,
+              jenisJaringan: cg.jenisJaringan,
+              konduktorUkuran: cg.kondukturUkuran,
+              hostKonduktorUkuran: incidentEdgeSizeByNodeId.get(n.id) || cg.kondukturUkuran,
+              konstruksiCode:
+                cg.jenisJaringan.includes("SKUTR") || cg.jenisJaringan.includes("Underbuild")
+                  ? "FDE"
+                  : "",
+              isExistingHost: isExistHost,
+            });
+          }
+        }
+      }
+
+      const defaultH = isCgTr ? 9 : 12;
       layers.push({
         id: layerIdx,
         label: `${kop?.namaPekerjaan || "Skematik"} - ${cg.jenisJaringan} ${cg.konduktorJenis} ${cg.kondukturUkuran}mm²`,
@@ -176,7 +249,7 @@ export function convertSchematicToRabLayers(schematic: SchematicData): LayerInpu
         line: isFirst ? fakePoles : [],
         jenisJaringan: cg.jenisJaringan,
         statusJaringan: "Rencana",
-        tinggiTiang: rencanaPoles[0]?.tinggiTiang || 12,
+        tinggiTiang: rencanaPoles[0]?.tinggiTiang || defaultH,
         materialTiang: rencanaPoles[0]?.materialTiang || "Beton",
         kekuatanTiang: rencanaPoles[0]?.kekuatanTiang || 200,
         posisiTiang: rencanaPoles[0]?.posisiTiang || "Tumpu",
@@ -184,11 +257,14 @@ export function convertSchematicToRabLayers(schematic: SchematicData): LayerInpu
         kondukturUkuran: cg.kondukturUkuran,
         manualLengthM: cg.totalLenM,
         poleData: isFirst ? poleData : undefined,
+        konstruksiOverrides: isFirst && Object.keys(konstruksiOverrides).length > 0 ? konstruksiOverrides : undefined,
         gardus: isFirst ? gardus : undefined,
         boxApps: isFirst ? boxApps : undefined,
         schoors: isFirst ? schoors : undefined,
+        branchTapSpecs: branchTapSpecs.length > 0 ? branchTapSpecs : undefined,
+        standaloneBoxAppEndpointCount: standaloneAppTerminals.size > 0 ? standaloneAppTerminals.size : undefined,
         boxAppCount: isFirst ? boxAppNodes.length : undefined,
-        boxAppKva: isFirst ? (boxAppNodes[0]?.boxKva || 197) : undefined,
+        boxAppKva: isFirst ? (boxAppNodes[0]?.boxKva || 41.5) : undefined,
       });
     });
   }

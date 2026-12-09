@@ -463,7 +463,8 @@ export const GARDU_TRAFO_OPTIONS = [
 export function parseKva(trafoLabelOrNum: string | number | undefined): number {
   if (typeof trafoLabelOrNum === "number") return trafoLabelOrNum;
   if (!trafoLabelOrNum) return 0;
-  return parseInt(String(trafoLabelOrNum).replace(/[^0-9]/g, ""), 10) || 0;
+  const normalized = String(trafoLabelOrNum).replace(",", ".").replace(/[^0-9.]/g, "");
+  return parseFloat(normalized) || 0;
 }
 
 export function isKvaAllowedForGardu(jenis: "Cantol" | "Portal", kva: number): boolean {
@@ -494,6 +495,7 @@ export function renderGarduSvg({
   trafoKva = 100,
   poleSize = 17,
   renderMainPole = true,
+  isPoleExisting = false,
   isSelected = false,
   showHandles = false,
   onRotateMouseDown,
@@ -509,12 +511,14 @@ export function renderGarduSvg({
   trafoKva?: number;
   poleSize?: number;
   renderMainPole?: boolean;
+  isPoleExisting?: boolean;
   isSelected?: boolean;
   showHandles?: boolean;
   onRotateMouseDown?: (e: React.MouseEvent) => void;
   onOffsetMouseDown?: (e: React.MouseEvent) => void;
 }) {
   const isExisting = status === "Existing";
+  const poleFill = isExisting || isPoleExisting ? SPARK_ASSET_COLORS.POLE.existingBg : "#ffffff";
   const trafoColor = uprating
     ? SPARK_ASSET_COLORS.GARDU.upratingStroke
     : isExisting
@@ -562,7 +566,7 @@ export function renderGarduSvg({
         <g transform={`translate(${offsetX}, ${offsetY})`}>
           <g transform={`rotate(${effectiveRot})`}>
             {renderMainPole && (
-              <circle cx="0" cy="0" r={r} fill="white" stroke="#000000" strokeWidth={2} />
+              <circle cx="0" cy="0" r={r} fill={poleFill} stroke="#000000" strokeWidth={2} />
             )}
             <polygon
               points={`0,-${r + 14} ${r},-${r - 1} -${r},-${r - 1}`}
@@ -649,8 +653,8 @@ export function renderGarduSvg({
         <g transform={`rotate(${effectiveRot})`}>
           {renderMainPole && (
             <>
-              <circle cx="0" cy="0" r={r} fill="white" stroke="#000000" strokeWidth={2} />
-              <circle cx={offset} cy="0" r={r} fill="white" stroke="#000000" strokeWidth={2} />
+              <circle cx="0" cy="0" r={r} fill={poleFill} stroke="#000000" strokeWidth={2} />
+              <circle cx={offset} cy="0" r={r} fill={poleFill} stroke="#000000" strokeWidth={2} />
             </>
           )}
           {/* Balok / Segitiga trafo di atas kedua tiang */}

@@ -59,9 +59,10 @@ export function buildGarduSvg(
   gardu: GarduConfig,
   poleSize: number,
   currentPoleBorder: string,
-  isLast: boolean
+  isLast: boolean,
+  isPoleExisting: boolean = false
 ): string {
-  const isExisting = gardu.status === "Existing";
+  const isExisting = gardu.status === "Existing" || isPoleExisting;
   const isUprating = Boolean(gardu.uprating?.enabled);
   const trafoColor = isUprating
     ? SPARK_ASSET_COLORS.GARDU.upratingStroke
@@ -119,7 +120,7 @@ export function buildGarduSvg(
 
   // Portal: Tiang sekunder + balok trafo dengan rotasi bebas
   const portalCenterX = -(gap / 2);
-  const secPoleBg = isExisting ? "#1e293b" : "white";
+  const secPoleBg = isExisting ? SPARK_ASSET_COLORS.POLE.existingBg : "white";
   return `${leaderLineHtml}
   <div class="gardu-group" style="position:absolute;top:${offY}px;left:${offX}px;width:${poleSize}px;height:${poleSize}px;z-index:9;pointer-events:auto;">
     <div style="position:absolute;top:0;left:0;width:${poleSize}px;height:${poleSize}px;transform:rotate(${rot}deg);transform-origin:${poleSize / 2}px ${poleSize / 2}px;overflow:visible;">

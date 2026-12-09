@@ -59,6 +59,67 @@ export const KUMISAN_ROW_BY_SIZE: Record<number, number> = {
   70: 892,
 };
 
+function normalizeConductorMm2(size?: number): number {
+  const n = Number(size) || 70;
+  if (n === 416) return 16;
+  return n;
+}
+
+/**
+ * Memilih baris katalog CCO + Cover (Row 136..148) yang paling sesuai dengan
+ * pasangan ukuran konduktor induk & cabang pada sambungan Junction.
+ */
+export function resolveCcoRow(hostSizeMm2?: number, branchSizeMm2?: number): number {
+  const s1 = normalizeConductorMm2(hostSizeMm2);
+  const s2 = normalizeConductorMm2(branchSizeMm2);
+  const a = Math.min(s1, s2);
+  const b = Math.max(s1, s2);
+
+  if (a <= 16) {
+    if (b <= 25) return 136; // CCO 10-16 mm² + cover
+    if (b <= 35) return 137; // CCO 10/16 - 35 mm² + cover
+    if (b <= 50) return 138; // CCO 10/16 - 50 mm² + cover
+    return 139; // CCO 10/16 - 70 mm² + cover
+  }
+  if (a <= 25 && b <= 35) return 140; // CCO 25 - 35 mm² + Cover
+  if (a <= 35) {
+    if (b <= 35) return 141; // CCO 35 - 35 mm² + Cover
+    if (b <= 70) return 142; // CCO 50 - 70 mm² + Cover
+    return 143; // CCO 70 - 70 mm² + Cover
+  }
+  if (a <= 50) {
+    if (b <= 70) return 142; // CCO 50 - 70 mm² + Cover
+    if (b <= 95) return 143; // CCO 70 - 70 mm² + Cover
+    return 144; // CCO 120 - 150 mm² + Cover
+  }
+  if (a <= 95) {
+    if (b <= 95) return 143; // CCO 70 - 70 mm² + Cover
+    if (b <= 150) return 144; // CCO 120 - 150 mm² + Cover
+    return 146; // CCO 150 - 240 mm² + Cover
+  }
+  if (a <= 150) {
+    if (b <= 150) return 145; // CCO 150 - 150 mm² + Cover
+    return 146; // CCO 150 - 240 mm² + Cover
+  }
+  if (a <= 240 && b <= 240) return 147; // CCO 240 - 240 mm² + Cover
+  return 148; // CCO 240 - 300 mm² + Cover
+}
+
+/**
+ * Memilih baris katalog Joint Sleeve Tension + Isolasi (Row 158..164)
+ * sesuai ukuran kabel SKUTR / AL.
+ */
+export function resolveJointAlTensionRow(sizeMm2?: number): number {
+  const s = normalizeConductorMm2(sizeMm2);
+  if (s <= 16) return 158;
+  if (s <= 35) return 159;
+  if (s <= 50) return 160;
+  if (s <= 70) return 161;
+  if (s <= 95) return 162;
+  if (s <= 150) return 163;
+  return 164;
+}
+
 export const BOX_APP_JENIS_OPTIONS: {
   value: BoxAppJenisPengukuran;
   label: string;

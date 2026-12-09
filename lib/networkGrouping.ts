@@ -8,6 +8,8 @@ export interface BranchTapSpec {
   jenisJaringan: string;
   konstruksiCode: string;
   konduktorUkuran?: number;
+  hostKonduktorUkuran?: number;
+  kabelTipe?: string;
   isExistingHost?: boolean;
 }
 
@@ -17,6 +19,7 @@ export interface BranchTapLayerLike {
   jenisJaringan: string;
   statusJaringan: string;
   kondukturUkuran?: number;
+  kabelTipe?: string;
   konstruksiOverrides?: Record<number, string>;
   sisipPoles?: Record<number, SisipPoleConfig>;
 }
@@ -44,8 +47,9 @@ export function buildBranchTapSpecsForLayer(
     if (!bLayer || bLayer.poles.length === 0) continue;
 
     // Cabang berstatus Existing (selama bukan sisipan) tidak memerlukan material pasang baru
+    const bSt = (bLayer.statusJaringan || "").toLowerCase();
     const bIsExist =
-      Boolean(bLayer.statusJaringan?.toLowerCase().includes("exist")) &&
+      (bSt.includes("exist") || bSt.includes("eksist")) &&
       !bLayer.sisipPoles?.[j.branchPoleIdx];
     if (bIsExist) continue;
 
@@ -67,7 +71,9 @@ export function buildBranchTapSpecsForLayer(
       poleIdx: j.hostPoleIdx,
       jenisJaringan: bLayer.jenisJaringan,
       konstruksiCode: rawCode,
-      konduktorUkuran: bLayer.kondukturUkuran || 70,
+      konduktorUkuran: bLayer.kondukturUkuran || (bLayer.jenisJaringan === "SR" ? 10 : 70),
+      hostKonduktorUkuran: hostLayer.kondukturUkuran || 70,
+      kabelTipe: bLayer.kabelTipe,
       isExistingHost,
     });
   }

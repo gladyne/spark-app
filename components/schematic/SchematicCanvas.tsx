@@ -3540,6 +3540,7 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
                         jenis: node.garduJenis || "Portal",
                         status: node.garduStatus || "Baru",
                         uprating: Boolean(node.upratingTrafo),
+                        isPoleExisting: Boolean(node.isPoleExisting),
                         trafoKva: node.trafoKva || 100,
                         poleSize: 17,
                         renderMainPole: true,
@@ -4236,7 +4237,7 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
                     type="number"
                     min={1}
                     value={selectedEdge.lengthM || 0}
-                    onChange={(e) => updateSelectedEdge({ lengthM: parseFloat(e.target.value) || 0 })}
+                    onChange={(e) => updateSelectedEdge({ lengthM: parseFloat(e.target.value) || 0, geoLengthM: undefined })}
                     className="px-2 py-0.5 border border-emerald-300 rounded font-mono font-bold text-xs w-20 outline-none"
                   />
                   <span className="font-bold text-emerald-800">m</span>

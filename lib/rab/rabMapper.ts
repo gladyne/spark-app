@@ -17,7 +17,7 @@ import type {
   UnderbuildHostRef,
 } from "../../types/spark";
 import { haversineMeters } from "../geo";
-import { computePoleTypes, computeGroundedIndices, isDualSutmSkutr, parseDualKonstruksiOverride } from "../computePoleData";
+import { computePoleTypes, computeGroundedIndices, isDualSutmSkutr, isStatusExisting, parseDualKonstruksiOverride } from "../computePoleData";
 import type { BranchTapSpec } from "../networkGrouping";
 import {
   buildGarduUpratingRabEntries,
@@ -25,6 +25,8 @@ import {
   inferBoxAppJenisFromKva,
   resolveBoxAppRangkaRow,
   resolveBoxAppRow,
+  resolveCcoRow,
+  resolveJointAlTensionRow,
   resolveJtrOrSrCableSpec,
   resolveSrPoleSetRow,
   type RabTargetSheet,
@@ -57,6 +59,8 @@ export interface LayerInputData {
   manualLengthM?: number;
   boxAppCount?: number;
   boxAppKva?: number;
+  /** Jumlah ujung SKUTR/Underbuild dari skematik yang terminasi langsung pada Standalone Box APP. */
+  standaloneBoxAppEndpointCount?: number;
   /** Indeks tiang branch pada junction yang menempel pada host di layer lain (tidak dihitung ganda sebagai tiang baru). */
   suppressedBranchIdxs?: Set<number> | number[];
   /** Indeks tiang host pada layer ini yang menerima sambungan cabang junction. */
@@ -162,8 +166,14 @@ function resolveTiangKhsRow(
 
 export function calculateRabVolumes(
   layers: LayerInputData[],
-  options: RabMapperOptions = { includeCommissioning: true, includeTestingDocs: true, defaultIsolator: "Porcelin" }
+  rawOptions: RabMapperOptions = {}
 ): RabSummary {
+  const options: RabMapperOptions = {
+    ...rawOptions,
+    includeCommissioning: rawOptions.includeCommissioning ?? true,
+    includeTestingDocs: rawOptions.includeTestingDocs ?? true,
+    defaultIsolator: rawOptions.defaultIsolator ?? "Porcelin",
+  };
   // Map of row -> { volJtm, volGardu, volJtr, details }
   const rowVolumes = new Map<number, { volJtm: number; volGardu: number; volJtr: number; details: string[] }>();
   const bongkarVolumes = new Map<number, { volJtm: number; volGardu: number; volJtr: number; details: string[] }>();
@@ -214,7 +224,7 @@ export function calculateRabVolumes(
   let totalGarduCount = 0;
 
   for (const layer of layers) {
-    const isExistingLayer = Boolean(layer.statusJaringan?.toLowerCase().includes("exist"));
+    const isExistingLayer = isStatusExisting(layer.statusJaringan);
     const isUnderbuildOverlay = Boolean(layer.underbuildHost);
     const sisipMap = layer.sisipPoles ?? {};
     const isOverhead = !layer.jenisJaringan.startsWith("SKTM") && !layer.jenisJaringan.startsWith("SKTR");
@@ -245,6 +255,21 @@ export function calculateRabVolumes(
 
     const suppressedSet = toIdxSet(layer.suppressedBranchIdxs);
     const hostSet = toIdxSet(layer.junctionHostIdxs);
+    // Ujung layer yang langsung terminasi ke Standalone Box APP (Tembok/Mandiri) tidak mendirikan tiang baru
+    const appEndpointIdxs = new Set<number>();
+    if (layer.poles && layer.poles.length > 0 && options.standaloneBoxApps && options.standaloneBoxApps.length > 0) {
+      const endpointCandidates = layer.poles.length === 1 ? [0] : [0, layer.poles.length - 1];
+      for (const epIdx of endpointCandidates) {
+        if (suppressedSet.has(epIdx) || layer.gardus?.[epIdx] || sisipMap[epIdx]) continue;
+        const epCoord = layer.poles[epIdx];
+        const hitsStandaloneApp = options.standaloneBoxApps.some(
+          (app) => haversineMeters(epCoord[0], epCoord[1], app.lat, app.lng) <= 2.5
+        );
+        if (hitsStandaloneApp) {
+          appEndpointIdxs.add(epIdx);
+        }
+      }
+    }
     const physicalPoleCount = layer.poles
       ? layer.poles.reduce((acc, _, idx) => (suppressedSet.has(idx) ? acc : acc + 1), 0)
       : 0;
@@ -281,7 +306,7 @@ export function calculateRabVolumes(
     // Underbuild mengikuti tiang host yang sudah ada sehingga tidak mendirikan tiang baru
     if (isOverhead && !isUnderbuildOverlay && layer.poles && physicalPoleCount > 0) {
       for (let i = 0; i < layer.poles.length; i++) {
-        if (suppressedSet.has(i)) continue;
+        if (suppressedSet.has(i) || appEndpointIdxs.has(i)) continue;
         const spec = getPoleSpecAt(i);
         // Pada jaringan Existing, hanya hitung tiang sisipan (tiang baru)
         if (isExistingLayer && !spec.isSisip) continue;
@@ -370,6 +395,27 @@ export function calculateRabVolumes(
         });
         const cableQty = roundedMeters * jtrCircuitMult * cableSpec.multiplier;
         addVolume(cableSpec.row, cableQty, "JTR", `${cableSpec.label} "${layer.label}"`);
+
+        const isSkutrConductor =
+          layer.jenisJaringan.includes("SKUTR") || layer.jenisJaringan.includes("Underbuild");
+        if (isSkutrConductor && roundedMeters > 0) {
+          const skutrRunMeters = roundedMeters * jtrCircuitMult;
+          const jointAlQty = Math.ceil(skutrRunMeters / 1000) * 4;
+          const skutrMm2 =
+            cableSpec.row === 81 ? 35
+            : cableSpec.row === 82 ? 50
+            : cableSpec.row === 84 ? 95
+            : cableSpec.row === 85 ? 10
+            : cableSpec.row === 87 ? 16
+            : 70;
+          const jointAlRow = resolveJointAlTensionRow(skutrMm2);
+          addVolume(
+            jointAlRow,
+            jointAlQty,
+            "JTR",
+            `Joint Sleeve Tension AL (4x/1000m) ${cableSpec.label} "${layer.label}"`
+          );
+        }
       }
 
       // 2e. SKTR (NYFGbY Kabel Tanah TR)
@@ -684,6 +730,12 @@ export function calculateRabVolumes(
       for (let i = 0; i < layer.poles.length; i++) {
         // Lewati tiang cabang pada titik sambung junction karena fisiknya milik host layer
         if (suppressedSet.has(i)) continue;
+        if (appEndpointIdxs.has(i)) {
+          if (isJtrBase && isOverhead && !isSrLayer && !isExistingLayer) {
+            addVolume(887, jtrCircuitMult, "JTR", `Fixed Dead End Terminasi Box APP "${layer.label}"`);
+          }
+          continue;
+        }
         const spec = getPoleSpecAt(i);
         // Pada jaringan Existing, hanya hitung aksesoris untuk tiang sisipan (tiang baru);
         // untuk konstruksi sambungan manual "+FDE"/"BDL+DE"/"LA" di tiang existing tetap hitung material barunya.
@@ -835,6 +887,15 @@ export function calculateRabVolumes(
           }
         }
       }
+
+      if (!isExistingLayer && isJtrBase && isOverhead && !isSrLayer && (layer.standaloneBoxAppEndpointCount || 0) > 0) {
+        addVolume(
+          887,
+          (layer.standaloneBoxAppEndpointCount || 0) * jtrCircuitMult,
+          "JTR",
+          `Fixed Dead End Terminasi Box APP "${layer.label}"`
+        );
+      }
     }
 
     // ─── 5a. MATERIAL SAMBUNGAN CABANG (TAP-OFF JUNCTION / SISIPAN) ──────────
@@ -844,23 +905,44 @@ export function calculateRabVolumes(
 
       for (const tap of layer.branchTapSpecs) {
         const spec = getPoleSpecAt(tap.poleIdx);
-        const tapSize = tap.konduktorUkuran || 70;
+        const tapSize = tap.konduktorUkuran || (tap.jenisJaringan === "SR" ? 10 : 70);
+        const hostSize = tap.hostKonduktorUkuran || layer.kondukturUkuran || 70;
+        const ccoRow = resolveCcoRow(hostSize, tapSize);
+        const tapPrefix = tap.isExistingHost ? "Baru Titik Sambung" : "Cabang";
 
-        if (tap.jenisJaringan.includes("SKUTR") || tap.jenisJaringan.includes("Underbuild")) {
-          const tapPrefix = tap.isExistingHost ? "Baru Titik Sambung" : "Cabang JTR";
+        if (tap.jenisJaringan === "SR") {
+          const srSpec = resolveJtrOrSrCableSpec({
+            jenisJaringan: "SR",
+            kabelTipe: tap.kabelTipe,
+            kondukturUkuran: tap.konduktorUkuran,
+          });
+          const srPoleRow = resolveSrPoleSetRow({
+            isThreePhase: srSpec.isThreePhaseSr,
+            material: spec.mat,
+            tinggi: spec.height,
+            kekuatan: spec.daN,
+          });
+          const ccoQty = srSpec.isThreePhaseSr ? 4 : 2;
+          addVolume(srPoleRow, 1, "JTR", `Material SR ${srSpec.isThreePhaseSr ? "3 Phasa" : "1 Phasa"} ${tapPrefix} "${layer.label}" Tiang #${tap.poleIdx + 1}`);
+          addVolume(ccoRow, ccoQty, "JTR", `CCO Sambungan Junction SR (${tapPrefix}) "${layer.label}" Tiang #${tap.poleIdx + 1}`);
+        } else if (tap.jenisJaringan.includes("SKUTR") || tap.jenisJaringan.includes("Underbuild")) {
+          const jtrPrefix = tap.isExistingHost ? "Baru Titik Sambung" : "Cabang JTR";
           if (tap.konstruksiCode === "BDL+DE") {
-            addVolume(887, 1, "JTR", `Fixed Dead End (BDL+DE) ${tapPrefix} "${layer.label}" Tiang #${tap.poleIdx + 1}`);
-            addVolume(889, 1, "JTR", `Bundle End Protection ${tapPrefix} "${layer.label}" Tiang #${tap.poleIdx + 1}`);
+            addVolume(887, 1, "JTR", `Fixed Dead End (BDL+DE) ${jtrPrefix} "${layer.label}" Tiang #${tap.poleIdx + 1}`);
+            addVolume(889, 1, "JTR", `Bundle End Protection ${jtrPrefix} "${layer.label}" Tiang #${tap.poleIdx + 1}`);
           } else if (tap.konstruksiCode === "LA") {
-            addVolume(886, 1, "JTR", `Large Angle (LA) ${tapPrefix} "${layer.label}" Tiang #${tap.poleIdx + 1}`);
+            addVolume(886, 1, "JTR", `Large Angle (LA) ${jtrPrefix} "${layer.label}" Tiang #${tap.poleIdx + 1}`);
           } else {
-            addVolume(887, 1, "JTR", `Fixed Dead End (FDE) ${tapPrefix} "${layer.label}" Tiang #${tap.poleIdx + 1}`);
+            addVolume(887, 1, "JTR", `Fixed Dead End (FDE) ${jtrPrefix} "${layer.label}" Tiang #${tap.poleIdx + 1}`);
           }
           if (!jtrKumisanArmedPoles.has(tap.poleIdx)) {
             const kumisanRow = tapSize <= 35 ? 890 : tapSize <= 50 ? 891 : 892;
             addVolume(kumisanRow, 1, "JTR", `Sistim Kumisan Tap-Off JTR pada "${layer.label}"`);
             jtrKumisanArmedPoles.add(tap.poleIdx);
           }
+          addVolume(ccoRow, 4, "JTR", `CCO Sambungan Junction JTR (${jtrPrefix}) "${layer.label}" Tiang #${tap.poleIdx + 1}`);
+        } else if (tap.jenisJaringan === "SKTR") {
+          addVolume(ccoRow, 4, "JTR", `CCO Sambungan Junction SKTR (${tapPrefix}) "${layer.label}" Tiang #${tap.poleIdx + 1}`);
         }
 
         if (tap.jenisJaringan.includes("SUTM") && spec.supportsJtm) {
@@ -872,9 +954,13 @@ export function calculateRabVolumes(
           }
           const llcRow = tapSize <= 70 ? 149 : tapSize <= 150 ? 150 : 151;
           addVolume(llcRow, 3, "JTM", `Live Line Connector Tap-Off SUTM (${layer.label})`);
+          addVolume(ccoRow, 3, "JTM", `CCO Sambungan Junction SUTM (${layer.label}) Tiang #${tap.poleIdx + 1}`);
         } else if (tap.jenisJaringan === "SKUTM" && spec.supportsJtm) {
           addVolume(getSkutmAssemblyRow("deadend", tapSize, spec.mat, spec.height, spec.daN), 1, "JTM", `Dead End Assembly Cabang SKUTM (${layer.label})`);
           addVolume(tapSize <= 120 ? 992 : 993, 1, "JTM", `Terminating Outdoor Cabang SKUTM (${layer.label})`);
+          addVolume(ccoRow, 3, "JTM", `CCO Sambungan Junction SKUTM (${layer.label}) Tiang #${tap.poleIdx + 1}`);
+        } else if (tap.jenisJaringan === "SKTM" && spec.supportsJtm) {
+          addVolume(ccoRow, 3, "JTM", `CCO Sambungan Junction SKTM (${layer.label}) Tiang #${tap.poleIdx + 1}`);
         }
       }
     }

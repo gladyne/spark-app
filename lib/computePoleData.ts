@@ -205,6 +205,49 @@ export function countPoleTypes(
   return map;
 }
 
+export function isStatusExisting(status?: string): boolean {
+  const s = (status || "").toLowerCase();
+  return s.includes("exist") || s.includes("eksist");
+}
+
+export function layerHasJtm(jenisJaringan: string): boolean {
+  return (
+    jenisJaringan.includes("SUTM") ||
+    jenisJaringan === "SKUTM" ||
+    jenisJaringan === "SKTM"
+  );
+}
+
+export function isJtmJunctionBranch(
+  layer: { jenisJaringan: string; sisipPoles?: Record<number, SisipPoleSupportLike> } | undefined,
+  poleIdx: number
+): boolean {
+  if (!layer) return false;
+  return layerHasJtm(layer.jenisJaringan) && poleSupportsJtm(layer.jenisJaringan, layer.sisipPoles?.[poleIdx]);
+}
+
+export function filterJtmJunctionSets<
+  T extends { hostLayerId: number; hostPoleIdx: number; branchLayerId: number; branchPoleIdx: number }
+>(
+  targetLayerId: number,
+  junctions: T[],
+  allLayers: { id: number; jenisJaringan: string; sisipPoles?: Record<number, SisipPoleSupportLike> }[]
+): { branchIdxs: Set<number>; hostIdxs: Set<number> } {
+  const layerMap = new Map(allLayers.map((l) => [l.id, l]));
+  const branchIdxs = new Set<number>();
+  const hostIdxs = new Set<number>();
+  for (const j of junctions) {
+    const hLayer = layerMap.get(j.hostLayerId);
+    const bLayer = layerMap.get(j.branchLayerId);
+    if (!isJtmJunctionBranch(hLayer, j.hostPoleIdx) || !isJtmJunctionBranch(bLayer, j.branchPoleIdx)) {
+      continue;
+    }
+    if (j.branchLayerId === targetLayerId) branchIdxs.add(j.branchPoleIdx);
+    if (j.hostLayerId === targetLayerId) hostIdxs.add(j.hostPoleIdx);
+  }
+  return { branchIdxs, hostIdxs };
+}
+
 export interface JunctionLayerLike {
   id: number;
   poles: [number, number][];
@@ -235,7 +278,7 @@ export function resolveHostJunctionDisplayParts(
   allLayers: JunctionLayerLike[],
   junctions: { hostLayerId: number; hostPoleIdx: number; branchLayerId: number; branchPoleIdx: number }[]
 ): JunctionDisplayParts {
-  const isExistLayer = Boolean(layer.statusJaringan?.toLowerCase().includes("exist"));
+  const isExistLayer = isStatusExisting(layer.statusJaringan);
   const sisipCfg = layer.sisipPoles?.[idx];
   const poleIsExisting = isExistLayer && !sisipCfg;
   const allowJtm = poleSupportsJtm(layer.jenisJaringan, sisipCfg);
@@ -250,7 +293,7 @@ export function resolveHostJunctionDisplayParts(
 
   const getBranchPart = (j: { branchLayerId: number; branchPoleIdx: number }) => {
     const bLayer = allLayers.find((l) => l.id === j.branchLayerId);
-    if (!bLayer || bLayer.poles.length === 0) return { code: "", isExisting: false };
+    if (!bLayer || bLayer.poles.length === 0) return { code: "", isExisting: false, isJtmBranch: false };
     const bManual = bLayer.konstruksiOverrides?.[j.branchPoleIdx];
     const bTypes = computePoleTypes(
       bLayer.poles,
@@ -260,8 +303,9 @@ export function resolveHostJunctionDisplayParts(
       new Set()
     );
     const code = bManual || bTypes[j.branchPoleIdx]?.short || "";
-    const bExist = Boolean(bLayer.statusJaringan?.toLowerCase().includes("exist")) && !bLayer.sisipPoles?.[j.branchPoleIdx];
-    return { code, isExisting: bExist };
+    const bExist = isStatusExisting(bLayer.statusJaringan) && !bLayer.sisipPoles?.[j.branchPoleIdx];
+    const isJtmBranch = isJtmJunctionBranch(bLayer, j.branchPoleIdx);
+    return { code, isExisting: bExist, isJtmBranch };
   };
 
   if (manualOverride) {
@@ -282,7 +326,8 @@ export function resolveHostJunctionDisplayParts(
   }
 
   const branchInfos = hostJunctions.map(getBranchPart).filter((b) => Boolean(b.code));
-  if (layer.jenisJaringan.includes("SUTM") && allowJtm) {
+  const hasJtmBranch = branchInfos.some((b) => b.isJtmBranch);
+  if (layer.jenisJaringan.includes("SUTM") && allowJtm && hasJtmBranch) {
     const hasNew = branchInfos.some((b) => !b.isExisting);
     if (!poleIsExisting || hasNew) {
       return { fullCode: "A3 Branch", existingPart: "", newPart: "A3 Branch" };
@@ -402,13 +447,14 @@ export function buildAffiliatedKonstruksiEntries(params: {
   ) => {
     if (idx < 0 || idx >= layer.poles.length) return;
     const { branchIdxs, hostIdxs } = getLayerJuncSets(layer.id);
+    const jtmJunc = filterJtmJunctionSets(layer.id, resolvedJunctions, allLayers);
     const rawOv = layer.konstruksiOverrides?.[idx];
     const sisipCfg = layer.sisipPoles?.[idx];
     const allowJtm = poleSupportsJtm(layer.jenisJaringan, sisipCfg);
 
     if (isDualSutmSkutr(layer.jenisJaringan)) {
       const parsed = parseDualKonstruksiOverride(layer.jenisJaringan, rawOv);
-      const tmTypes = allowJtm ? computePoleTypes(layer.poles, "SUTM", {}, branchIdxs, hostIdxs) : null;
+      const tmTypes = allowJtm ? computePoleTypes(layer.poles, "SUTM", {}, jtmJunc.branchIdxs, jtmJunc.hostIdxs) : null;
       const trTypes = computePoleTypes(layer.poles, "SKUTR", {}, branchIdxs, hostIdxs);
       const tmRes = tmTypes?.[idx] ?? { short: "A1", long: "A1" };
       const trRes = trTypes[idx] ?? { short: "S", long: "Suspension Assy (S)" };
@@ -458,7 +504,14 @@ export function buildAffiliatedKonstruksiEntries(params: {
     const effectiveJenis = sisipCfg && !allowJtm && (layer.jenisJaringan.includes("SUTM") || layer.jenisJaringan === "SKUTM")
       ? "SKUTR"
       : layer.jenisJaringan;
-    const types = computePoleTypes(layer.poles, effectiveJenis, {}, branchIdxs, hostIdxs);
+    const useJtmSets = layerHasJtm(effectiveJenis);
+    const types = computePoleTypes(
+      layer.poles,
+      effectiveJenis,
+      {},
+      useJtmSets ? jtmJunc.branchIdxs : branchIdxs,
+      useJtmSets ? jtmJunc.hostIdxs : hostIdxs
+    );
     const res = types[idx];
     if (!res?.short) return;
     const singleKey = `${layer.id}:${idx}:single`;

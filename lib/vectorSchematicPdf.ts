@@ -22,7 +22,10 @@ import { formatMapNoteSummaryLine } from "./rab/specialWorkRab";
 import {
   computeGroundedIndices,
   computePoleTypes,
+  filterJtmJunctionSets,
   isDualSutmSkutr,
+  isStatusExisting,
+  layerHasJtm,
   poleSupportsJtm,
   parseDualKonstruksiOverride,
   resolveHostJunctionDisplayCode,
@@ -912,12 +915,15 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
 
   // Build Legend / BOM Rows accurately from layers + stats
   const legendRows: VectorLegendRow[] = [];
+  const standaloneBoxApps = input.standaloneBoxApps || [];
+  const isAtStandaloneBoxApp = (coord: [number, number]): boolean =>
+    standaloneBoxApps.some((app) => haversineMeters(coord[0], coord[1], app.lat, app.lng) <= 2.5);
 
   // 1. Poles summary by status + material + height (supporting per-pole Sisip overrides)
   const poleGroups = new Map<string, { isExisting: boolean; isBaja: boolean; count: number; desc: string }>();
   input.layers.forEach((l) => {
     if (l.underbuildHost) return;
-    const isExist = l.statusJaringan === "Existing";
+    const isExist = isStatusExisting(l.statusJaringan);
     const mat = (l.materialTiang || input.materialTiang || "Beton").toLowerCase().includes("baja")
       ? "Baja"
       : "Beton";
@@ -925,10 +931,14 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
     const isKt = l.jenisJaringan === "SKTM" || l.jenisJaringan === "SKTR";
     if (isKt) return;
 
-    l.poles.forEach((_, idx) => {
+    l.poles.forEach((pos, idx) => {
       if (suppressedKeys.has(`${l.id}-${idx}`)) return;
       const sisipCfg = l.sisipPoles?.[idx];
-      const poleIsExist = isExist && !sisipCfg;
+      const grd = l.gardus?.[idx] ?? (l.id === -1 ? input.gardus?.[idx] : undefined);
+      const isEndpoint = l.poles.length === 1 || idx === 0 || idx === l.poles.length - 1;
+      if (isEndpoint && !grd && !sisipCfg && isAtStandaloneBoxApp(pos)) return;
+
+      const poleIsExist = (isExist || grd?.status === "Existing") && !sisipCfg;
       const poleMat = sisipCfg ? sisipCfg.material : mat;
       const poleTinggi = sisipCfg ? sisipCfg.tinggi : tinggi;
       const desc = poleIsExist
@@ -982,7 +992,7 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
     for (let i = 1; i < pts.length; i++) {
       lenM += haversineMeters(pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1]);
     }
-    const isExist = l.statusJaringan === "Existing";
+    const isExist = isStatusExisting(l.statusJaringan);
     const jj = l.jenisJaringan || input.jenisJaringan || "SUTM";
     const condName = l.kabelTipe || l.kondukturJenis || CONDUCTOR_NAME_MAP[jj] || "AAACS";
     const size = l.kondukturUkuran || input.kondukturUkuran || 70;
@@ -1108,7 +1118,6 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
     }
   });
 
-  const standaloneBoxApps = input.standaloneBoxApps || [];
   let boxAppTotalCount = standaloneBoxApps.length;
   input.layers.forEach((l) => {
     if (l.boxApps) boxAppTotalCount += Object.keys(l.boxApps).length;
@@ -1295,7 +1304,7 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
     const lineCoords = l.line && l.line.length >= 2 ? l.line : l.poles;
     if (lineCoords.length < 2) return;
 
-    const isExist = l.statusJaringan === "Existing";
+    const isExist = isStatusExisting(l.statusJaringan);
     const isUbOverlay = Boolean(l.underbuildHost);
     const ubHostInScene = Boolean(l.underbuildHost && layerIdSet.has(l.underbuildHost.hostLayerId));
     const lc = getLayerColor(l.jenisJaringan, l.statusJaringan);
@@ -1448,7 +1457,7 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
   >();
   input.layers.forEach((l) => {
     if (!l.underbuildHost || !layerIdSet.has(l.underbuildHost.hostLayerId)) return;
-    const isExistUb = l.statusJaringan === "Existing";
+    const isExistUb = isStatusExisting(l.statusJaringan);
     const isUbArrester = l.jenisJaringan.includes("SUTM") || l.jenisJaringan === "SKUTM";
     const step = l.underbuildHost.endPoleIdx >= l.underbuildHost.startPoleIdx ? 1 : -1;
     const ubGrounded = !isExistUb
@@ -1477,14 +1486,34 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
     });
   });
 
+  const existingPoleCoords: [number, number][] = [];
+  input.layers.forEach((l) => {
+    if (l.underbuildHost) return;
+    const isLayEx = isStatusExisting(l.statusJaringan);
+    l.poles.forEach((pos, idx) => {
+      if (suppressedKeys.has(`${l.id}-${idx}`)) return;
+      const sisipCfg = l.sisipPoles?.[idx];
+      if (sisipCfg) return;
+      const grd = l.gardus?.[idx] ?? (l.id === -1 ? input.gardus?.[idx] : undefined);
+      if (isLayEx || grd?.status === "Existing") {
+        existingPoleCoords.push(pos);
+      }
+    });
+  });
+
+  const emittedPoleCoords: [number, number][] = [];
+
   input.layers.forEach((l) => {
     if (l.underbuildHost && layerIdSet.has(l.underbuildHost.hostLayerId)) return;
-    const isExist = l.statusJaringan === "Existing";
+    const isExist = isStatusExisting(l.statusJaringan);
     const isBaja = (l.materialTiang || input.materialTiang || "Beton").toLowerCase().includes("baja");
     const isKT = l.jenisJaringan === "SKTM" || l.jenisJaringan === "SKTR";
     const isSkutm = l.jenisJaringan === "SKUTM";
     const isArresterNet = l.jenisJaringan.includes("SUTM") || isSkutm;
     const isDualNet = isDualSutmSkutr(l.jenisJaringan);
+    const jtmOnlySets = layerHasJtm(l.jenisJaringan)
+      ? filterJtmJunctionSets(l.id, resolvedJunctions, input.layers)
+      : { branchIdxs: new Set<number>(), hostIdxs: new Set<number>() };
     const dualJtmTypes = isDualNet
       ? (() => {
           const jtmOvMap: Record<number, string> = {};
@@ -1494,15 +1523,13 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
               if (p.jtmOverride) jtmOvMap[Number(k)] = p.jtmOverride;
             });
           }
-          const brSet = new Set<number>();
-          const hSet = new Set<number>();
-          resolvedJunctions.forEach((j) => {
-            if (j.branchLayerId === l.id) brSet.add(j.branchPoleIdx);
-            if (j.hostLayerId === l.id) hSet.add(j.hostPoleIdx);
-          });
-          return computePoleTypes(l.poles, "SUTM", jtmOvMap, brSet, hSet);
+          return computePoleTypes(l.poles, "SUTM", jtmOvMap, jtmOnlySets.branchIdxs, jtmOnlySets.hostIdxs);
         })()
       : null;
+    const sutmNoBranchTypes =
+      !isDualNet && layerHasJtm(l.jenisJaringan)
+        ? computePoleTypes(l.poles, l.jenisJaringan, l.konstruksiOverrides ?? {}, jtmOnlySets.branchIdxs, jtmOnlySets.hostIdxs)
+        : null;
     const projectedPoles = l.poles.map((p) => project(p[0], p[1]));
     const fallbackGrounded = l.poleData ? null : computeGroundedIndices(l.poles, l.poleTypes);
 
@@ -1511,18 +1538,34 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
 
       const pt = projectedPoles[idx];
       const isLast = idx === l.poles.length - 1;
+      const isEndpoint = l.poles.length === 1 || idx === 0 || isLast;
       const isStartPoint = titikPengambilanKeys.has(`${l.id}-${idx}`);
       const sisipCfg = l.sisipPoles?.[idx];
+      const grd = l.gardus?.[idx] ?? (l.id === -1 ? input.gardus?.[idx] : undefined);
+      if (isEndpoint && !grd && !sisipCfg && isAtStandaloneBoxApp(pos)) return;
+      if (!grd && !sisipCfg && emittedPoleCoords.some((ep) => haversineMeters(pos[0], pos[1], ep[0], ep[1]) <= 2.5)) {
+        return;
+      }
+
       const allowJtm = poleSupportsJtm(l.jenisJaringan, sisipCfg);
       const useDualJtm = isDualNet && allowJtm;
+      const rawPtShort = l.poleTypes[idx]?.short;
+      const cleanPtShort =
+        rawPtShort === "A3 Branch" &&
+        sutmNoBranchTypes &&
+        !l.konstruksiOverrides?.[idx] &&
+        !jtmOnlySets.branchIdxs.has(idx) &&
+        !jtmOnlySets.hostIdxs.has(idx)
+          ? (sutmNoBranchTypes[idx]?.short || rawPtShort)
+          : rawPtShort;
       const rawShort = useDualJtm
         ? (dualJtmTypes?.[idx]?.short || (isLast || idx === 0 ? "A3 Pole" : "A1"))
         : (!allowJtm && (l.jenisJaringan.includes("SUTM") || isSkutm)
           ? (l.poleData?.[idx]?.jtrTypeShort ||
              parseDualKonstruksiOverride(l.jenisJaringan, l.konstruksiOverrides?.[idx]).jtrOverride ||
-             l.poleTypes[idx]?.short ||
+             cleanPtShort ||
              "S")
-          : (l.poleTypes[idx]?.short || (isLast || idx === 0 ? "A3 Pole" : "A1")));
+          : (cleanPtShort || (isLast || idx === 0 ? "A3 Pole" : "A1")));
       const kParts = resolveHostJunctionDisplayParts(l, idx, rawShort, input.layers, resolvedJunctions);
       const kShort = kParts.fullCode;
       const dualTrShort = useDualJtm
@@ -1532,10 +1575,13 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
            "")
         : "";
 
-      const grd = l.gardus?.[idx] ?? (l.id === -1 ? input.gardus?.[idx] : undefined);
       const sch = l.schoors?.[idx] ?? (l.id === -1 ? input.effectiveSchoors?.[idx] : undefined);
       const pd = l.poleData?.[idx] ?? (l.id === -1 ? input.poleData?.[idx] : undefined);
-      const poleIsExist = isExist && !sisipCfg;
+      const coLocatedExist =
+        !sisipCfg &&
+        existingPoleCoords.some((ep) => haversineMeters(pos[0], pos[1], ep[0], ep[1]) <= 2.5);
+      const poleIsExist = (isExist || grd?.status === "Existing" || coLocatedExist) && !sisipCfg;
+      emittedPoleCoords.push(pos);
       const poleIsBaja = sisipCfg ? sisipCfg.material.toLowerCase().includes("baja") : isBaja;
 
       const isSkutmTrm = isSkutm && allowJtm && (kShort === "Trm" || kShort === "2xTrm");
@@ -2486,7 +2532,10 @@ export function buildSceneFromSchematicData(
   const nodes: VectorNodeItem[] = [];
   rawNodes.forEach((n) => {
     const p = toMm(n.x, n.y);
-    const isExist = n.type === "tiang-existing";
+    const isExist =
+      n.type === "tiang-existing" ||
+      (n.type === "gardu" && (n.garduStatus === "Existing" || Boolean(n.isPoleExisting))) ||
+      (n.type === "box-app" && n.boxStatus === "Existing");
     const isBaja = (n.materialTiang || "Beton").toLowerCase().includes("baja");
     const isLast = n.posisiTiang === "Ujung" && !isExist;
 
@@ -3883,7 +3932,8 @@ export async function renderVectorSchematicToPdf(
         ? SPARK_ASSET_COLORS.GARDU.existingFill
         : SPARK_ASSET_COLORS.GARDU.fill;
 
-      pdf.setFillColor(255, 255, 255);
+      const garduPoleFill = node.isExisting || node.garduStatus === "Existing" ? "#111827" : "#ffffff";
+      setFillRgb(pdf, garduPoleFill);
       pdf.setDrawColor(15, 23, 42);
       pdf.setLineWidth(0.42);
       pdf.circle(gx, gy, r, "FD");
@@ -3900,7 +3950,7 @@ export async function renderVectorSchematicToPdf(
       } else {
         const secondOffset = -(r * 2 + 0.8);
         const p2 = tPt(secondOffset, 0);
-        pdf.setFillColor(255, 255, 255);
+        setFillRgb(pdf, garduPoleFill);
         pdf.setDrawColor(15, 23, 42);
         pdf.setLineWidth(0.42);
         pdf.circle(p2[0], p2[1], r, "FD");
@@ -3920,13 +3970,13 @@ export async function renderVectorSchematicToPdf(
       }
     } else if (node.kind === "box-app") {
       const s = r * 2.1;
-      setFillRgb(pdf, SPARK_ASSET_COLORS.BOX_APP.bg);
-      setDrawRgb(pdf, SPARK_ASSET_COLORS.BOX_APP.border);
+      setFillRgb(pdf, node.isExisting ? "#e2e8f0" : SPARK_ASSET_COLORS.BOX_APP.bg);
+      setDrawRgb(pdf, node.isExisting ? "#334155" : SPARK_ASSET_COLORS.BOX_APP.border);
       pdf.setLineWidth(0.45);
       pdf.rect(node.x - s / 2, node.y - s / 2, s, s, "FD");
       pdf.setFont("helvetica", "bold");
       pdf.setFontSize(4.4);
-      setTextRgb(pdf, SPARK_ASSET_COLORS.BOX_APP.text);
+      setTextRgb(pdf, node.isExisting ? "#0f172a" : SPARK_ASSET_COLORS.BOX_APP.text);
       pdf.text("APP", node.x, node.y + 0.2, { align: "center", baseline: "middle" });
     }
   });
@@ -4461,8 +4511,9 @@ export function renderVectorSceneToSvgString(scene: VectorSchematicScene): strin
         ? SPARK_ASSET_COLORS.GARDU.existingFill
         : SPARK_ASSET_COLORS.GARDU.fill;
 
+      const garduPoleFill = node.isExisting || node.garduStatus === "Existing" ? "#111827" : "#ffffff";
       parts.push(
-        `<circle cx="${gx.toFixed(2)}" cy="${gy.toFixed(2)}" r="${r.toFixed(2)}" fill="#ffffff" stroke="#0f172a" stroke-width="0.42" />`
+        `<circle cx="${gx.toFixed(2)}" cy="${gy.toFixed(2)}" r="${r.toFixed(2)}" fill="${garduPoleFill}" stroke="#0f172a" stroke-width="0.42" />`
       );
       if (node.garduJenis === "Cantol") {
         parts.push(
@@ -4475,7 +4526,7 @@ export function renderVectorSceneToSvgString(scene: VectorSchematicScene): strin
         const secondOffset = -(r * 2 + 0.8);
         const p2 = tPt(secondOffset, 0);
         parts.push(
-          `<circle cx="${p2[0].toFixed(2)}" cy="${p2[1].toFixed(2)}" r="${r.toFixed(2)}" fill="#ffffff" stroke="#0f172a" stroke-width="0.42" />`
+          `<circle cx="${p2[0].toFixed(2)}" cy="${p2[1].toFixed(2)}" r="${r.toFixed(2)}" fill="${garduPoleFill}" stroke="#0f172a" stroke-width="0.42" />`
         );
         parts.push(
           svgPoly(
@@ -4486,11 +4537,14 @@ export function renderVectorSceneToSvgString(scene: VectorSchematicScene): strin
       }
     } else if (node.kind === "box-app") {
       const s = r * 2.1;
+      const appBg = node.isExisting ? "#e2e8f0" : SPARK_ASSET_COLORS.BOX_APP.bg;
+      const appBd = node.isExisting ? "#334155" : SPARK_ASSET_COLORS.BOX_APP.border;
+      const appTxt = node.isExisting ? "#0f172a" : SPARK_ASSET_COLORS.BOX_APP.text;
       parts.push(
-        `<rect x="${(node.x - s / 2).toFixed(2)}" y="${(node.y - s / 2).toFixed(2)}" width="${s.toFixed(2)}" height="${s.toFixed(2)}" fill="${SPARK_ASSET_COLORS.BOX_APP.bg}" stroke="${SPARK_ASSET_COLORS.BOX_APP.border}" stroke-width="0.45" />`
+        `<rect x="${(node.x - s / 2).toFixed(2)}" y="${(node.y - s / 2).toFixed(2)}" width="${s.toFixed(2)}" height="${s.toFixed(2)}" fill="${appBg}" stroke="${appBd}" stroke-width="0.45" />`
       );
       parts.push(
-        `<text x="${node.x.toFixed(2)}" y="${(node.y + 0.2).toFixed(2)}" font-size="${pt2mm(4.4)}" font-weight="700" fill="${SPARK_ASSET_COLORS.BOX_APP.text}" text-anchor="middle" dominant-baseline="central">APP</text>`
+        `<text x="${node.x.toFixed(2)}" y="${(node.y + 0.2).toFixed(2)}" font-size="${pt2mm(4.4)}" font-weight="700" fill="${appTxt}" text-anchor="middle" dominant-baseline="central">APP</text>`
       );
     }
   });
