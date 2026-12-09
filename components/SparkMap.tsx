@@ -8,13 +8,31 @@ import L from "leaflet";
 import * as turf from "@turf/turf";
 
 import { useSearch } from "../hooks/useSearch";
-import type { GarduConfig, SchoorConfig, NetworkLayer, Connection, SnapInfo, ConnectFirstState, JunctionInfo, DragSource, DragTarget, MapNote, MapNoteColor, SisipPoleConfig } from "../types/spark";
+import type {
+  BoxAppConfig,
+  ConnectFirstState,
+  Connection,
+  DragSource,
+  DragTarget,
+  GarduConfig,
+  JunctionInfo,
+  MapNote,
+  MapNoteColor,
+  MapNoteWorkType,
+  NetworkLayer,
+  OutletBaruRabConfig,
+  RehabInletRabConfig,
+  SchoorConfig,
+  SisipPoleConfig,
+  SnapInfo,
+  StandaloneBoxApp,
+} from "../types/spark";
 import { haversineMeters } from "../lib/geo";
-import { DEFAULT_NOTE_OFFSET } from "../lib/mapNoteStyles";
+import { DEFAULT_NOTE_OFFSET, getMapNoteWorkMeta } from "../lib/mapNoteStyles";
 import { countPoleTypes, computePoleTypes, computeGroundedIndices, isDualSutmSkutr, poleSupportsJtm, parseDualKonstruksiOverride, buildAffiliatedKonstruksiEntries, buildUpdatedOverridesPerLayer } from "../lib/computePoleData";
 import { buildBranchTapSpecsForLayer, buildUnifiedSavedLayerStats, getLayerJunctionSets, resolveJunctionSets, sanitizeJunctions } from "../lib/networkGrouping";
-import { buildGarduSvg, buildSchoorSvg } from "../lib/svgUtils";
-import { getValidTiangCombo, getPoleStyle, handleTiangMaterialChange } from "../lib/assetStyles";
+import { buildBoxAppSvg, buildGarduSvg, buildSchoorSvg } from "../lib/svgUtils";
+import { getValidTiangCombo, getPoleStyle, handleTiangMaterialChange, SPARK_ASSET_COLORS } from "../lib/assetStyles";
 
 import MapClickHandler from "./map/MapClickHandler";
 import MapFlyTo from "./map/MapFlyTo";
@@ -23,10 +41,16 @@ import SavedLayersRenderer from "./map/SavedLayersRenderer";
 import MapNotesRenderer from "./map/MapNotesRenderer";
 
 import GarduModal from "./modals/GarduModal";
+import BoxAppModal from "./modals/BoxAppModal";
 import SchoorModal from "./modals/SchoorModal";
 import KonstruksiModal from "./modals/KonstruksiModal";
 import NoteModal, { type NoteDraftState } from "./modals/NoteModal";
 import SisipModal, { type NearbyBranchCandidate } from "./modals/SisipModal";
+import {
+  createDefaultOutletBaruConfig,
+  createDefaultRehabInletConfig,
+  inferBoxAppJenisFromKva,
+} from "../lib/rab/specialWorkRab";
 
 import SearchBar from "./sidebar/SearchBar";
 import ComponentPalette from "./sidebar/ComponentPalette";
@@ -223,11 +247,14 @@ function computeJtmTypeForIndex(layer: NetworkLayer, idx: number): string {
 type HistorySnapshot = {
   description: string;
   poles: [number,number][]; line: [number,number][];
-  gardus: Record<number,GarduConfig>; schoors: Record<number,SchoorConfig>;
+  gardus: Record<number,GarduConfig>;
+  boxApps: Record<number,BoxAppConfig>;
+  schoors: Record<number,SchoorConfig>;
   konstruksiOverrides: Record<number,string>;
   sisipPoles: Record<number,SisipPoleConfig>;
   savedLayers: NetworkLayer[]; junctions: JunctionInfo[];
   mapNotes: MapNote[];
+  standaloneBoxApps: StandaloneBoxApp[];
 };
 
 interface SisipModalRequest {
@@ -271,6 +298,7 @@ interface UnderbuildModalRequest {
   initialStatus?: "Perluasan" | "Existing";
   initialKonduktorJenis?: "AAAC" | "AAAC/S";
   initialUkuran?: number;
+  initialKabelTipe?: string;
   initialCircuits?: 1 | 2 | 3;
   initialOffsetSide?: number;
   initialLabel?: string;
@@ -346,6 +374,7 @@ function insertPoleIntoNetworkLayer(
     poles: newPoles,
     line: newLine,
     gardus: shiftRecordAfterInsert(layer.gardus, insertIdx),
+    boxApps: shiftRecordAfterInsert(layer.boxApps, insertIdx),
     schoors: shiftRecordAfterInsert(layer.schoors, insertIdx),
     konstruksiOverrides: shiftRecordAfterInsert(layer.konstruksiOverrides, insertIdx),
     sisipPoles: nextSisip,
@@ -463,6 +492,8 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
         if (data.groupNames) setGroupNames(data.groupNames);
         const loadedNotes: MapNote[] = Array.isArray(data.mapNotes) ? data.mapNotes : [];
         setMapNotes(loadedNotes);
+        const loadedStandaloneApps: StandaloneBoxApp[] = Array.isArray(data.standaloneBoxApps) ? data.standaloneBoxApps : [];
+        setStandaloneBoxApps(loadedStandaloneApps);
         
         // Cek apakah project memiliki data aset tersimpan
         const allPoles: [number, number][] = [];
@@ -481,7 +512,8 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
         const hasSavedAssets = allPoles.length > 0 || 
           Boolean(data.connections && data.connections.length > 0) || 
           Boolean(data.junctions && data.junctions.length > 0) ||
-          loadedNotes.length > 0;
+          loadedNotes.length > 0 ||
+          loadedStandaloneApps.length > 0;
 
         // API project baru memberi mapCenter default Kalimantan [-0.7893, 113.9213].
         // Jangan anggap koordinat default itu sebagai posisi kustom yang memblokir GPS lokasi user.
@@ -545,14 +577,14 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
   const [isEdited, setIsEdited] = useState(false);
 
   // ─── Edit modes ───────────────────────────────────────────────────────────
-  const [editMode, setEditMode] = useState<"insert" | "delete" | "gardu" | "schoor" | "konstruksi" | "note" | "underbuild" | null>(null);
+  const [editMode, setEditMode] = useState<"insert" | "delete" | "gardu" | "schoor" | "konstruksi" | "note" | "underbuild" | "box-app" | "outlet-baru" | "rehab-inlet" | null>(null);
   const [isUnderbuildMode, setIsUnderbuildMode] = useState(false);
   const [underbuildStartPole, setUnderbuildStartPole] = useState<{ layerId: number; poleIdx: number; label: string } | null>(null);
   const [underbuildModalReq, setUnderbuildModalReq] = useState<UnderbuildModalRequest | null>(null);
   const [underbuildNotif, setUnderbuildNotif] = useState<string | null>(null);
   const underbuildNotifTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // ─── Map notes (box catatan untuk pembaca gambar lain) ───────────────────
+  // ─── Map notes (box catatan & pekerjaan outlet/inlet) ────────────────────
   const [mapNotes, setMapNotes] = useState<MapNote[]>([]);
   const [showMapNotes, setShowMapNotes] = useState(true);
   const [noteModalDraft, setNoteModalDraft] = useState<NoteDraftState | null>(null);
@@ -560,7 +592,31 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
   // ─── Gardu state ──────────────────────────────────────────────────────────
   const [gardus, setGardus] = useState<Record<number, GarduConfig>>({});
   const [selectedGarduIdx, setSelectedGarduIdx] = useState<number | null>(null);
-  const [tempGardu, setTempGardu] = useState<GarduConfig>({ jenis: "Cantol", orientasi: "Horizontal", trafo: "100 kVA" });
+  const [savedGarduTarget, setSavedGarduTarget] = useState<{ layerId: number; poleIdx: number } | null>(null);
+  const [tempGardu, setTempGardu] = useState<GarduConfig>({ jenis: "Cantol", status: "Baru", orientasi: "Horizontal", trafo: "100 kVA" });
+
+  // ─── Box APP state ────────────────────────────────────────────────────────
+  const [boxApps, setBoxApps] = useState<Record<number, BoxAppConfig>>({});
+  const [standaloneBoxApps, setStandaloneBoxApps] = useState<StandaloneBoxApp[]>([]);
+  const [boxAppModalReq, setBoxAppModalReq] = useState<{
+    kind: "draft-pole" | "saved-pole" | "standalone";
+    layerId?: number;
+    poleIdx?: number;
+    standaloneId?: string;
+    lat?: number;
+    lng?: number;
+    targetLabel?: string;
+    poleMaterial?: string;
+    poleTinggi?: number;
+    poleKekuatan?: number;
+    hasExisting?: boolean;
+  } | null>(null);
+  const [tempBoxApp, setTempBoxApp] = useState<BoxAppConfig>({
+    jenisPengukuran: "Langsung MCCB 41.5 kVA",
+    kva: "41.5",
+    dudukan: "Tiang",
+    status: "Baru",
+  });
 
   // ─── Schoor state ─────────────────────────────────────────────────────────
   const [schoors, setSchoors] = useState<Record<number, SchoorConfig>>({});
@@ -588,6 +644,8 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
   const [paletteSchoorJenis, setPaletteSchoorJenis] = useState<SchoorConfig["jenis"]>("Treck");
   const [paletteGarduJenis, setPaletteGarduJenis] = useState<GarduConfig["jenis"]>("Cantol");
   const [paletteGarduTrafo, setPaletteGarduTrafo] = useState("100 kVA");
+  const [paletteGarduStatus, setPaletteGarduStatus] = useState<"Baru" | "Existing">("Baru");
+  const [paletteGarduNama, setPaletteGarduNama] = useState("");
   const [paletteGarduOrientasi, setPaletteGarduOrientasi] = useState<GarduConfig["orientasi"]>("Horizontal");
 
   // ─── Multi-layer state ────────────────────────────────────────────────────
@@ -657,12 +715,15 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
   const captureSnapshot = (description: string): HistorySnapshot => ({
     description,
     poles: [...poles], line: [...line],
-    gardus: { ...gardus }, schoors: { ...schoors },
+    gardus: { ...gardus },
+    boxApps: { ...boxApps },
+    schoors: { ...schoors },
     konstruksiOverrides: { ...konstruksiOverrides },
     sisipPoles: { ...sisipPoles },
-    savedLayers: savedLayers.map(l => ({ ...l, poles: [...l.poles], line: [...l.line], gardus: { ...l.gardus }, schoors: { ...l.schoors }, konstruksiOverrides: { ...(l.konstruksiOverrides ?? {}) }, sisipPoles: { ...(l.sisipPoles ?? {}) } })),
+    savedLayers: savedLayers.map(l => ({ ...l, poles: [...l.poles], line: [...l.line], gardus: { ...l.gardus }, boxApps: l.boxApps ? { ...l.boxApps } : undefined, schoors: { ...l.schoors }, konstruksiOverrides: { ...(l.konstruksiOverrides ?? {}) }, sisipPoles: { ...(l.sisipPoles ?? {}) } })),
     junctions: [...junctions],
     mapNotes: mapNotes.map(n => ({ ...n })),
+    standaloneBoxApps: standaloneBoxApps.map(b => ({ ...b, config: { ...b.config } })),
   });
   const commitHistory = (desc: string) => {
     setHistory(prev => [...prev, captureSnapshot(desc)].slice(-30));
@@ -670,11 +731,14 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
   };
   const restoreSnapshot = (snap: HistorySnapshot) => {
     setPoles(snap.poles); setLine(snap.line);
-    setGardus(snap.gardus); setSchoors(snap.schoors);
+    setGardus(snap.gardus);
+    setBoxApps(snap.boxApps || {});
+    setSchoors(snap.schoors);
     setKonstruksiOverrides(snap.konstruksiOverrides);
     setSisipPoles(snap.sisipPoles || {});
     setSavedLayers(snap.savedLayers); setJunctions(snap.junctions);
     setMapNotes(snap.mapNotes || []);
+    setStandaloneBoxApps(snap.standaloneBoxApps || []);
   };
   const handleUndo = () => {
     if (history.length === 0) return;
@@ -730,6 +794,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
   const [rabCategory, setRabCategory] = useState<"JTM" | "GARDU" | "JTR" | "AUTO">("AUTO");
   const [rabModalOpen, setRabModalOpen] = useState(false);
   const [kondukturUkuran, setKondukturUkuran] = useState(70);
+  const [kabelTipe, setKabelTipe] = useState<string | undefined>(undefined);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const sidebarToggleMountedRef = useRef(false);
 
@@ -897,13 +962,13 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
       return;
     }
     setTinggiTiang(prev => {
-      if (jenisJaringan === "SKUTR") return 9;
+      if (jenisJaringan === "SKUTR" || jenisJaringan === "SR") return 9;
       if (jenisJaringan === "SUTM Underbuild (3 Jaringan)") return prev < 13 ? 13 : prev;
       return prev === 9 ? 12 : prev;
     });
     // Saat switch dari kabel tanah (prev >= 100) ke mode tiang, reset ke default tiang
     setJarakGawang(prev => {
-      const isShort = jenisJaringan === "SKUTR" || jenisJaringan === "SKUTM";
+      const isShort = jenisJaringan === "SKUTR" || jenisJaringan === "SKUTM" || jenisJaringan === "SR";
       if (prev >= 100) return isShort ? 40 : 50;
       return isShort ? 40 : (prev === 40 ? 50 : prev);
     });
@@ -1083,8 +1148,30 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
   }, [offsettingGardu]);
 
   useEffect(() => {
-    if (selectedGarduIdx !== null) setTempGardu(gardus[selectedGarduIdx] || { jenis: "Cantol", orientasi: "Horizontal", trafo: "100 kVA" });
-  }, [selectedGarduIdx, gardus]);
+    if (selectedGarduIdx !== null) {
+      setTempGardu(
+        gardus[selectedGarduIdx] || {
+          jenis: paletteGarduJenis,
+          status: paletteGarduStatus,
+          namaGardu: paletteGarduNama || undefined,
+          orientasi: paletteGarduOrientasi,
+          trafo: paletteGarduTrafo,
+        }
+      );
+    } else if (savedGarduTarget !== null) {
+      const sl = savedLayers.find(l => l.id === savedGarduTarget.layerId);
+      const existingGrd = sl?.gardus?.[savedGarduTarget.poleIdx];
+      setTempGardu(
+        existingGrd || {
+          jenis: paletteGarduJenis,
+          status: paletteGarduStatus,
+          namaGardu: paletteGarduNama || undefined,
+          orientasi: paletteGarduOrientasi,
+          trafo: paletteGarduTrafo,
+        }
+      );
+    }
+  }, [selectedGarduIdx, savedGarduTarget, gardus, savedLayers]);
 
   useEffect(() => {
     if (selectedSchoorIdx !== null) setTempSchoor(schoors[selectedSchoorIdx] || effectiveSchoors[selectedSchoorIdx] || { jenis: "Treck" });
@@ -1623,6 +1710,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     commitHistory(`Hapus tiang #${idx + 1}`); setIsEdited(true);
     const np = [...poles]; np.splice(idx, 1); setPoles(np); setLine(np);
     setGardus(prev => shiftRecordAfterDelete(prev, idx));
+    setBoxApps(prev => shiftRecordAfterDelete(prev, idx));
     setSchoors(prev => shiftRecordAfterDelete(prev, idx));
     setKonstruksiOverrides(prev => shiftRecordAfterDelete(prev, idx));
     setSisipPoles(prev => shiftRecordAfterDelete(prev, idx));
@@ -1648,6 +1736,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
           poles: np,
           line: np,
           gardus: shiftRecordAfterDelete(l.gardus, poleIdx),
+          boxApps: shiftRecordAfterDelete(l.boxApps, poleIdx),
           schoors: shiftRecordAfterDelete(l.schoors, poleIdx),
           konstruksiOverrides: shiftRecordAfterDelete(l.konstruksiOverrides, poleIdx),
           sisipPoles: shiftRecordAfterDelete(l.sisipPoles, poleIdx),
@@ -1701,16 +1790,26 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
           poles: np,
           line: np,
           gardus: shiftRecordAfterDelete(l.gardus, poleIdx),
+          boxApps: shiftRecordAfterDelete(l.boxApps, poleIdx),
           schoors: shiftRecordAfterDelete(l.schoors, poleIdx),
           konstruksiOverrides: shiftRecordAfterDelete(l.konstruksiOverrides, poleIdx),
           sisipPoles: shiftRecordAfterDelete(l.sisipPoles, poleIdx),
         };
       } else if (mode === "gardu") {
         const current = l.gardus[poleIdx];
-        if (current && current.jenis === paletteGarduJenis && current.trafo === paletteGarduTrafo) {
+        if (current && current.jenis === paletteGarduJenis && current.trafo === paletteGarduTrafo && (current.status || "Baru") === paletteGarduStatus) {
           const ng = { ...l.gardus }; delete ng[poleIdx]; newL.gardus = ng;
         } else {
-          newL.gardus = { ...l.gardus, [poleIdx]: { jenis: paletteGarduJenis, trafo: paletteGarduTrafo, orientasi: "Horizontal" } };
+          newL.gardus = {
+            ...l.gardus,
+            [poleIdx]: {
+              jenis: paletteGarduJenis,
+              status: paletteGarduStatus,
+              ...(paletteGarduNama.trim() ? { namaGardu: paletteGarduNama.trim() } : {}),
+              trafo: paletteGarduTrafo,
+              orientasi: paletteGarduOrientasi || "Horizontal",
+            },
+          };
         }
       } else if (mode === "schoor") {
         const current = l.schoors[poleIdx];
@@ -2003,13 +2102,14 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
   const handleClear = () => {
     if (savedLayers.length > 0 && !window.confirm(`Reset semua? ${savedLayers.length} layer jaringan akan dihapus.`)) return;
     setHistory([]); setRedoStack([]); setStartPos(null); setEndPos(null); setPoles([]); setLine([]);
-    setRawRoute(null); setIsEdited(false); setGardus({}); setSchoors({});
+    setRawRoute(null); setIsEdited(false); setGardus({}); setBoxApps({}); setSchoors({});
     setMode(null); setEditMode(null); setAutoSchoor(false); setRoutingMode("jalan");
-    setSavedLayers([]); setLayerCounter(1); setActiveEditLayerId(null);
+    setSavedLayers([]); setLayerCounter(1); setActiveEditLayerId(null); setSavedGarduTarget(null);
     setSnapStart(null); setSnapEnd(null);
     setJunctions([]); setConnections([]);
     setSisipPoles({}); setSisipModalReq(null);
     setMapNotes([]); setNoteModalDraft(null);
+    setStandaloneBoxApps([]); setBoxAppModalReq(null);
   };
 
   // ─── Hapus layer + bersihkan junction & underbuild terkait ────────────────
@@ -2234,10 +2334,12 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     const draftLayer: NetworkLayer = {
       id, label, poles: [...poles], line: line.length >= 2 ? [...line] : [...poles],
       jenisJaringan, statusJaringan, offsetSide, jarakGawang, tinggiTiang, materialTiang,
-      kekuatanTiang, posisiTiang, konduktorJenis,
+      kekuatanTiang, posisiTiang, konduktorJenis, kabelTipe,
       rabCategory: (rabCategory === "AUTO" ? undefined : rabCategory) as any,
       kondukturUkuran,
-      gardus: { ...gardus }, schoors: { ...effectiveSchoors },
+      gardus: { ...gardus },
+      boxApps: Object.keys(boxApps).length > 0 ? { ...boxApps } : undefined,
+      schoors: { ...effectiveSchoors },
       konstruksiOverrides: { ...konstruksiOverrides },
       sisipPoles: { ...sisipPoles },
       autoSchoor, autoSchoorThreshold,
@@ -2322,7 +2424,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
       setStartPos(null); setEndPos(null); setSnapStart(null); setSnapEnd(null); setMode(null);
     }
     setPoles([]); setLine([]); setRawRoute(null); setIsEdited(false);
-    setGardus({}); setSchoors({}); setKonstruksiOverrides({}); setSisipPoles({}); setEditMode(null); setActiveEditLayerId(null);
+    setGardus({}); setBoxApps({}); setSchoors({}); setKonstruksiOverrides({}); setSisipPoles({}); setEditMode(null); setActiveEditLayerId(null); setSavedGarduTarget(null);
     setUnderbuildStartPole(null);
     setAutoSchoor(false); setRoutingMode("jalan"); setSaveName("");
   };
@@ -2368,6 +2470,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
             connections,
             groupNames,
             mapNotes,
+            standaloneBoxApps,
           },
           mapCenter: center,
           mapZoom: zoom,
@@ -2400,10 +2503,11 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     if (layer.kekuatanTiang) setKekuatanTiang(layer.kekuatanTiang);
     if (layer.posisiTiang) setPosisiTiang(layer.posisiTiang);
     if (layer.konduktorJenis) setKonduktorJenis(layer.konduktorJenis);
+    setKabelTipe(layer.kabelTipe);
     if (layer.rabCategory) setRabCategory(layer.rabCategory as any);
     else setRabCategory("AUTO");
     setKondukturUkuran(layer.kondukturUkuran ?? 70);
-    setGardus(layer.gardus); setSchoors(layer.schoors);
+    setGardus(layer.gardus); setBoxApps(layer.boxApps || {}); setSchoors(layer.schoors);
     setKonstruksiOverrides(layer.konstruksiOverrides ?? {});
     setSisipPoles(layer.sisipPoles ?? {});
     setAutoSchoor(layer.autoSchoor); setAutoSchoorThreshold(layer.autoSchoorThreshold);
@@ -2453,6 +2557,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     // ── Gabungkan poles & accessories ───────────────────────────────────────
     let mergedPoles: [number, number][] = [...ordered[0].poles];
     const mergedGardus: Record<number, GarduConfig> = { ...ordered[0].gardus };
+    const mergedBoxApps: Record<number, BoxAppConfig> = { ...(ordered[0].boxApps ?? {}) };
     const mergedSchoors: Record<number, SchoorConfig> = { ...ordered[0].schoors };
     const mergedKonstruksiOverrides: Record<number, string> = { ...(ordered[0].konstruksiOverrides ?? {}) };
     const mergedSisipPoles: Record<number, SisipPoleConfig> = { ...(ordered[0].sisipPoles ?? {}) };
@@ -2469,6 +2574,10 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
       for (const [k, v] of Object.entries(layer.gardus)) {
         const ki = Number(k);
         if (ki >= skip) mergedGardus[idxOffset + ki] = v;
+      }
+      for (const [k, v] of Object.entries(layer.boxApps ?? {})) {
+        const ki = Number(k);
+        if (ki >= skip) mergedBoxApps[idxOffset + ki] = v;
       }
       for (const [k, v] of Object.entries(layer.schoors)) {
         const ki = Number(k);
@@ -2493,7 +2602,9 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
       jenisJaringan: first.jenisJaringan, statusJaringan: first.statusJaringan,
       offsetSide: first.offsetSide, jarakGawang: first.jarakGawang,
       tinggiTiang: first.tinggiTiang, materialTiang: first.materialTiang,
-      gardus: mergedGardus, schoors: mergedSchoors,
+      gardus: mergedGardus,
+      boxApps: Object.keys(mergedBoxApps).length > 0 ? mergedBoxApps : undefined,
+      schoors: mergedSchoors,
       konstruksiOverrides: mergedKonstruksiOverrides,
       sisipPoles: mergedSisipPoles,
       autoSchoor: first.autoSchoor, autoSchoorThreshold: first.autoSchoorThreshold,
@@ -2515,7 +2626,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     setJenisJaringan(merged.jenisJaringan); setStatusJaringan(merged.statusJaringan);
     setOffsetSide(merged.offsetSide); setJarakGawang(merged.jarakGawang);
     setTinggiTiang(merged.tinggiTiang); setMaterialTiang(merged.materialTiang);
-    setGardus(merged.gardus); setSchoors(merged.schoors);
+    setGardus(merged.gardus); setBoxApps(merged.boxApps ?? {}); setSchoors(merged.schoors);
     setKonstruksiOverrides(merged.konstruksiOverrides ?? {});
     setSisipPoles(merged.sisipPoles ?? {});
     setAutoSchoor(merged.autoSchoor); setAutoSchoorThreshold(merged.autoSchoorThreshold);
@@ -2526,13 +2637,13 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
   }, [savedLayers, junctions]);
 
   // ─── Edit mode toggles ────────────────────────────────────────────────────
-  const toggleEditMode = (selectedMode: "insert" | "delete" | "gardu" | "schoor" | "konstruksi" | "note" | "underbuild") => {
+  const toggleEditMode = (selectedMode: "insert" | "delete" | "gardu" | "schoor" | "konstruksi" | "note" | "underbuild" | "box-app" | "outlet-baru" | "rehab-inlet") => {
     setMode(null);
     setConnectMode(false);
     setConnectFirst(null);
     setUnderbuildStartPole(null);
     setEditMode(editMode === selectedMode ? null : selectedMode);
-    setSelectedGarduIdx(null); setSelectedSchoorIdx(null); setSelectedKonstruksiIdx(null);
+    setSelectedGarduIdx(null); setSavedGarduTarget(null); setSelectedSchoorIdx(null); setSelectedKonstruksiIdx(null);
   };
 
   useEffect(() => {
@@ -2593,6 +2704,17 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
 
   const handleJenisJaringanChange = (nextJenis: string) => {
     setJenisJaringan(nextJenis);
+    if (nextJenis === "SR") {
+      setKabelTipe("NFA2X 2x10");
+      setKondukturUkuran(10);
+    } else if (nextJenis === "SKUTR") {
+      if (kabelTipe !== "NFA2X 4x10" && kabelTipe !== "NFA2X 4x16") {
+        setKabelTipe("NFA2X-T");
+        if (![10, 16, 35, 50, 70, 95].includes(kondukturUkuran)) setKondukturUkuran(70);
+      }
+    } else {
+      setKabelTipe(undefined);
+    }
     const nextIsKt = nextJenis === "SKTM" || nextJenis === "SKTR";
     if (nextIsKt && isUnderbuildMode) {
       setIsUnderbuildMode(false);
@@ -2688,6 +2810,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
       initialStatus: (ubLayer.statusJaringan || "").toLowerCase().includes("exist") ? "Existing" : "Perluasan",
       initialKonduktorJenis: ubLayer.konduktorJenis ?? "AAAC/S",
       initialUkuran: ubLayer.kondukturUkuran || 70,
+      initialKabelTipe: ubLayer.kabelTipe,
       initialCircuits: (ubLayer.underbuildHost?.circuits ?? 1) as 1 | 2 | 3,
       initialOffsetSide: ubLayer.offsetSide ?? 4,
       initialLabel: ubLayer.label,
@@ -2713,6 +2836,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
               statusJaringan: data.statusJaringan,
               kondukturJenis: data.kondukturJenis,
               kondukturUkuran: data.kondukturUkuran,
+              kabelTipe: data.kabelTipe,
               offsetSide: data.offsetSide,
               underbuildHost: l.underbuildHost
                 ? { ...l.underbuildHost, startPoleIdx: data.startPoleIdx, endPoleIdx: data.endPoleIdx, circuits: data.circuits }
@@ -2754,6 +2878,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
       statusJaringan: data.statusJaringan,
       kondukturJenis: data.kondukturJenis,
       kondukturUkuran: data.kondukturUkuran,
+      kabelTipe: data.kabelTipe,
       circuits: data.circuits,
       offsetSide: data.offsetSide,
       label: data.label,
@@ -2767,57 +2892,228 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     setEditMode(null);
   };
 
-  // ─── Handlers untuk Mode Catatan ──────────────────────────────────────────
+  // ─── Handlers untuk Mode Catatan & Pekerjaan Khusus (Outlet/Inlet) ────────
   const openNewNoteAt = useCallback((
     lat: number,
     lng: number,
     targetLabel = "Titik Peta",
-    rawClickLatLng?: [number, number]
+    rawClickLatLng?: [number, number],
+    initialWorkType: MapNoteWorkType = "note",
+    garduName?: string
   ) => {
     mapRef.current?.closePopup();
+    const workMeta = getMapNoteWorkMeta(initialWorkType);
     setNoteModalDraft({
       lat,
       lng,
       rawClickLatLng,
       targetLabel,
       text: "",
-      color: "amber",
+      color: workMeta.defaultColor,
+      workType: initialWorkType,
+      outletBaru: initialWorkType === "outlet-baru" ? createDefaultOutletBaruConfig(garduName) : undefined,
+      rehabInlet: initialWorkType === "rehab-inlet" ? createDefaultRehabInletConfig(garduName) : undefined,
       offsetX: DEFAULT_NOTE_OFFSET.offsetX,
       offsetY: DEFAULT_NOTE_OFFSET.offsetY,
     });
   }, []);
 
-  const handleMapClickForNote = (latlng: { lat: number; lng: number }) => {
-    // Cari tiang terdekat dalam radius 10m agar catatan mudah tertaut ke titik tiang
+  const findNearestPoleOrGardu = useCallback((latlng: { lat: number; lng: number }, maxDistM = 15) => {
     let nearestDist = Infinity;
-    let nearestHit: { lat: number; lng: number; label: string } | null = null;
+    let nearestHit: { lat: number; lng: number; label: string; garduName?: string } | null = null;
 
     for (let i = 0; i < poles.length; i++) {
       const p = poles[i];
       const d = haversineMeters(latlng.lat, latlng.lng, p[0], p[1]);
-      if (d <= 10 && d < nearestDist) {
+      if (d <= maxDistM && d < nearestDist) {
         nearestDist = d;
-        const lbl = i === poles.length - 1 ? "Tiang Akhir (N)" : `Draft · Tiang #${i + 1}`;
-        nearestHit = { lat: p[0], lng: p[1], label: lbl };
+        const g = gardus[i];
+        const gLabel = g?.namaGardu ? `${g.namaGardu} · ` : "";
+        const lbl = `${gLabel}${i === poles.length - 1 ? "Tiang Akhir (N)" : `Draft · Tiang #${i + 1}`}`;
+        nearestHit = { lat: p[0], lng: p[1], label: lbl, garduName: g?.namaGardu };
       }
     }
     for (const layer of savedLayers) {
       for (let i = 0; i < layer.poles.length; i++) {
         const p = layer.poles[i];
         const d = haversineMeters(latlng.lat, latlng.lng, p[0], p[1]);
-        if (d <= 10 && d < nearestDist) {
+        if (d <= maxDistM && d < nearestDist) {
           nearestDist = d;
-          nearestHit = { lat: p[0], lng: p[1], label: `${layer.label} · Tiang #${i + 1}` };
+          const g = layer.gardus?.[i];
+          const gLabel = g?.namaGardu ? `${g.namaGardu} · ` : "";
+          nearestHit = { lat: p[0], lng: p[1], label: `${gLabel}${layer.label} · Tiang #${i + 1}`, garduName: g?.namaGardu };
         }
       }
     }
+    return nearestHit;
+  }, [poles, gardus, savedLayers]);
 
+  const handleMapClickForNote = (latlng: { lat: number; lng: number }) => {
+    const nearestHit = findNearestPoleOrGardu(latlng, 10);
     if (nearestHit) {
-      openNewNoteAt(nearestHit.lat, nearestHit.lng, nearestHit.label, [latlng.lat, latlng.lng]);
+      openNewNoteAt(nearestHit.lat, nearestHit.lng, nearestHit.label, [latlng.lat, latlng.lng], "note");
     } else {
-      openNewNoteAt(latlng.lat, latlng.lng, "Titik Peta");
+      openNewNoteAt(latlng.lat, latlng.lng, "Titik Peta", undefined, "note");
     }
   };
+
+  const handleMapClickForSpecialWork = (workType: "outlet-baru" | "rehab-inlet", latlng: { lat: number; lng: number }) => {
+    const nearestHit = findNearestPoleOrGardu(latlng, 15);
+    if (nearestHit) {
+      openNewNoteAt(nearestHit.lat, nearestHit.lng, nearestHit.label, [latlng.lat, latlng.lng], workType, nearestHit.garduName);
+    } else {
+      openNewNoteAt(latlng.lat, latlng.lng, workType === "outlet-baru" ? "Outlet Baru" : "Rehab Inlet", undefined, workType);
+    }
+  };
+
+  const handleMapClickForBoxApp = (latlng: { lat: number; lng: number }) => {
+    mapRef.current?.closePopup();
+    setTempBoxApp({
+      jenisPengukuran: "Langsung MCCB 41.5 kVA",
+      kva: "41.5",
+      dudukan: "Tembok",
+      status: "Baru",
+      label: "",
+    });
+    setBoxAppModalReq({
+      kind: "standalone",
+      lat: latlng.lat,
+      lng: latlng.lng,
+      targetLabel: "Box APP Tembok / Mandiri",
+      hasExisting: false,
+    });
+  };
+
+  const openBoxAppForPole = useCallback((layerId: number, poleIdx: number) => {
+    mapRef.current?.closePopup();
+    const isDraftTarget =
+      poles.length > 0 && (layerId === ACTIVE_LAYER_ID || (activeEditLayerId !== null && layerId === activeEditLayerId));
+    if (isDraftTarget) {
+      const sisip = sisipPoles[poleIdx];
+      const existing = boxApps[poleIdx];
+      setTempBoxApp(
+        existing || {
+          jenisPengukuran: "Langsung MCCB 41.5 kVA",
+          kva: "41.5",
+          dudukan: "Tiang",
+          status: "Baru",
+        }
+      );
+      setBoxAppModalReq({
+        kind: "draft-pole",
+        poleIdx,
+        targetLabel: `Draft · Tiang #${poleIdx + 1}`,
+        poleMaterial: sisip?.material || materialTiang,
+        poleTinggi: sisip?.tinggi || tinggiTiang,
+        poleKekuatan: sisip?.kekuatan || kekuatanTiang,
+        hasExisting: Boolean(existing),
+      });
+      return;
+    }
+
+    const layer = savedLayers.find(l => l.id === layerId);
+    if (!layer) return;
+    const sisip = layer.sisipPoles?.[poleIdx];
+    const existing = layer.boxApps?.[poleIdx];
+    setTempBoxApp(
+      existing || {
+        jenisPengukuran: "Langsung MCCB 41.5 kVA",
+        kva: "41.5",
+        dudukan: "Tiang",
+        status: "Baru",
+      }
+    );
+    setBoxAppModalReq({
+      kind: "saved-pole",
+      layerId,
+      poleIdx,
+      targetLabel: `${layer.label} · Tiang #${poleIdx + 1}`,
+      poleMaterial: sisip?.material || layer.materialTiang,
+      poleTinggi: sisip?.tinggi || layer.tinggiTiang,
+      poleKekuatan: sisip?.kekuatan || layer.kekuatanTiang,
+      hasExisting: Boolean(existing),
+    });
+  }, [poles.length, activeEditLayerId, sisipPoles, boxApps, materialTiang, tinggiTiang, kekuatanTiang, savedLayers]);
+
+  const openEditStandaloneBoxApp = (app: StandaloneBoxApp) => {
+    mapRef.current?.closePopup();
+    const cfg = app.config || {};
+    setTempBoxApp({
+      ...cfg,
+      jenisPengukuran: cfg.jenisPengukuran || inferBoxAppJenisFromKva(cfg.kva),
+      kva: cfg.kva || "41.5",
+      dudukan: cfg.dudukan || "Tembok",
+      status: cfg.status || "Baru",
+    });
+    setBoxAppModalReq({
+      kind: "standalone",
+      standaloneId: app.id,
+      lat: app.lat,
+      lng: app.lng,
+      targetLabel: cfg.label || "Box APP Tembok / Mandiri",
+      hasExisting: true,
+    });
+  };
+
+  const saveBoxApp = () => {
+    if (!boxAppModalReq) return;
+    if (boxAppModalReq.kind === "draft-pole" && boxAppModalReq.poleIdx !== undefined) {
+      commitHistory(`Simpan Box APP Tiang #${boxAppModalReq.poleIdx + 1}`);
+      setBoxApps(prev => ({ ...prev, [boxAppModalReq.poleIdx!]: tempBoxApp }));
+    } else if (boxAppModalReq.kind === "saved-pole" && boxAppModalReq.layerId !== undefined && boxAppModalReq.poleIdx !== undefined) {
+      commitHistory(`Simpan Box APP Tiang tersimpan`);
+      setSavedLayers(prev => prev.map(l => {
+        if (l.id !== boxAppModalReq.layerId) return l;
+        return {
+          ...l,
+          boxApps: { ...(l.boxApps || {}), [boxAppModalReq.poleIdx!]: tempBoxApp },
+        };
+      }));
+    } else if (boxAppModalReq.kind === "standalone") {
+      if (boxAppModalReq.standaloneId) {
+        commitHistory("Edit Box APP Tembok");
+        setStandaloneBoxApps(prev => prev.map(b => b.id === boxAppModalReq.standaloneId ? { ...b, config: tempBoxApp } : b));
+      } else if (boxAppModalReq.lat !== undefined && boxAppModalReq.lng !== undefined) {
+        commitHistory("Tambah Box APP Tembok");
+        setStandaloneBoxApps(prev => [
+          ...prev,
+          {
+            id: `boxapp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            lat: boxAppModalReq.lat!,
+            lng: boxAppModalReq.lng!,
+            config: { ...tempBoxApp, dudukan: tempBoxApp.dudukan || "Tembok" },
+          },
+        ]);
+      }
+    }
+    setBoxAppModalReq(null);
+  };
+
+  const removeBoxApp = () => {
+    if (!boxAppModalReq) return;
+    if (boxAppModalReq.kind === "draft-pole" && boxAppModalReq.poleIdx !== undefined) {
+      commitHistory("Hapus Box APP");
+      setBoxApps(prev => { const next = { ...prev }; delete next[boxAppModalReq.poleIdx!]; return next; });
+    } else if (boxAppModalReq.kind === "saved-pole" && boxAppModalReq.layerId !== undefined && boxAppModalReq.poleIdx !== undefined) {
+      commitHistory("Hapus Box APP tersimpan");
+      setSavedLayers(prev => prev.map(l => {
+        if (l.id !== boxAppModalReq.layerId || !l.boxApps) return l;
+        const nb = { ...l.boxApps };
+        delete nb[boxAppModalReq.poleIdx!];
+        return { ...l, boxApps: nb };
+      }));
+    } else if (boxAppModalReq.kind === "standalone" && boxAppModalReq.standaloneId) {
+      commitHistory("Hapus Box APP Tembok");
+      setStandaloneBoxApps(prev => prev.filter(b => b.id !== boxAppModalReq.standaloneId));
+    }
+    setBoxAppModalReq(null);
+  };
+
+  const openEditSavedGardu = useCallback((layerId: number, poleIdx: number) => {
+    mapRef.current?.closePopup();
+    setSelectedGarduIdx(null);
+    setSavedGarduTarget({ layerId, poleIdx });
+  }, []);
 
   const openEditNote = (noteId: string) => {
     const found = mapNotes.find(n => n.id === noteId);
@@ -2829,6 +3125,9 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
       targetLabel: found.targetLabel,
       text: found.text,
       color: found.color || "amber",
+      workType: found.workType || "note",
+      outletBaru: found.outletBaru,
+      rehabInlet: found.rehabInlet,
       offsetX: found.offsetX ?? DEFAULT_NOTE_OFFSET.offsetX,
       offsetY: found.offsetY ?? DEFAULT_NOTE_OFFSET.offsetY,
     });
@@ -2841,6 +3140,9 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     targetLabel?: string;
     text: string;
     color: MapNoteColor;
+    workType: MapNoteWorkType;
+    outletBaru?: OutletBaruRabConfig;
+    rehabInlet?: RehabInletRabConfig;
     offsetX: number;
     offsetY: number;
   }) => {
@@ -2854,12 +3156,15 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
         targetLabel: payload.targetLabel,
         text: payload.text,
         color: payload.color,
+        workType: payload.workType,
+        outletBaru: payload.outletBaru,
+        rehabInlet: payload.rehabInlet,
         offsetX: payload.offsetX,
         offsetY: payload.offsetY,
         updatedAt: now,
       } : n));
     } else {
-      commitHistory("Tambah catatan gambar");
+      commitHistory(payload.workType === "outlet-baru" ? "Tambah Outlet Baru" : payload.workType === "rehab-inlet" ? "Tambah Rehab Inlet" : "Tambah catatan gambar");
       const newNote: MapNote = {
         id: `note_${now}_${Math.random().toString(36).slice(2, 7)}`,
         lat: payload.lat,
@@ -2867,6 +3172,9 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
         targetLabel: payload.targetLabel,
         text: payload.text,
         color: payload.color,
+        workType: payload.workType,
+        outletBaru: payload.outletBaru,
+        rehabInlet: payload.rehabInlet,
         offsetX: payload.offsetX,
         offsetY: payload.offsetY,
         author: session?.user?.name || undefined,
@@ -2927,10 +3235,37 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
   };
 
   const saveGardu = () => {
-    if (selectedGarduIdx !== null) { commitHistory(`Pasang gardu ${tempGardu.jenis}`); setGardus(prev => ({ ...prev, [selectedGarduIdx]: tempGardu })); setSelectedGarduIdx(null); }
+    if (selectedGarduIdx !== null) {
+      commitHistory(`Simpan gardu ${tempGardu.jenis}`);
+      setGardus(prev => ({ ...prev, [selectedGarduIdx]: tempGardu }));
+      setSelectedGarduIdx(null);
+    } else if (savedGarduTarget !== null) {
+      commitHistory(`Update gardu tersimpan (${tempGardu.jenis})`);
+      setSavedLayers(prev => prev.map(l => {
+        if (l.id !== savedGarduTarget.layerId) return l;
+        return {
+          ...l,
+          gardus: { ...(l.gardus || {}), [savedGarduTarget.poleIdx]: tempGardu },
+        };
+      }));
+      setSavedGarduTarget(null);
+    }
   };
   const removeGardu = () => {
-    if (selectedGarduIdx !== null) { commitHistory("Hapus gardu"); const ng = { ...gardus }; delete ng[selectedGarduIdx]; setGardus(ng); setSelectedGarduIdx(null); }
+    if (selectedGarduIdx !== null) {
+      commitHistory("Hapus gardu");
+      const ng = { ...gardus }; delete ng[selectedGarduIdx]; setGardus(ng);
+      setSelectedGarduIdx(null);
+    } else if (savedGarduTarget !== null) {
+      commitHistory("Hapus gardu tersimpan");
+      setSavedLayers(prev => prev.map(l => {
+        if (l.id !== savedGarduTarget.layerId) return l;
+        const ng = { ...(l.gardus || {}) };
+        delete ng[savedGarduTarget.poleIdx];
+        return { ...l, gardus: ng };
+      }));
+      setSavedGarduTarget(null);
+    }
   };
   const saveSchoor = () => {
     if (selectedSchoorIdx !== null) {
@@ -2994,9 +3329,11 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     const sisipCfg = sisipPoles[idx];
     const allowJtm = poleSupportsJtm(jenisJaringan, sisipCfg);
     const hasJtrOnPole =
-      jenisJaringan.includes("SKUTR") ||
-      jenisJaringan.includes("Underbuild") ||
-      Boolean(sisipCfg && !allowJtm && (jenisJaringan.includes("SUTM") || jenisJaringan === "SKUTM"));
+      jenisJaringan !== "SR" && (
+        jenisJaringan.includes("SKUTR") ||
+        jenisJaringan.includes("Underbuild") ||
+        Boolean(sisipCfg && !allowJtm && (jenisJaringan.includes("SUTM") || jenisJaringan === "SKUTM"))
+      );
 
     let jtrTypeShort = ""; let jtrTypeLong = "";
     if (hasJtrOnPole) {
@@ -3130,8 +3467,10 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
         kekuatanTiang,
         posisiTiang,
         konduktorJenis,
+        kabelTipe,
         rabCategory: (rabCategory === "AUTO" ? undefined : rabCategory) as any,
         gardus,
+        boxApps: Object.keys(boxApps).length > 0 ? boxApps : undefined,
         schoors: effectiveSchoors,
         konstruksiOverrides,
         kondukturUkuran,
@@ -3149,6 +3488,8 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
         draftLayer,
         junctions: junctions || [],
         connections: connections || [],
+        mapNotes: mapNotes || [],
+        standaloneBoxApps: standaloneBoxApps || [],
         roads: buildCombinedMapRoads(allLayersForRoads, fetchedOsmRoads),
         updatedAt: Date.now(),
       };
@@ -3159,8 +3500,8 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
   }, [
     projectId, projectName, savedLayers, poles, line, jenisJaringan, statusJaringan,
     offsetSide, jarakGawang, tinggiTiang, materialTiang, kekuatanTiang, posisiTiang,
-    konduktorJenis, rabCategory, gardus, effectiveSchoors, konstruksiOverrides, kondukturUkuran,
-    poleData, junctions, connections, fetchedOsmRoads,
+    konduktorJenis, kabelTipe, rabCategory, gardus, boxApps, effectiveSchoors, konstruksiOverrides, kondukturUkuran,
+    poleData, junctions, connections, mapNotes, standaloneBoxApps, fetchedOsmRoads,
   ]);
 
   // ─── Line color / style ───────────────────────────────────────────────────
@@ -3176,6 +3517,9 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     lineColor = "blue";
   } else if (jenisJaringan === "SKUTR" && statusJaringan === "Perluasan") {
     lineColor = "blue"; isDashed = true;
+  } else if (jenisJaringan === "SR") {
+    lineColor = statusJaringan === "Existing" ? "black" : "#0891b2";
+    isDashed = true;
   } else if (jenisJaringan === "SUTM + SKUTR" && statusJaringan === "Existing") {
     lineColor = "black"; lineColor2 = "black"; isDashed2 = true;
   } else if (jenisJaringan === "SUTM + SKUTR" && statusJaringan === "Perluasan") {
@@ -3234,9 +3578,11 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
 
   // ─── Kalkulasi RAB Otomatis (PLN UP3 Kupang KHS 2026) ─────────────────────
   const rabSummary = useMemo(() => {
-    if (poles.length === 0 && savedLayers.length === 0) {
+    if (poles.length === 0 && savedLayers.length === 0 && mapNotes.length === 0 && standaloneBoxApps.length === 0) {
       return {
         items: [],
+        bongkarItems: [],
+        perbaikanItems: [],
         warnings: [],
         totalJtmItems: 0,
         totalGarduItems: 0,
@@ -3249,7 +3595,10 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
         subtotalJtm: 0,
         subtotalGardu: 0,
         subtotalJtr: 0,
+        subtotalBongkar: 0,
+        subtotalPerbaikan: 0,
         grandTotal: 0,
+        grandTotalWithBongkarPerbaikan: 0,
         totalItemsWithPrice: 0,
         totalItemsMissingPrice: 0,
       };
@@ -3324,8 +3673,10 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
       kekuatanTiang,
       posisiTiang,
       konduktorJenis,
+      kabelTipe,
       rabCategory: (rabCategory === "AUTO" ? undefined : rabCategory) as any,
       gardus,
+      boxApps,
       schoors: effectiveSchoors,
       konstruksiOverrides,
       sisipPoles,
@@ -3363,8 +3714,10 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
           kekuatanTiang: l.kekuatanTiang,
           posisiTiang: l.posisiTiang,
           konduktorJenis: l.konduktorJenis,
+          kabelTipe: l.kabelTipe,
           rabCategory: l.rabCategory,
           gardus: l.gardus,
+          boxApps: l.boxApps,
           schoors: l.schoors,
           konstruksiOverrides: l.konstruksiOverrides,
           sisipPoles: l.sisipPoles,
@@ -3377,12 +3730,19 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
       }),
     ];
 
-    return calculateRabVolumes(layersForRab);
+    return calculateRabVolumes(layersForRab, {
+      includeCommissioning: true,
+      includeTestingDocs: true,
+      defaultIsolator: "Porcelin",
+      mapNotes,
+      standaloneBoxApps,
+    });
   }, [
     poles, line, jenisJaringan, statusJaringan, offsetSide, jarakGawang,
-    tinggiTiang, materialTiang, kekuatanTiang, posisiTiang, konduktorJenis, rabCategory,
-    gardus, effectiveSchoors, konstruksiOverrides, sisipPoles, kondukturUkuran, poleData, savedLayers,
+    tinggiTiang, materialTiang, kekuatanTiang, posisiTiang, konduktorJenis, kabelTipe, rabCategory,
+    gardus, boxApps, effectiveSchoors, konstruksiOverrides, sisipPoles, kondukturUkuran, poleData, savedLayers,
     junctions, activeTargetLayerId, saveName, snapStart, snapEnd, startPos, endPos,
+    mapNotes, standaloneBoxApps,
   ]);
 
   // ─── Render ───────────────────────────────────────────────────────────────
@@ -3390,7 +3750,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     <div className="flex h-screen w-full font-sans text-gray-800 overflow-hidden">
 
       {/* MAP AREA */}
-      <div className={`flex-1 min-w-0 relative z-0 ${editMode === "insert" || editMode === "note" || editMode === "underbuild" ? "cursor-crosshair" : ""}`}>
+      <div className={`flex-1 min-w-0 relative z-0 ${editMode === "insert" || editMode === "note" || editMode === "underbuild" || editMode === "box-app" || editMode === "outlet-baru" || editMode === "rehab-inlet" ? "cursor-crosshair" : ""}`}>
 
         {/* ─── Indikator mode sambung aktif (Tugas 1) ─────────────────────── */}
         {/* Banner mengambang di bawah search bar saat user sedang memilih titik koneksi */}
@@ -3448,6 +3808,33 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
               type="button"
               onClick={() => { setUnderbuildStartPole(null); setEditMode(null); }}
               className="px-2.5 py-0.5 rounded-full bg-white text-blue-800 hover:bg-blue-50 text-[11px] font-extrabold cursor-pointer"
+            >
+              Selesai
+            </button>
+          </div>
+        )}
+
+        {(editMode === "box-app" || editMode === "outlet-baru" || editMode === "rehab-inlet") && !connectMode && (
+          <div
+            className={`absolute top-20 left-1/2 -translate-x-1/2 z-[1001] text-white pl-4 pr-2 py-1.5 rounded-full shadow-lg border font-bold text-xs flex items-center gap-2.5 ${
+              editMode === "outlet-baru"
+                ? "bg-emerald-600 border-emerald-400"
+                : editMode === "rehab-inlet"
+                ? "bg-sky-600 border-sky-400"
+                : "bg-blue-600 border-blue-400"
+            }`}
+          >
+            <span>
+              {editMode === "box-app"
+                ? "📦 Mode Box APP Aktif — Klik tiang untuk APP Tiang, atau klik peta/bangunan untuk APP Tembok"
+                : editMode === "outlet-baru"
+                ? "⚡ Mode Outlet Baru — Klik gardu atau tiang untuk menambah Outlet/Jurusan Baru (+RAB)"
+                : "🔧 Mode Rehab Inlet — Klik gardu atau tiang untuk menambah Rehab Inlet (+RAB)"}
+            </span>
+            <button
+              type="button"
+              onClick={() => setEditMode(null)}
+              className="px-2.5 py-0.5 rounded-full bg-white text-slate-800 hover:bg-slate-100 text-[11px] font-extrabold cursor-pointer"
             >
               Selesai
             </button>
@@ -3562,7 +3949,16 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
             </LayersControl.BaseLayer>
           </LayersControl>
 
-          <MapClickHandler mode={mode} setMode={setMode} editMode={editMode} handleMapClickForInsert={handleMapClickForInsert} handleMapClickForNote={handleMapClickForNote} onSnapClick={handleSnapClick} />
+          <MapClickHandler
+            mode={mode}
+            setMode={setMode}
+            editMode={editMode}
+            handleMapClickForInsert={handleMapClickForInsert}
+            handleMapClickForNote={handleMapClickForNote}
+            handleMapClickForBoxApp={handleMapClickForBoxApp}
+            handleMapClickForSpecialWork={handleMapClickForSpecialWork}
+            onSnapClick={handleSnapClick}
+          />
           <MapFlyTo target={flyTarget} zoom={flyZoom} />
 
           {/* ─── Marker Posisi GPS Pengguna Saat Ini ─── */}
@@ -3667,7 +4063,10 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
             onPoleEdit={handleSavedPoleEdit}
             onEditKonstruksi={(layerId, poleIdx) => setSelectedKonstruksiSaved({ layerId, poleIdx })}
             onUpdateGarduConfig={handleUpdateGarduConfig}
+            onEditSavedGardu={openEditSavedGardu}
+            onOpenBoxAppForPole={openBoxAppForPole}
             onAddNoteAt={(lat, lng, targetLabel) => openNewNoteAt(lat, lng, targetLabel)}
+            onAddSpecialWorkAt={(workType, lat, lng, targetLabel) => openNewNoteAt(lat, lng, targetLabel, undefined, workType)}
             onPoleDragEndWithSnap={handleSavedPoleDragEnd}
             onEditSisipPole={handleEditSisipPole}
             onDeleteSavedPole={handleDeleteSavedPole}
@@ -3686,6 +4085,48 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
             onDragNoteOffset={handleDragNoteOffset}
             onMoveNoteAnchor={handleMoveNoteAnchor}
           />
+
+          {/* ─── Box APP Mandiri / Tembok di Peta ───────────────────────── */}
+          {standaloneBoxApps.map((app) => {
+            const cfg = app.config || {};
+            const isEx = cfg.status === "Existing";
+            const borderC = isEx ? "#334155" : SPARK_ASSET_COLORS.BOX_APP.border;
+            const bgC = isEx ? "#e2e8f0" : SPARK_ASSET_COLORS.BOX_APP.bg;
+            const textC = isEx ? "#0f172a" : SPARK_ASSET_COLORS.BOX_APP.text;
+            const labelTxt = cfg.label || `${cfg.kva || "41.5"} kVA`;
+            const icon = L.divIcon({
+              className: "spark-note-interactive bg-transparent border-0",
+              html: `<div style="position:relative;display:flex;flex-direction:column;align-items:center;">
+                <div style="width:24px;height:20px;background:${bgC};border:2px solid ${borderC};border-radius:4px;box-shadow:0 2px 6px rgba(0,0,0,0.4);display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;">
+                  <div style="width:15px;height:4px;background:${isEx ? "#94a3b8" : SPARK_ASSET_COLORS.BOX_APP.accent};border-radius:1px;margin-bottom:1px;"></div>
+                  <span style="font-size:7px;font-weight:900;line-height:1;color:${textC};font-family:sans-serif;">APP</span>
+                </div>
+                <div style="margin-top:2px;font-size:9.5px;font-weight:900;color:${borderC};white-space:nowrap;text-shadow:-1px -1px 0 #fff,1px -1px 0 #fff,-1px 1px 0 #fff,1px 1px 0 #fff;pointer-events:none;">📦 ${labelTxt}</div>
+              </div>`,
+              iconSize: [24, 20],
+              iconAnchor: [12, 10],
+            });
+            return (
+              <Marker
+                key={app.id}
+                position={[app.lat, app.lng]}
+                icon={icon}
+                draggable={editMode === null || editMode === "box-app"}
+                zIndexOffset={650}
+                eventHandlers={{
+                  click: (e) => {
+                    L.DomEvent.stopPropagation(e.originalEvent);
+                    openEditStandaloneBoxApp(app);
+                  },
+                  dragend: (e) => {
+                    const ll = e.target.getLatLng();
+                    commitHistory("Geser posisi Box APP Tembok");
+                    setStandaloneBoxApps(prev => prev.map(b => b.id === app.id ? { ...b, lat: ll.lat, lng: ll.lng } : b));
+                  },
+                }}
+              />
+            );
+          })}
 
           {/* Active network lines */}
           {line.length > 0 && (
@@ -3746,6 +4187,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
 
             const pData = poleData[idx];
             const gardu = gardus[idx];
+            const boxApp = boxApps[idx];
             const schoor = effectiveSchoors[idx];
             const isAutoSchoor = schoor && !schoors[idx];
 
@@ -3792,17 +4234,32 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
             else if (jenisJaringan === "SKUTM") mapLabelHtml = pData.skutmTypeShort || "";
             else if (pData.jtmTypeShort && pData.jtrTypeShort) mapLabelHtml = `${pData.jtmTypeShort}<br/>${pData.jtrTypeShort}`;
             else mapLabelHtml = `${pData.jtmTypeShort || pData.jtrTypeShort}`;
-            if (gardu) mapLabelHtml += `<br/><span style="color:#7e22ce; font-size:10px;">Gardu ${gardu.jenis}<br/>${gardu.trafo}</span>`;
+            if (gardu) {
+              const isGrdEx = gardu.status === "Existing";
+              const isGrdUp = Boolean(gardu.uprating?.enabled);
+              const gClr = isGrdUp ? "#0284c7" : isGrdEx ? "#334155" : "#7e22ce";
+              const gName = gardu.namaGardu ? `<b>${gardu.namaGardu}</b> · ` : "";
+              const gStatus = isGrdUp ? "UPRATING" : isGrdEx ? "Eksisting" : "";
+              const gCap = isGrdUp && gardu.uprating
+                ? `${gardu.uprating.trafoLama}→${gardu.uprating.trafoBaru}`
+                : gardu.trafo;
+              mapLabelHtml += `<br/><span style="color:${gClr}; font-size:10px;">${gName}Gardu ${gardu.jenis}${gStatus ? ` (${gStatus})` : ""}<br/>${gCap}</span>`;
+            }
+            if (boxApp) {
+              const appLbl = boxApp.label || `APP ${boxApp.kva || "41.5"} kVA`;
+              mapLabelHtml += `<br/><span style="color:${boxApp.status === "Existing" ? "#334155" : "#1d4ed8"}; font-size:9.5px; font-weight:800;">📦 ${appLbl}</span>`;
+            }
             if (activeSisipCfg) {
               const sTag = `<span style="display:inline-block;margin-top:1px;background:#eef2ff;color:#4338ca;border:1px solid #c7d2fe;border-radius:3px;padding:0 3px;font-size:8px;font-weight:800;">SISIP ${activeSisipCfg.tinggi}m</span>`;
               mapLabelHtml = mapLabelHtml ? `${mapLabelHtml}<br/>${sTag}` : sTag;
             }
 
-            // Gardu SVG
+            // Gardu & Box APP SVG
             let visualGarduHtml = "";
             if (gardu) {
               visualGarduHtml = buildGarduSvg(gardu, poleSize, currentPoleBorder, activePoleStyle.isLast);
             }
+            const visualBoxAppHtml = boxApp ? buildBoxAppSvg(boxApp, poleSize) : "";
 
             // Schoor SVG
             let visualSchoorHtml = "";
@@ -3841,6 +4298,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                 <div style="position: relative; width: ${poleSize}px; height: ${poleSize}px; z-index: 500; cursor: ${editMode === "underbuild" ? "pointer" : "grab"};">
                   ${ubDraftRingHtml}
                   ${visualGarduHtml}
+                  ${visualBoxAppHtml}
                   ${visualSchoorHtml}
                   ${(isKabelTanah || isSkutmTerminasi) ? (() => {
                     const isTerminasi = isSkutmTerminasi || idx === 0 || idx === poles.length - 1;
@@ -3930,7 +4388,24 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                       if (editMode === "delete") handleDeletePole(idx);
                       else if (editMode === "gardu") {
                         if (gardus[idx]) setSelectedGarduIdx(idx);
-                        else { commitHistory(`Pasang gardu ${paletteGarduJenis}`); setGardus(prev => ({ ...prev, [idx]: { jenis: paletteGarduJenis, orientasi: paletteGarduOrientasi, trafo: paletteGarduTrafo } })); }
+                        else {
+                          commitHistory(`Pasang gardu ${paletteGarduJenis}`);
+                          setGardus(prev => ({
+                            ...prev,
+                            [idx]: {
+                              jenis: paletteGarduJenis,
+                              status: paletteGarduStatus,
+                              ...(paletteGarduNama.trim() ? { namaGardu: paletteGarduNama.trim() } : {}),
+                              orientasi: paletteGarduOrientasi,
+                              trafo: paletteGarduTrafo,
+                            },
+                          }));
+                        }
+                      } else if (editMode === "box-app") {
+                        openBoxAppForPole(activeEditLayerId ?? ACTIVE_LAYER_ID, idx);
+                      } else if (editMode === "outlet-baru" || editMode === "rehab-inlet") {
+                        const baseLbl = isLast ? "Tiang Akhir (N)" : `Draft ${jenisJaringan} · Tiang #${idx + 1}`;
+                        openNewNoteAt(pos[0], pos[1], gardu?.namaGardu ? `${gardu.namaGardu} (${baseLbl})` : baseLbl, undefined, editMode, gardu?.namaGardu);
                       } else if (editMode === "schoor") {
                         if (schoors[idx] || effectiveSchoors[idx]) setSelectedSchoorIdx(idx);
                         else { commitHistory(`Pasang schoor ${paletteSchoorJenis}`); setSchoors(prev => ({ ...prev, [idx]: { jenis: paletteSchoorJenis, rotation: bisectorOutwardAngle } })); }
@@ -3970,8 +4445,24 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                         )}
                         <br />
                         {gardu && (
-                          <div className="bg-purple-100 p-2 mt-2 border border-purple-300 rounded text-purple-900 font-bold text-xs shadow-sm">
-                            ⚡ GARDU {gardu.jenis.toUpperCase()} <br />Trafo Kapasitas {gardu.trafo}
+                          <div className={`p-2 mt-2 border rounded font-bold text-xs shadow-sm ${
+                            gardu.uprating?.enabled
+                              ? "bg-sky-50 border-sky-300 text-sky-900"
+                              : gardu.status === "Existing"
+                              ? "bg-slate-100 border-slate-300 text-slate-800"
+                              : "bg-purple-100 border-purple-300 text-purple-900"
+                          }`}>
+                            {gardu.namaGardu ? `${gardu.namaGardu} · ` : ""}
+                            ⚡ GARDU {gardu.jenis.toUpperCase()} ({gardu.status === "Existing" ? "EKSISTING" : "BARU"})
+                            <br />
+                            {gardu.uprating?.enabled
+                              ? `Uprating ${gardu.uprating.trafoLama} → ${gardu.uprating.trafoBaru}`
+                              : `Trafo Kapasitas ${gardu.trafo}`}
+                          </div>
+                        )}
+                        {boxApp && (
+                          <div className="bg-blue-50 p-2 mt-2 border border-blue-200 rounded text-blue-900 font-bold text-xs shadow-sm">
+                            📦 {boxApp.label || `BOX APP ${boxApp.kva || "41.5"} kVA`} ({boxApp.status === "Existing" ? "Eksisting" : "Baru"})
                           </div>
                         )}
                         {schoor && (
@@ -4024,35 +4515,53 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                             </div>
                           )}
                         </div>
-                        {(pData.jtmTypeShort || pData.jtrTypeShort || pData.skutmTypeShort || pData.kabelTypeShort) && (
-                          <div className="mt-2 flex flex-wrap gap-1.5 justify-center">
+                        <div className="mt-2 flex flex-wrap gap-1.5 justify-center">
+                          {(pData.jtmTypeShort || pData.jtrTypeShort || pData.skutmTypeShort || pData.kabelTypeShort) && (
                             <button
                               onClick={() => {
                                 mapRef.current?.closePopup();
                                 setSelectedKonstruksiIdx(idx);
                               }}
-                              className="text-[11px] bg-orange-500 text-white px-3 py-1 rounded-full font-bold hover:bg-orange-600 cursor-pointer"
+                              className="text-[11px] bg-orange-500 text-white px-2.5 py-1 rounded-full font-bold hover:bg-orange-600 cursor-pointer"
                             >
                               ✏️ Konstruksi{konstruksiOverrides[idx] ? " (override)" : ""}
                             </button>
-                            <button
-                              onClick={() => openNewNoteAt(pos[0], pos[1], isLast ? "Tiang Akhir (N)" : `Draft ${jenisJaringan} · Tiang #${idx + 1}`)}
-                              className="text-[11px] bg-amber-500 text-white px-3 py-1 rounded-full font-bold hover:bg-amber-600 cursor-pointer"
-                            >
-                              📝 Catatan
-                            </button>
-                          </div>
-                        )}
-                        {!(pData.jtmTypeShort || pData.jtrTypeShort || pData.skutmTypeShort || pData.kabelTypeShort) && (
-                          <div className="mt-2 flex justify-center">
-                            <button
-                              onClick={() => openNewNoteAt(pos[0], pos[1], isLast ? "Tiang Akhir (N)" : `Draft ${jenisJaringan} · Tiang #${idx + 1}`)}
-                              className="text-[11px] bg-amber-500 text-white px-3 py-1 rounded-full font-bold hover:bg-amber-600 cursor-pointer"
-                            >
-                              📝 Catatan
-                            </button>
-                          </div>
-                        )}
+                          )}
+                          <button
+                            onClick={() => {
+                              mapRef.current?.closePopup();
+                              setSavedGarduTarget(null);
+                              setSelectedGarduIdx(idx);
+                            }}
+                            className="text-[11px] bg-purple-600 text-white px-2.5 py-1 rounded-full font-bold hover:bg-purple-700 cursor-pointer"
+                          >
+                            {gardu ? "🏭 Edit Gardu" : "⚡ +Gardu"}
+                          </button>
+                          <button
+                            onClick={() => openBoxAppForPole(activeEditLayerId ?? ACTIVE_LAYER_ID, idx)}
+                            className="text-[11px] bg-sky-600 text-white px-2.5 py-1 rounded-full font-bold hover:bg-sky-700 cursor-pointer"
+                          >
+                            {boxApp ? "📦 Edit APP" : "📦 +Box APP"}
+                          </button>
+                          <button
+                            onClick={() => openNewNoteAt(pos[0], pos[1], isLast ? "Tiang Akhir (N)" : `Draft ${jenisJaringan} · Tiang #${idx + 1}`, undefined, "outlet-baru", gardu?.namaGardu)}
+                            className="text-[11px] bg-emerald-600 text-white px-2.5 py-1 rounded-full font-bold hover:bg-emerald-700 cursor-pointer"
+                          >
+                            ⚡ +Outlet
+                          </button>
+                          <button
+                            onClick={() => openNewNoteAt(pos[0], pos[1], isLast ? "Tiang Akhir (N)" : `Draft ${jenisJaringan} · Tiang #${idx + 1}`, undefined, "rehab-inlet", gardu?.namaGardu)}
+                            className="text-[11px] bg-cyan-600 text-white px-2.5 py-1 rounded-full font-bold hover:bg-cyan-700 cursor-pointer"
+                          >
+                            🔧 +Inlet
+                          </button>
+                          <button
+                            onClick={() => openNewNoteAt(pos[0], pos[1], isLast ? "Tiang Akhir (N)" : `Draft ${jenisJaringan} · Tiang #${idx + 1}`)}
+                            className="text-[11px] bg-amber-500 text-white px-2.5 py-1 rounded-full font-bold hover:bg-amber-600 cursor-pointer"
+                          >
+                            📝 Catatan
+                          </button>
+                        </div>
                       </div>
                     </Popup>
                   )}
@@ -4182,7 +4691,10 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
         <ComponentPalette
           poles={poles} editMode={editMode} isKabelTanah={isKabelTanah}
           paletteGarduJenis={paletteGarduJenis} paletteGarduTrafo={paletteGarduTrafo}
-          setPaletteGarduTrafo={setPaletteGarduTrafo} paletteGarduOrientasi={paletteGarduOrientasi}
+          setPaletteGarduTrafo={setPaletteGarduTrafo}
+          paletteGarduStatus={paletteGarduStatus} setPaletteGarduStatus={setPaletteGarduStatus}
+          paletteGarduNama={paletteGarduNama} setPaletteGarduNama={setPaletteGarduNama}
+          paletteGarduOrientasi={paletteGarduOrientasi}
           setPaletteGarduOrientasi={setPaletteGarduOrientasi} trafoOptions={trafoOptions}
           paletteSchoorJenis={paletteSchoorJenis}
           savedLayers={savedLayers} connections={connections} connectMode={connectMode}
@@ -4222,8 +4734,12 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
         <NoteSidebarCard
           notes={mapNotes}
           isNoteMode={editMode === "note"}
+          isOutletBaruMode={editMode === "outlet-baru"}
+          isRehabInletMode={editMode === "rehab-inlet"}
           showNotes={showMapNotes}
           onToggleNoteMode={() => toggleEditMode("note")}
+          onToggleOutletBaruMode={() => toggleEditMode("outlet-baru")}
+          onToggleRehabInletMode={() => toggleEditMode("rehab-inlet")}
           onToggleShowNotes={() => setShowMapNotes(v => !v)}
           onFocusNote={handleFocusNote}
           onEditNote={(note) => openEditNote(note.id)}
@@ -4263,8 +4779,10 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                     materialTiang,
                     tinggiTiang,
                     kondukturUkuran,
+                    kabelTipe,
                     offsetSide,
                     gardus,
+                    boxApps,
                     schoors: effectiveSchoors,
                     poleData,
                     konstruksiOverrides,
@@ -4283,8 +4801,10 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                     materialTiang,
                     tinggiTiang,
                     kondukturUkuran,
+                    kabelTipe,
                     offsetSide,
                     gardus,
+                    boxApps,
                     schoors: effectiveSchoors,
                     poleData,
                     konstruksiOverrides,
@@ -4301,8 +4821,10 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                       materialTiang: l.materialTiang,
                       tinggiTiang: l.tinggiTiang,
                       kondukturUkuran: l.kondukturUkuran,
+                      kabelTipe: l.kabelTipe,
                       offsetSide: l.offsetSide,
                       gardus: l.gardus,
+                      boxApps: l.boxApps,
                       schoors: l.schoors,
                       konstruksiOverrides: l.konstruksiOverrides,
                       sisipPoles: l.sisipPoles,
@@ -4323,6 +4845,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                   junctions,
                   roads: fetchedOsmRoads,
                   mapNotes: showMapNotes ? mapNotes : [],
+                  standaloneBoxApps,
                   rabSummary,
                 });
               } catch (err) {
@@ -4358,9 +4881,9 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
         {/* Tombol Aksi RAB Excel UP3 Kupang */}
         <button
           onClick={() => setRabModalOpen(true)}
-          disabled={poles.length === 0 && savedLayers.length === 0}
+          disabled={poles.length === 0 && savedLayers.length === 0 && mapNotes.length === 0 && standaloneBoxApps.length === 0}
           className={`w-full py-3 px-3 rounded-2xl font-bold text-sm flex items-center justify-center gap-2 transition-all shadow-md
-            ${poles.length > 0 || savedLayers.length > 0
+            ${poles.length > 0 || savedLayers.length > 0 || mapNotes.length > 0 || standaloneBoxApps.length > 0
               ? "text-white bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 shadow-emerald-600/30 hover:shadow-emerald-600/50 hover:shadow-xl hover:-translate-y-0.5 active:translate-y-0 border border-emerald-400/20"
               : "text-slate-400 bg-slate-100 border border-slate-200 cursor-not-allowed"
             }`}
@@ -4388,6 +4911,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
           offsetSide={offsetSide} setOffsetSide={setOffsetSide}
           isKabelTanah={isKabelTanah}
           kondukturUkuran={kondukturUkuran} setKondukturUkuran={setKondukturUkuran}
+          kabelTipe={kabelTipe} setKabelTipe={setKabelTipe}
           isUnderbuildMode={isUnderbuildMode}
           onStatusSelectionChange={handleStatusSelectionChange}
           isUnderbuildPickerActive={editMode === "underbuild"}
@@ -4523,11 +5047,52 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
         projectName={resolvedProjectTitle}
       />
 
-      {selectedGarduIdx !== null && (
-        <GarduModal
-          selectedGarduIdx={selectedGarduIdx} gardus={gardus} tempGardu={tempGardu}
-          setTempGardu={setTempGardu} trafoOptions={trafoOptions}
-          onSave={saveGardu} onRemove={removeGardu} onClose={() => setSelectedGarduIdx(null)}
+      {(selectedGarduIdx !== null || savedGarduTarget !== null) && (() => {
+        const gIdx = selectedGarduIdx !== null ? selectedGarduIdx : savedGarduTarget!.poleIdx;
+        const gMap =
+          selectedGarduIdx !== null
+            ? gardus
+            : savedLayers.find(l => l.id === savedGarduTarget!.layerId)?.gardus || {};
+        const gCoord =
+          selectedGarduIdx !== null
+            ? poles[gIdx]
+            : savedLayers.find(l => l.id === savedGarduTarget!.layerId)?.poles[gIdx];
+        const launchQuickWork = (wt: "outlet-baru" | "rehab-inlet", gName: string) => {
+          saveGardu();
+          if (gCoord) {
+            openNewNoteAt(gCoord[0], gCoord[1], gName, undefined, wt, gName);
+          }
+        };
+        return (
+          <GarduModal
+            selectedGarduIdx={gIdx}
+            gardus={gMap}
+            tempGardu={tempGardu}
+            setTempGardu={setTempGardu}
+            trafoOptions={trafoOptions}
+            onSave={saveGardu}
+            onRemove={removeGardu}
+            onClose={() => { setSelectedGarduIdx(null); setSavedGarduTarget(null); }}
+            onQuickAddOutletBaru={(gName) => launchQuickWork("outlet-baru", gName)}
+            onQuickAddRehabInlet={(gName) => launchQuickWork("rehab-inlet", gName)}
+          />
+        );
+      })()}
+
+      {boxAppModalReq && (
+        <BoxAppModal
+          title={boxAppModalReq.kind === "standalone" ? "Setup Box APP Tembok / Mandiri" : "Setup Box APP di Tiang"}
+          targetLabel={boxAppModalReq.targetLabel}
+          poleMaterial={boxAppModalReq.poleMaterial}
+          poleTinggi={boxAppModalReq.poleTinggi}
+          poleKekuatan={boxAppModalReq.poleKekuatan}
+          allowTembokOnly={boxAppModalReq.kind === "standalone"}
+          hasExisting={boxAppModalReq.hasExisting}
+          tempBoxApp={tempBoxApp}
+          setTempBoxApp={setTempBoxApp}
+          onSave={saveBoxApp}
+          onRemove={removeBoxApp}
+          onClose={() => setBoxAppModalReq(null)}
         />
       )}
 
@@ -4682,6 +5247,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
           initialStatus={underbuildModalReq.initialStatus}
           initialKonduktorJenis={underbuildModalReq.initialKonduktorJenis}
           initialUkuran={underbuildModalReq.initialUkuran}
+          initialKabelTipe={underbuildModalReq.initialKabelTipe}
           initialCircuits={underbuildModalReq.initialCircuits}
           initialOffsetSide={underbuildModalReq.initialOffsetSide}
           initialLabel={underbuildModalReq.initialLabel}

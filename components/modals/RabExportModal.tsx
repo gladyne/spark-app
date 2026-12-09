@@ -20,7 +20,7 @@ export default function RabExportModal({
   projectName = "SPARK_RAB_KUPANG",
 }: Props) {
   const [mounted, setMounted] = useState(false);
-  const [selectedTab, setSelectedTab] = useState<"all" | "jtm" | "gardu" | "jtr" | "warnings">("all");
+  const [selectedTab, setSelectedTab] = useState<"all" | "jtm" | "gardu" | "jtr" | "bongkar" | "perbaikan" | "warnings">("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [uploadedFile, setUploadedFile] = useState<File | null>(null);
   const [isExporting, setIsExporting] = useState(false);
@@ -33,7 +33,14 @@ export default function RabExportModal({
   }, []);
 
   const filteredItems = useMemo(() => {
-    return rabSummary.items.filter(item => {
+    const sourceItems =
+      selectedTab === "bongkar"
+        ? rabSummary.bongkarItems || []
+        : selectedTab === "perbaikan"
+        ? rabSummary.perbaikanItems || []
+        : rabSummary.items;
+
+    return sourceItems.filter(item => {
       // Tab filter
       if (selectedTab === "jtm" && item.volJtm <= 0) return false;
       if (selectedTab === "gardu" && item.volGardu <= 0) return false;
@@ -49,7 +56,7 @@ export default function RabExportModal({
       }
       return true;
     });
-  }, [rabSummary.items, selectedTab, searchQuery]);
+  }, [rabSummary.items, rabSummary.bongkarItems, rabSummary.perbaikanItems, selectedTab, searchQuery]);
 
   if (!open || !mounted) return null;
 
@@ -229,6 +236,22 @@ export default function RabExportModal({
               >
                 JTR (H) ({rabSummary.totalJtrItems})
               </button>
+              {(rabSummary.bongkarItems?.length || 0) > 0 && (
+                <button
+                  onClick={() => setSelectedTab("bongkar")}
+                  className={`px-3 py-1.5 rounded-xl transition ${selectedTab === "bongkar" ? "bg-white text-rose-700 shadow-sm" : "hover:text-rose-700"}`}
+                >
+                  Bongkar ({rabSummary.bongkarItems!.length})
+                </button>
+              )}
+              {(rabSummary.perbaikanItems?.length || 0) > 0 && (
+                <button
+                  onClick={() => setSelectedTab("perbaikan")}
+                  className={`px-3 py-1.5 rounded-xl transition ${selectedTab === "perbaikan" ? "bg-white text-sky-700 shadow-sm" : "hover:text-sky-700"}`}
+                >
+                  Perbaikan ({rabSummary.perbaikanItems!.length})
+                </button>
+              )}
               {rabSummary.warnings.length > 0 && (
                 <button
                   onClick={() => setSelectedTab("warnings")}

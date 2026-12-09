@@ -11,6 +11,8 @@ import type {
   NetworkLayer,
   JunctionInfo,
   Connection,
+  MapNote,
+  StandaloneBoxApp,
 } from "../../types/spark";
 import { computeGroundedIndices, computePoleTypes, resolveHostJunctionDisplayCode } from "../computePoleData";
 import { buildBranchTapSpecsForLayer, getLayerJunctionSets, resolveJunctionSets } from "../networkGrouping";
@@ -38,6 +40,8 @@ export interface SparkMapSyncPayload {
   junctions?: JunctionInfo[];
   connections?: Connection[];
   roads?: GeoRoadSegment[];
+  mapNotes?: MapNote[];
+  standaloneBoxApps?: StandaloneBoxApp[];
   updatedAt?: number;
 }
 
@@ -608,7 +612,19 @@ export function buildMapSyncPlan(
         hasCutOut,
         isStartPoint: pole.isStartPoint,
         garduJenis: pole.gardu?.jenis,
-        trafoKva: pole.gardu?.trafo ? parseKva(pole.gardu.trafo) : undefined,
+        garduStatus: pole.gardu?.status,
+        namaGardu: pole.gardu?.namaGardu,
+        trafoKva:
+          pole.gardu?.uprating?.enabled && pole.gardu?.uprating?.trafoBaru
+            ? parseKva(pole.gardu.uprating.trafoBaru)
+            : pole.gardu?.trafo
+            ? parseKva(pole.gardu.trafo)
+            : undefined,
+        trafoLamaKva:
+          pole.gardu?.uprating?.enabled && pole.gardu?.uprating?.trafoLama
+            ? parseKva(pole.gardu.uprating.trafoLama)
+            : undefined,
+        upratingTrafo: Boolean(pole.gardu?.uprating?.enabled),
         rotationDeg:
           pole.gardu?.rotationDeg ||
           (pole.gardu?.orientasi === "Vertikal" ? 90 : 0),
@@ -680,7 +696,19 @@ export function buildMapSyncPlan(
         hasGrounding: hasGrounding || existing.hasGrounding,
         hasCutOut: hasCutOut || existing.hasCutOut,
         garduJenis: pole.gardu?.jenis,
-        trafoKva: pole.gardu?.trafo ? parseKva(pole.gardu.trafo) : existing.trafoKva,
+        garduStatus: pole.gardu?.status,
+        namaGardu: pole.gardu?.namaGardu,
+        trafoKva:
+          pole.gardu?.uprating?.enabled && pole.gardu?.uprating?.trafoBaru
+            ? parseKva(pole.gardu.uprating.trafoBaru)
+            : pole.gardu?.trafo
+            ? parseKva(pole.gardu.trafo)
+            : existing.trafoKva,
+        trafoLamaKva:
+          pole.gardu?.uprating?.enabled && pole.gardu?.uprating?.trafoLama
+            ? parseKva(pole.gardu.uprating.trafoLama)
+            : undefined,
+        upratingTrafo: Boolean(pole.gardu?.uprating?.enabled),
         schoor: schoorData,
       };
 
@@ -770,7 +798,8 @@ export function buildMapSyncPlan(
     const isTR =
       l.jenisJaringan.startsWith("SUTR") ||
       l.jenisJaringan.startsWith("SKUTR") ||
-      l.jenisJaringan.startsWith("SKTR");
+      l.jenisJaringan.startsWith("SKTR") ||
+      l.jenisJaringan.startsWith("SR");
 
     for (let i = 0; i < l.poles.length - 1; i++) {
       const fromCan = getCanonicalKey(l.id, i);
@@ -889,7 +918,8 @@ export function buildMapSyncPlan(
     const isTR =
       span.jenisJaringan.startsWith("SUTR") ||
       span.jenisJaringan.startsWith("SKUTR") ||
-      span.jenisJaringan.startsWith("SKTR");
+      span.jenisJaringan.startsWith("SKTR") ||
+      span.jenisJaringan.startsWith("SR");
 
     let edgeType: SchematicEdgeType = "kabel-rencana";
     if (span.statusJaringan === "Existing") {
@@ -1098,8 +1128,10 @@ export function buildMapSyncPlan(
       posisiTiang: l.posisiTiang,
       konduktorJenis: l.konduktorJenis,
       kondukturUkuran: l.kondukturUkuran,
+      kabelTipe: l.kabelTipe,
       gardus: normalizedGardus,
       schoors: l.schoors,
+      boxApps: l.boxApps,
       konstruksiOverrides: l.konstruksiOverrides,
       poleData: (l as any).poleData,
       sisipPoles: l.sisipPoles,
@@ -1109,7 +1141,10 @@ export function buildMapSyncPlan(
     };
   });
 
-  const mapRab = calculateRabVolumes(mapInputLayers);
+  const mapRab = calculateRabVolumes(mapInputLayers, {
+    mapNotes: mapData.mapNotes,
+    standaloneBoxApps: mapData.standaloneBoxApps,
+  });
   const schematicRabInput = convertSchematicToRabLayers(candidateSchematic);
   const schematicRab = calculateRabVolumes(schematicRabInput);
 

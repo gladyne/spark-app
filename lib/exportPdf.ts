@@ -1,11 +1,13 @@
 import type { PoleTypeResult } from "./computePoleData";
 import type {
-  PoleData,
-  SchoorConfig,
-  GarduConfig,
+  BoxAppConfig,
   Connection,
+  GarduConfig,
   JunctionInfo,
   MapNote,
+  PoleData,
+  SchoorConfig,
+  StandaloneBoxApp,
 } from "../types/spark";
 import type { LayerStat } from "../components/modals/RekapModal";
 import {
@@ -29,8 +31,10 @@ export interface LayerDrawData {
   tinggiTiang?: number;
   kondukturJenis?: "AAAC" | "AAAC/S";
   kondukturUkuran?: number;
+  kabelTipe?: string;
   offsetSide?: number;
   gardus?: Record<number, GarduConfig>;
+  boxApps?: Record<number, BoxAppConfig>;
   schoors?: Record<number, SchoorConfig>;
   poleData?: PoleData[];
   konstruksiOverrides?: Record<number, string>;
@@ -61,6 +65,7 @@ export interface ExportPdfOptions {
   kopOverrides?: Partial<VectorKopMeta>;
   roads?: GeoRoadSegment[];
   mapNotes?: MapNote[];
+  standaloneBoxApps?: StandaloneBoxApp[];
   rabSummary?: RabSummary;
 }
 
@@ -95,6 +100,7 @@ export async function exportToPdf(opts: ExportPdfOptions): Promise<void> {
     kopOverrides: opts.kopOverrides,
     roads,
     mapNotes: opts.mapNotes,
+    standaloneBoxApps: opts.standaloneBoxApps,
   });
 
   const resolvedRabSummary: RabSummary | undefined =

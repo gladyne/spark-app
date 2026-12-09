@@ -1,6 +1,7 @@
 import type { SchematicData } from "../../types/schematic";
 import type { LayerInputData } from "./rabMapper";
-import type { GarduConfig, SchoorConfig, PoleData } from "../../types/spark";
+import type { BoxAppConfig, BoxAppJenisPengukuran, GarduConfig, PoleData, SchoorConfig } from "../../types/spark";
+import { inferBoxAppJenisFromKva } from "./specialWorkRab";
 
 /**
  * Mengonversi seluruh data kanvas skematik (simbol, kabel, gardu, APP, kontramast)
@@ -55,9 +56,32 @@ export function convertSchematicToRabLayers(schematic: SchematicData): LayerInpu
   garduNodes.forEach((g, idx) => {
     gardus[idx] = {
       jenis: g.garduJenis || "Portal",
+      status: g.garduStatus || "Baru",
+      namaGardu: g.namaGardu || g.label,
       trafo: `${g.trafoKva || 100} kVA`,
       orientasi: "Horizontal",
       fasa: g.fasa || "3 phs",
+      uprating: g.upratingTrafo
+        ? {
+            enabled: true,
+            trafoLama: String(g.trafoLamaKva || 50),
+            trafoBaru: String(g.trafoKva || 100),
+            bongkarTrafoLama: true,
+            komisioning: true,
+          }
+        : undefined,
+    };
+  });
+
+  // Siapkan detail Box APP nodes
+  const boxApps: Record<number, BoxAppConfig> = {};
+  boxAppNodes.forEach((b, idx) => {
+    const kvaStr = String(b.boxKva || 41.5);
+    boxApps[idx] = {
+      jenisPengukuran: (b.boxType as BoxAppJenisPengukuran) || inferBoxAppJenisFromKva(kvaStr),
+      kva: kvaStr,
+      dudukan: b.boxDudukan || "Tiang",
+      label: b.label,
     };
   });
 
@@ -132,6 +156,7 @@ export function convertSchematicToRabLayers(schematic: SchematicData): LayerInpu
       manualLengthM: 0,
       poleData,
       gardus,
+      boxApps,
       schoors,
       boxAppCount: boxAppNodes.length,
       boxAppKva: boxAppNodes[0]?.boxKva || 197,
@@ -160,6 +185,7 @@ export function convertSchematicToRabLayers(schematic: SchematicData): LayerInpu
         manualLengthM: cg.totalLenM,
         poleData: isFirst ? poleData : undefined,
         gardus: isFirst ? gardus : undefined,
+        boxApps: isFirst ? boxApps : undefined,
         schoors: isFirst ? schoors : undefined,
         boxAppCount: isFirst ? boxAppNodes.length : undefined,
         boxAppKva: isFirst ? (boxAppNodes[0]?.boxKva || 197) : undefined,

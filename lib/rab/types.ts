@@ -59,6 +59,8 @@ export interface RabWarning {
 
 export interface RabSummary {
   items: RabItemResult[];
+  bongkarItems?: RabItemResult[];
+  perbaikanItems?: RabItemResult[];
   warnings: RabWarning[];
   totalJtmItems: number;
   totalGarduItems: number;
@@ -72,7 +74,10 @@ export interface RabSummary {
   subtotalJtm: number;
   subtotalGardu: number;
   subtotalJtr: number;
+  subtotalBongkar?: number;
+  subtotalPerbaikan?: number;
   grandTotal: number;
+  grandTotalWithBongkarPerbaikan?: number;
   totalItemsWithPrice: number;
   totalItemsMissingPrice: number;
 }

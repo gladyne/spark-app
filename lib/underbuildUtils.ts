@@ -79,7 +79,12 @@ export function isJtmNetworkType(jenisJaringan: string): boolean {
 }
 
 export function isJtrNetworkType(jenisJaringan: string): boolean {
-  return jenisJaringan.includes("SKUTR") || jenisJaringan.includes("Underbuild") || jenisJaringan === "SKTR";
+  return (
+    jenisJaringan.includes("SKUTR") ||
+    jenisJaringan.includes("Underbuild") ||
+    jenisJaringan === "SKTR" ||
+    jenisJaringan === "SR"
+  );
 }
 
 export interface UnderbuildRangeCapacity {
@@ -339,6 +344,7 @@ export interface BuildUnderbuildLayerParams {
   statusJaringan: "Perluasan" | "Existing";
   kondukturJenis?: "AAAC" | "AAAC/S";
   kondukturUkuran: number;
+  kabelTipe?: string;
   circuits: 1 | 2 | 3;
   offsetSide: number;
   rabCategory?: "JTM" | "GARDU" | "JTR";
@@ -377,6 +383,7 @@ export function buildUnderbuildLayer(params: BuildUnderbuildLayerParams): Networ
     materialTiang: params.hostLayer.materialTiang || "Beton",
     kekuatanTiang: params.hostLayer.kekuatanTiang || (isJtm ? 350 : 200),
     konduktorJenis: params.kondukturJenis,
+    kabelTipe: params.kabelTipe,
     rabCategory: resolvedRabCat,
     kondukturUkuran: params.kondukturUkuran,
     gardus: {},

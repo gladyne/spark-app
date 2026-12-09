@@ -38,10 +38,11 @@ export interface LayerStat {
   isUnifiedGroup?: boolean;
   segmentCount?: number;
   segmentLabels?: string[];
-  conductorSpecs?: Array<{ jenisJaringan: string; ukuran: number; lengthM: number; statusJaringan: string }>;
+  conductorSpecs?: Array<{ jenisJaringan: string; ukuran: number; lengthM: number; statusJaringan: string; kabelTipe?: string }>;
   poleSpecs?: PoleSpecStat[];
   poleBreakdown?: PoleBreakdownStat;
-  gardusDetail?: Array<{ jenis: GarduConfig["jenis"]; trafo: string }>;
+  gardusDetail?: Array<{ jenis: GarduConfig["jenis"]; trafo: string; status?: "Baru" | "Existing"; namaGardu?: string; uprating?: GarduConfig["uprating"] }>;
+  boxAppCount?: number;
   arresterCount?: number;
   groundingCount?: number;
 }
@@ -63,7 +64,7 @@ const CONDUCTOR_TIPE: Record<string, string> = {
   "SUTM": "AAACS", "SUTM + SKUTR": "AAACS + LVTC",
   "SUTM Underbuild (2 Jaringan)": "AAACS + LVTC", "SUTM Underbuild (3 Jaringan)": "AAACS + 2×LVTC",
   "SKUTM": "NFA2XSY-T", "SKTM": "NA2XSEYBY",
-  "SKUTR": "NFA2X-T", "SKTR": "NYFGbY",
+  "SKUTR": "NFA2X-T", "SR": "NFA2X SR", "SKTR": "NYFGbY",
 };
 
 interface Props {
@@ -199,7 +200,13 @@ export default function RekapModal({
     }
   });
 
-  const draftGardusDetail = Object.values(gardus).map(g => ({ jenis: g.jenis, trafo: g.trafo }));
+  const draftGardusDetail = Object.values(gardus).map(g => ({
+    jenis: g.jenis,
+    trafo: g.trafo,
+    status: g.status,
+    namaGardu: g.namaGardu,
+    uprating: g.uprating,
+  }));
   const draftPolesVisible = Math.max(0, poles.length - activeBranchCount);
   const isDraftKt = jenisJaringan === "SKTM" || jenisJaringan === "SKTR";
   const isDraftExist = Boolean(statusJaringan?.toLowerCase().includes("exist"));
@@ -281,12 +288,13 @@ export default function RekapModal({
 
   // Rekap Gardu gabungan (Cantol/Portal + Trafo kVA) lintas draft + layer tersimpan
   const allGardusDetail = allStats.flatMap(l => l.gardusDetail ?? []);
-  const garduBySpec = new Map<string, { jenis: string; trafo: string; count: number }>();
+  const garduBySpec = new Map<string, { jenis: string; trafo: string; status?: "Baru" | "Existing"; namaGardu?: string; uprating?: GarduConfig["uprating"]; count: number }>();
   for (const g of allGardusDetail) {
-    const key = `${g.jenis}__${g.trafo}`;
+    const upKey = g.uprating?.enabled ? `UP_${g.uprating.trafoLama}_${g.uprating.trafoBaru}` : "STD";
+    const key = `${g.jenis}__${g.trafo}__${g.status || "Baru"}__${upKey}__${g.namaGardu || ""}`;
     const prev = garduBySpec.get(key);
     if (prev) prev.count++;
-    else garduBySpec.set(key, { jenis: g.jenis, trafo: g.trafo, count: 1 });
+    else garduBySpec.set(key, { ...g, count: 1 });
   }
 
   return (
@@ -511,15 +519,27 @@ export default function RekapModal({
               )}
             </div>
 
-            {rabSummary && rabSummary.items.length > 0 && (
+            {rabSummary && (rabSummary.items.length > 0 || (rabSummary.bongkarItems?.length || 0) > 0 || (rabSummary.perbaikanItems?.length || 0) > 0) && (
               <div className="bg-emerald-50/70 border-t border-emerald-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-3 text-[11px] text-slate-600">
+                <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-600">
                   <span>Bahan: <strong className="text-slate-900">{formatRupiah(rabSummary.subtotalBahan)}</strong></span>
                   <span className="text-slate-300">|</span>
                   <span>Upah: <strong className="text-slate-900">{formatRupiah(rabSummary.subtotalUpah)}</strong></span>
+                  {(rabSummary.subtotalBongkar || 0) > 0 && (
+                    <>
+                      <span className="text-slate-300">|</span>
+                      <span className="text-sky-800">Bongkar (60%): <strong>{formatRupiah(rabSummary.subtotalBongkar || 0)}</strong></span>
+                    </>
+                  )}
+                  {(rabSummary.subtotalPerbaikan || 0) > 0 && (
+                    <>
+                      <span className="text-slate-300">|</span>
+                      <span className="text-amber-800">Perbaikan (40%): <strong>{formatRupiah(rabSummary.subtotalPerbaikan || 0)}</strong></span>
+                    </>
+                  )}
                 </div>
                 <span className="font-black text-emerald-900 text-sm">
-                  Total: {formatRupiah(rabSummary.grandTotal)}
+                  Total: {formatRupiah(rabSummary.grandTotalWithBongkarPerbaikan ?? rabSummary.grandTotal)}
                 </span>
               </div>
             )}
@@ -615,7 +635,7 @@ export default function RekapModal({
                           <td className="px-4 py-2.5">
                             <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-black text-white bg-gradient-to-r from-sky-500 to-blue-600 shadow-sm">{cs.jenisJaringan}</span>
                           </td>
-                          <td className="px-3 py-2.5 text-slate-500">{CONDUCTOR_TIPE[cs.jenisJaringan] ?? "AAACS"} {cs.ukuran} mm² ({cs.statusJaringan})</td>
+                          <td className="px-3 py-2.5 text-slate-500">{cs.kabelTipe ? cs.kabelTipe : `${CONDUCTOR_TIPE[cs.jenisJaringan] ?? "AAACS"} ${cs.ukuran} mm²`} ({cs.statusJaringan})</td>
                           <td className="px-3 py-2.5 text-right font-black text-blue-700">{formatKm(cs.lengthM)}</td>
                         </tr>
                       ))}
@@ -732,11 +752,25 @@ export default function RekapModal({
                     {Array.from(garduBySpec.values()).map((g, idx) => (
                       <tr key={idx} className="border-b border-slate-50 hover:bg-slate-50/50 transition-colors">
                         <td className="px-4 py-2.5">
-                          <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-black text-white bg-gradient-to-r ${g.jenis === "Cantol" ? "from-purple-500 to-violet-600" : "from-violet-600 to-indigo-700"} shadow-sm`}>
-                            Gardu {g.jenis}
-                          </span>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-black text-white bg-gradient-to-r ${g.uprating?.enabled ? "from-sky-500 to-cyan-600" : g.status === "Existing" ? "from-slate-600 to-slate-700" : g.jenis === "Cantol" ? "from-purple-500 to-violet-600" : "from-violet-600 to-indigo-700"} shadow-sm`}>
+                              Gardu {g.jenis}{g.status === "Existing" ? " (Eksisting)" : ""}
+                            </span>
+                            {g.uprating?.enabled && (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-sky-100 text-sky-700 font-bold">
+                                Uprating
+                              </span>
+                            )}
+                          </div>
+                          {g.namaGardu && (
+                            <span className="text-[10px] text-slate-500 font-semibold block mt-0.5">{g.namaGardu}</span>
+                          )}
                         </td>
-                        <td className="px-3 py-2.5 text-slate-600 font-semibold">{g.trafo}</td>
+                        <td className="px-3 py-2.5 text-slate-600 font-semibold">
+                          {g.uprating?.enabled
+                            ? `${g.uprating.trafoLama} → ${g.uprating.trafoBaru}`
+                            : g.trafo}
+                        </td>
                         <td className="px-3 py-2.5 text-right font-black text-slate-800">{g.count} unit</td>
                       </tr>
                     ))}

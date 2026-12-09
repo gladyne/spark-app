@@ -213,53 +213,66 @@ export async function exportRabToExcel(
     throw new Error(`File worksheet XML "${sheetPath || targetSheet.name}" tidak ditemukan di dalam arsip template.`);
   }
 
-  console.log(`[exportRabToExcel] Mengisi volume ke sheet "${targetSheet.name}" (${sheetPath})...`);
-
-  // ─── 4. Kelompokkan update per baris agar efisien ─────────────────────────
-  const updatesByRow = new Map<number, { f?: number; g?: number; h?: number }>();
-  for (const item of rabSummary.items) {
-    const current = updatesByRow.get(item.row) || {};
-    if (item.volJtm > 0) current.f = item.volJtm;
-    if (item.volGardu > 0) current.g = item.volGardu;
-    if (item.volJtr > 0) current.h = item.volJtr;
-    if (current.f !== undefined || current.g !== undefined || current.h !== undefined) {
-      updatesByRow.set(item.row, current);
-    }
-  }
-
-  // ─── 5. Update XML baris-baris pada sheetData ──────────────────────────────
-  let filledCellsCount = 0;
-  for (const [rowNum, vals] of updatesByRow.entries()) {
-    const rowRegex = new RegExp(`(<row\\s+[^>]*r="${rowNum}"[^>]*>)([\\s\\S]*?)(<\\/row>)`);
-    if (rowRegex.test(sheetXml)) {
-      sheetXml = sheetXml.replace(rowRegex, (_match, openRow, inner, closeRow) => {
-        let updated = inner;
-        if (vals.f !== undefined) { updated = updateCellInRow(updated, "F", rowNum, vals.f); filledCellsCount++; }
-        if (vals.g !== undefined) { updated = updateCellInRow(updated, "G", rowNum, vals.g); filledCellsCount++; }
-        if (vals.h !== undefined) { updated = updateCellInRow(updated, "H", rowNum, vals.h); filledCellsCount++; }
-        return `${openRow}${updated}${closeRow}`;
-      });
-    }
-  }
-
-  // Bersihkan child dynamic array spill F1047:F1049 jika F1047 ditimpa namun F1048/F1049 tidak diisi,
-  // serta cegah rumus template yang tertukar/ganda pada G1040/G1041 dan G1047 saat sel pasangannya diisi mapper
-  if (updatesByRow.get(1047)?.f !== undefined) {
-    for (const childRow of [1048, 1049]) {
-      if (updatesByRow.get(childRow)?.f === undefined) {
-        sheetXml = clearArrayChildCellInSheet(sheetXml, "F", childRow);
+  const applyItemsToSheetXml = (
+    rawXml: string,
+    items: RabSummary["items"],
+    isPasangSheet: boolean
+  ) => {
+    const updatesByRow = new Map<number, { f?: number; g?: number; h?: number }>();
+    for (const item of items) {
+      const current = updatesByRow.get(item.row) || {};
+      if (item.volJtm > 0) current.f = item.volJtm;
+      if (item.volGardu > 0) current.g = item.volGardu;
+      if (item.volJtr > 0) current.h = item.volJtr;
+      if (current.f !== undefined || current.g !== undefined || current.h !== undefined) {
+        updatesByRow.set(item.row, current);
       }
     }
-    if (updatesByRow.get(1047)?.g === undefined) {
-      sheetXml = clearArrayChildCellInSheet(sheetXml, "G", 1047);
+
+    let xml = rawXml;
+    let filled = 0;
+    for (const [rowNum, vals] of updatesByRow.entries()) {
+      const rowRegex = new RegExp(`(<row\\s+[^>]*r="${rowNum}"[^>]*>)([\\s\\S]*?)(<\\/row>)`);
+      if (rowRegex.test(xml)) {
+        xml = xml.replace(rowRegex, (_match, openRow, inner, closeRow) => {
+          let updated = inner;
+          if (vals.f !== undefined) { updated = updateCellInRow(updated, "F", rowNum, vals.f); filled++; }
+          if (vals.g !== undefined) { updated = updateCellInRow(updated, "G", rowNum, vals.g); filled++; }
+          if (vals.h !== undefined) { updated = updateCellInRow(updated, "H", rowNum, vals.h); filled++; }
+          return `${openRow}${updated}${closeRow}`;
+        });
+      }
     }
-  }
-  if (updatesByRow.has(1040) && updatesByRow.get(1041)?.g === undefined) {
-    sheetXml = clearArrayChildCellInSheet(sheetXml, "G", 1041);
-  }
-  if (updatesByRow.has(1041) && updatesByRow.get(1040)?.g === undefined) {
-    sheetXml = clearArrayChildCellInSheet(sheetXml, "G", 1040);
-  }
+
+    if (isPasangSheet) {
+      // Bersihkan child dynamic array spill F1047:F1049 jika F1047 ditimpa namun F1048/F1049 tidak diisi,
+      // serta cegah rumus template yang tertukar/ganda pada G1040/G1041 dan G1047 saat sel pasangannya diisi mapper
+      if (updatesByRow.get(1047)?.f !== undefined) {
+        for (const childRow of [1048, 1049]) {
+          if (updatesByRow.get(childRow)?.f === undefined) {
+            xml = clearArrayChildCellInSheet(xml, "F", childRow);
+          }
+        }
+        if (updatesByRow.get(1047)?.g === undefined) {
+          xml = clearArrayChildCellInSheet(xml, "G", 1047);
+        }
+      }
+      if (updatesByRow.has(1040) && updatesByRow.get(1041)?.g === undefined) {
+        xml = clearArrayChildCellInSheet(xml, "G", 1041);
+      }
+      if (updatesByRow.has(1041) && updatesByRow.get(1040)?.g === undefined) {
+        xml = clearArrayChildCellInSheet(xml, "G", 1040);
+      }
+    }
+
+    return { xml, filled };
+  };
+
+  console.log(`[exportRabToExcel] Mengisi volume ke sheet "${targetSheet.name}" (${sheetPath})...`);
+
+  const pasangResult = applyItemsToSheetXml(sheetXml, rabSummary.items, true);
+  sheetXml = pasangResult.xml;
+  let filledCellsCount = pasangResult.filled;
 
   const cleanTitle = projectName.trim();
   const escapedTitle = cleanTitle ? escapeXmlText(cleanTitle) : "";
@@ -272,13 +285,26 @@ export async function exportRabToExcel(
     if (rekapPath && rekapXml) {
       zip.file(rekapPath, applyProjectTitleToSheetHeaders(rekapXml, "rekap", escapedTitle));
     }
+  }
 
-    for (const extraName of ["RAB Bongkar", "RAB Perbaikan"]) {
-      const extraPath = getWorksheetPath(sheetList, relsXml, extraName);
-      const extraXml = extraPath ? await zip.file(extraPath)?.async("text") : undefined;
-      if (extraPath && extraXml) {
-        zip.file(extraPath, applyProjectTitleToSheetHeaders(extraXml, "rab", escapedTitle));
+  // Isi volume & judul ke sheet "RAB Bongkar" dan "RAB Perbaikan" jika ada item terkait
+  const extraSheetConfigs: { name: string; items: RabSummary["items"] }[] = [
+    { name: "RAB Bongkar", items: rabSummary.bongkarItems || [] },
+    { name: "RAB Perbaikan", items: rabSummary.perbaikanItems || [] },
+  ];
+  for (const extra of extraSheetConfigs) {
+    const extraPath = getWorksheetPath(sheetList, relsXml, extra.name);
+    let extraXml = extraPath ? await zip.file(extraPath)?.async("text") : undefined;
+    if (extraPath && extraXml) {
+      if (extra.items.length > 0) {
+        const res = applyItemsToSheetXml(extraXml, extra.items, false);
+        extraXml = res.xml;
+        filledCellsCount += res.filled;
       }
+      if (escapedTitle) {
+        extraXml = applyProjectTitleToSheetHeaders(extraXml, "rab", escapedTitle);
+      }
+      zip.file(extraPath, extraXml);
     }
   }
 

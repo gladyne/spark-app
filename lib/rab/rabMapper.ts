@@ -6,10 +6,29 @@ import type {
   RabCategory,
   TiangMaterial,
 } from "./types";
-import type { PoleData, GarduConfig, SchoorConfig, SisipPoleConfig, UnderbuildHostRef } from "../../types/spark";
+import type {
+  BoxAppConfig,
+  GarduConfig,
+  MapNote,
+  PoleData,
+  SchoorConfig,
+  SisipPoleConfig,
+  StandaloneBoxApp,
+  UnderbuildHostRef,
+} from "../../types/spark";
 import { haversineMeters } from "../geo";
 import { computePoleTypes, computeGroundedIndices, isDualSutmSkutr, parseDualKonstruksiOverride } from "../computePoleData";
 import type { BranchTapSpec } from "../networkGrouping";
+import {
+  buildGarduUpratingRabEntries,
+  buildSpecialWorkRabEntriesFromNote,
+  inferBoxAppJenisFromKva,
+  resolveBoxAppRangkaRow,
+  resolveBoxAppRow,
+  resolveJtrOrSrCableSpec,
+  resolveSrPoleSetRow,
+  type RabTargetSheet,
+} from "./specialWorkRab";
 
 export interface LayerInputData {
   id: number;
@@ -28,6 +47,7 @@ export interface LayerInputData {
   kabelTipe?: string;
   rabCategory?: "JTM" | "GARDU" | "JTR";
   gardus?: Record<number, GarduConfig>;
+  boxApps?: Record<number, BoxAppConfig>;
   schoors?: Record<number, SchoorConfig>;
   konstruksiOverrides?: Record<number, string>;
   sisipPoles?: Record<number, SisipPoleConfig>;
@@ -49,6 +69,8 @@ export interface RabMapperOptions {
   includeCommissioning?: boolean;
   includeTestingDocs?: boolean;
   defaultIsolator?: "Porcelin" | "Polimer";
+  mapNotes?: MapNote[];
+  standaloneBoxApps?: StandaloneBoxApp[];
 }
 
 function normalizeMaterial(m?: string): TiangMaterial {
@@ -144,9 +166,12 @@ export function calculateRabVolumes(
 ): RabSummary {
   // Map of row -> { volJtm, volGardu, volJtr, details }
   const rowVolumes = new Map<number, { volJtm: number; volGardu: number; volJtr: number; details: string[] }>();
+  const bongkarVolumes = new Map<number, { volJtm: number; volGardu: number; volJtr: number; details: string[] }>();
+  const perbaikanVolumes = new Map<number, { volJtm: number; volGardu: number; volJtr: number; details: string[] }>();
   const warnings: RabWarning[] = [];
 
-  const addVolume = (
+  const addSheetVolume = (
+    sheet: RabTargetSheet,
     row: number,
     qty: number,
     cat: RabCategory,
@@ -163,16 +188,25 @@ export function calculateRabVolumes(
       return;
     }
 
-    if (!rowVolumes.has(row)) {
-      rowVolumes.set(row, { volJtm: 0, volGardu: 0, volJtr: 0, details: [] });
+    const targetMap =
+      sheet === "bongkar" ? bongkarVolumes : sheet === "perbaikan" ? perbaikanVolumes : rowVolumes;
+    if (!targetMap.has(row)) {
+      targetMap.set(row, { volJtm: 0, volGardu: 0, volJtr: 0, details: [] });
     }
-    const entry = rowVolumes.get(row)!;
+    const entry = targetMap.get(row)!;
     if (cat === "JTM") entry.volJtm += qty;
     else if (cat === "GARDU") entry.volGardu += qty;
     else if (cat === "JTR") entry.volJtr += qty;
 
     entry.details.push(`${detail} (+${qty} ${catItem.satuan})`);
   };
+
+  const addVolume = (
+    row: number,
+    qty: number,
+    cat: RabCategory,
+    detail: string
+  ) => addSheetVolume("pasang", row, qty, cat, detail);
 
   let totalJtmLengthM = 0;
   let totalJtrLengthM = 0;
@@ -188,10 +222,12 @@ export function calculateRabVolumes(
       layer.jenisJaringan.includes("SUTM") ||
       layer.jenisJaringan === "SKUTM" ||
       layer.jenisJaringan === "SKTM";
+    const isSrLayer = layer.jenisJaringan === "SR";
     const isJtrBase =
       layer.jenisJaringan.includes("SKUTR") ||
       layer.jenisJaringan.includes("Underbuild") ||
-      layer.jenisJaringan === "SKTR";
+      layer.jenisJaringan === "SKTR" ||
+      isSrLayer;
 
     const defaultLayerCat: RabCategory = layer.rabCategory || (isJtrBase && !isJtmBase ? "JTR" : "JTM");
 
@@ -323,16 +359,17 @@ export function calculateRabVolumes(
         }
       }
 
-      // 2d. SKUTR (LVTC NFA2X-T Kabel Udara TR) — termasuk jalur Underbuild 2/3 jaringan & Underbuild overlay (1..3 sirkuit)
+      // 2d. SKUTR (LVTC / NFA2X) & SR (Sambungan Rumah)
       const jtrCircuitMult =
         layer.underbuildHost?.circuits ?? (layer.jenisJaringan.includes("3 Jaringan") ? 2 : 1);
-      if (layer.jenisJaringan.includes("SKUTR") || layer.jenisJaringan.includes("Underbuild")) {
-        let skutrRow = 83; // 3x70+70mm²
-        if (konduktorSize <= 35) skutrRow = 81;
-        else if (konduktorSize <= 50) skutrRow = 82;
-        else if (konduktorSize <= 70) skutrRow = 83;
-        else skutrRow = 84;
-        addVolume(skutrRow, roundedMeters * jtrCircuitMult, "JTR", `Panjang SKUTR "${layer.label}"`);
+      if (layer.jenisJaringan.includes("SKUTR") || layer.jenisJaringan.includes("Underbuild") || isSrLayer) {
+        const cableSpec = resolveJtrOrSrCableSpec({
+          jenisJaringan: layer.jenisJaringan,
+          kabelTipe: layer.kabelTipe,
+          kondukturUkuran: layer.kondukturUkuran,
+        });
+        const cableQty = roundedMeters * jtrCircuitMult * cableSpec.multiplier;
+        addVolume(cableSpec.row, cableQty, "JTR", `${cableSpec.label} "${layer.label}"`);
       }
 
       // 2e. SKTR (NYFGbY Kabel Tanah TR)
@@ -457,6 +494,40 @@ export function calculateRabVolumes(
     if (layer.gardus) {
       for (const [poleIdxStr, grd] of Object.entries(layer.gardus)) {
         const poleIdx = Number(poleIdxStr);
+        const poleSpec = getPoleSpecAt(poleIdx);
+
+        // Gardu Existing: lewati pengadaan gardu baru kecuali ada opsi Uprating Trafo
+        if (grd.status === "Existing") {
+          if (grd.uprating?.enabled) {
+            const upEntries = buildGarduUpratingRabEntries(grd, {
+              material: poleSpec.mat,
+              tinggi: poleSpec.height,
+              kekuatan: poleSpec.daN,
+            });
+            for (const item of upEntries) {
+              addSheetVolume(
+                item.sheet,
+                item.row,
+                item.qty,
+                item.category,
+                `${item.note || "Uprating Gardu"} (Tiang #${poleIdx + 1})`
+              );
+            }
+            if (grd.uprating.upgradeCantolToPortal && grd.jenis === "Cantol") {
+              const portalPoleRow = resolveTiangKhsRow(
+                poleSpec.mat,
+                Math.max(poleSpec.height, 12),
+                350,
+                warnings,
+                `uprating-portal-pole-${layer.id}-${poleIdx}`,
+                layer.label
+              );
+              addVolume(portalPoleRow, 1, "GARDU", `Tambahan Tiang ke-2 Portal Uprating Tiang #${poleIdx + 1}`);
+            }
+          }
+          continue;
+        }
+
         totalGarduCount++;
 
         // 4a. Pasang Trafo (Row 38-46)
@@ -714,29 +785,49 @@ export function calculateRabVolumes(
           }
         }
 
-        // Aksesoris SKUTR / JTR (termasuk jalur gabungan SUTM+SKUTR, Underbuild, dan tiang sisipan JTR)
+        // Aksesoris SKUTR / JTR / SR (termasuk jalur gabungan SUTM+SKUTR, Underbuild, SR, dan tiang sisipan JTR)
         if (isJtrBase && isOverhead) {
-          const jtrCode = isDualSutmSkutr(layer.jenisJaringan) || layer.jenisJaringan.includes("SUTM")
-            ? (jtrOverrides[i] || computePoleTypes(layer.poles, "SKUTR", {}, suppressedSet, hostSet)[i]?.short || "S")
-            : (jtrOverrides[i] || kCode || ((i === 0 || i === layer.poles.length - 1) ? "FDE" : "S"));
-
-          if (jtrCode === "BDL+DE") {
-            addVolume(887, jtrCircuitMult, "JTR", `Fixed Dead End Assembly JTR Tiang #${i + 1}`);
-            addVolume(889, jtrCircuitMult, "JTR", `Bundle End Protection Assembly JTR Tiang #${i + 1}`);
-          } else if (jtrCode === "FDE" || jtrCode === "FDE+FDE") {
-            addVolume(887, jtrCircuitMult, "JTR", `Fixed Dead End Assembly JTR Tiang #${i + 1}`);
-          } else if (jtrCode === "LA" || jtrCode.startsWith("LA+")) {
-            addVolume(886, jtrCircuitMult, "JTR", `Large Angle Assembly JTR Tiang #${i + 1}`);
+          if (isSrLayer) {
+            const srCableSpec = resolveJtrOrSrCableSpec({
+              jenisJaringan: layer.jenisJaringan,
+              kabelTipe: layer.kabelTipe,
+              kondukturUkuran: layer.kondukturUkuran,
+            });
+            const srPoleRow = resolveSrPoleSetRow({
+              isThreePhase: srCableSpec.isThreePhaseSr,
+              material: pMat,
+              tinggi: pHeight,
+              kekuatan: pDaN,
+            });
+            addVolume(
+              srPoleRow,
+              jtrCircuitMult,
+              "JTR",
+              `Material SR ${srCableSpec.isThreePhaseSr ? "3 Phasa" : "1 Phasa"} Tiang #${i + 1}`
+            );
           } else {
-            addVolume(885, jtrCircuitMult, "JTR", `Suspension Assembly JTR LVTC Tiang #${i + 1}`);
+            const jtrCode = isDualSutmSkutr(layer.jenisJaringan) || layer.jenisJaringan.includes("SUTM")
+              ? (jtrOverrides[i] || computePoleTypes(layer.poles, "SKUTR", {}, suppressedSet, hostSet)[i]?.short || "S")
+              : (jtrOverrides[i] || kCode || ((i === 0 || i === layer.poles.length - 1) ? "FDE" : "S"));
+
+            if (jtrCode === "BDL+DE") {
+              addVolume(887, jtrCircuitMult, "JTR", `Fixed Dead End Assembly JTR Tiang #${i + 1}`);
+              addVolume(889, jtrCircuitMult, "JTR", `Bundle End Protection Assembly JTR Tiang #${i + 1}`);
+            } else if (jtrCode === "FDE" || jtrCode === "FDE+FDE") {
+              addVolume(887, jtrCircuitMult, "JTR", `Fixed Dead End Assembly JTR Tiang #${i + 1}`);
+            } else if (jtrCode === "LA" || jtrCode.startsWith("LA+")) {
+              addVolume(886, jtrCircuitMult, "JTR", `Large Angle Assembly JTR Tiang #${i + 1}`);
+            } else {
+              addVolume(885, jtrCircuitMult, "JTR", `Suspension Assembly JTR LVTC Tiang #${i + 1}`);
+            }
+
+            // Sistim Kumisan dihitung sesuai jumlah tiang terpasang JTR/SKUTR (di luar Druck Schoor & Treck Schoor)
+            const kumisanRow = konduktorSize <= 35 ? 890 : konduktorSize <= 50 ? 891 : 892;
+            addVolume(kumisanRow, jtrCircuitMult, "JTR", `Sistim Kumisan JTR Tiang #${i + 1}`);
+            jtrKumisanArmedPoles.add(i);
           }
 
-          // Sistim Kumisan dihitung sesuai jumlah tiang terpasang JTR/SKUTR (di luar Druck Schoor & Treck Schoor)
-          const kumisanRow = konduktorSize <= 35 ? 890 : konduktorSize <= 50 ? 891 : 892;
-          addVolume(kumisanRow, jtrCircuitMult, "JTR", `Sistim Kumisan JTR Tiang #${i + 1}`);
-          jtrKumisanArmedPoles.add(i);
-
-          if ((!isJtmBase || !spec.supportsJtm) && isGrounded) {
+          if ((!isJtmBase || !spec.supportsJtm) && isGrounded && !isSrLayer) {
             const ardeJtrRow = pMat === "Beton"
               ? 973
               : (pHeight <= 7 ? 977 : pDaN <= 100 ? 975 : pHeight >= 11 ? 976 : 974);
@@ -789,15 +880,75 @@ export function calculateRabVolumes(
     }
 
     // ─── 5b. BOX APP (KWH METER) ──────────────────────────────────────────────
-    if (layer.boxAppCount && layer.boxAppCount > 0) {
-      const kva = layer.boxAppKva || 197;
-      let appRow = 121; // Pemasangan Box APP Pengukuran Tidak Langsung 53 s/d 197 kVA
-      if (kva <= 41.5) appRow = 120;
-      addVolume(appRow, layer.boxAppCount, "JTR", `Pemasangan Box APP Pengukuran (${kva} kVA)`);
+    if (layer.boxApps && Object.keys(layer.boxApps).length > 0) {
+      for (const [poleIdxStr, boxCfg] of Object.entries(layer.boxApps)) {
+        if (boxCfg.status === "Existing") continue;
+        const poleIdx = Number(poleIdxStr);
+        const poleSpec = getPoleSpecAt(poleIdx);
+        const appRow = resolveBoxAppRow(boxCfg);
+        const label = boxCfg.label || boxCfg.kva ? `${boxCfg.label || boxCfg.kva + " kVA"}` : `Tiang #${poleIdx + 1}`;
+        addVolume(appRow, 1, "JTR", `Box APP (${label}) pada "${layer.label}"`);
+        const rkAppRow = resolveBoxAppRangkaRow(boxCfg, poleSpec.mat, poleSpec.height, poleSpec.daN);
+        if (rkAppRow) {
+          addVolume(
+            rkAppRow,
+            1,
+            "JTR",
+            boxCfg.dudukan === "Tembok"
+              ? `Rangka Dudukan APP Tembok (${label})`
+              : `Rangka Dudukan APP Tiang (${poleSpec.mat} ${poleSpec.height}m)`
+          );
+        }
+      }
+    } else if (layer.boxAppCount && layer.boxAppCount > 0) {
+      const kvaStr = String(layer.boxAppKva || 197);
+      const fallbackCfg: BoxAppConfig = {
+        kva: kvaStr,
+        jenisPengukuran: inferBoxAppJenisFromKva(kvaStr),
+        dudukan: "Tiang",
+      };
+      const appRow = resolveBoxAppRow(fallbackCfg);
+      addVolume(appRow, layer.boxAppCount, "JTR", `Pemasangan Box APP Pengukuran (${kvaStr} kVA)`);
 
-      // Rangka Dudukan APP di Tiang
-      const rkAppRow = layerMaterial === "Beton" ? (layerHeight >= 14 ? 920 : layerHeight === 13 ? 921 : 922) : (layerHeight >= 14 ? 924 : 926);
-      addVolume(rkAppRow, layer.boxAppCount, "JTR", `Rangka Dudukan APP di Tiang`);
+      const rkAppRow = resolveBoxAppRangkaRow(fallbackCfg, layerMaterial, layerHeight, layerDaN);
+      if (rkAppRow) {
+        addVolume(rkAppRow, layer.boxAppCount, "JTR", `Rangka Dudukan APP di Tiang`);
+      }
+    }
+  }
+
+  // ─── 5c. BOX APP MANDIRI (TEMBOK / STANDALONE) ─────────────────────────────
+  if (options.standaloneBoxApps && options.standaloneBoxApps.length > 0) {
+    for (const sBox of options.standaloneBoxApps) {
+      const cfg = sBox.config || {};
+      if (cfg.status === "Existing") continue;
+      const effectiveCfg: BoxAppConfig = {
+        ...cfg,
+        dudukan: cfg.dudukan || "Tembok",
+      };
+      const appRow = resolveBoxAppRow(effectiveCfg);
+      const lbl = cfg.label || (cfg.kva ? `${cfg.kva} kVA` : "Standalone");
+      addVolume(appRow, 1, "JTR", `Box APP Tembok (${lbl})`);
+      const rkRow = resolveBoxAppRangkaRow(effectiveCfg);
+      if (rkRow) {
+        addVolume(rkRow, 1, "JTR", `Rangka Dudukan APP di Tembok (${lbl})`);
+      }
+    }
+  }
+
+  // ─── 5d. OUTLET / JURUSAN BARU & REHAB INLET (DARI CATATAN KHUSUS) ────────
+  if (options.mapNotes && options.mapNotes.length > 0) {
+    for (const note of options.mapNotes) {
+      const specialEntries = buildSpecialWorkRabEntriesFromNote(note);
+      for (const entry of specialEntries) {
+        addSheetVolume(
+          entry.sheet,
+          entry.row,
+          entry.qty,
+          entry.category,
+          `${entry.note || note.targetLabel || "Pekerjaan Tambahan"}`
+        );
+      }
     }
   }
 
@@ -833,99 +984,132 @@ export function calculateRabVolumes(
     }
   }
 
-  // Build sorted results
-  const items: RabItemResult[] = [];
-  let totalJtmItems = 0;
-  let totalGarduItems = 0;
-  let totalJtrItems = 0;
-  let totalVolumeJtm = 0;
-  let totalVolumeGardu = 0;
-  let totalVolumeJtr = 0;
+  // Build sorted results helper
+  const buildSheetItems = (
+    volMap: Map<number, { volJtm: number; volGardu: number; volJtr: number; details: string[] }>,
+    rateFactor: number = 1,
+    upahOnly: boolean = false
+  ) => {
+    const sheetItems: RabItemResult[] = [];
+    let sheetTotalJtmItems = 0;
+    let sheetTotalGarduItems = 0;
+    let sheetTotalJtrItems = 0;
+    let sheetTotalVolJtm = 0;
+    let sheetTotalVolGardu = 0;
+    let sheetTotalVolJtr = 0;
+    let sheetSubBahan = 0;
+    let sheetSubUpah = 0;
+    let sheetSubJtm = 0;
+    let sheetSubGardu = 0;
+    let sheetSubJtr = 0;
+    let sheetGrand = 0;
+    let withPrice = 0;
+    let missingPrice = 0;
 
-  let subtotalBahan = 0;
-  let subtotalUpah = 0;
-  let subtotalJtm = 0;
-  let subtotalGardu = 0;
-  let subtotalJtr = 0;
-  let grandTotal = 0;
-  let totalItemsWithPrice = 0;
-  let totalItemsMissingPrice = 0;
+    const sortedRows = Array.from(volMap.keys()).sort((a, b) => a - b);
+    for (const row of sortedRows) {
+      const catItem = RAB_CATALOG_BY_ROW.get(row)!;
+      const vol = volMap.get(row)!;
+      const totalVolume = Number((vol.volJtm + vol.volGardu + vol.volJtr).toFixed(3));
 
-  const sortedRows = Array.from(rowVolumes.keys()).sort((a, b) => a - b);
-  for (const row of sortedRows) {
-    const catItem = RAB_CATALOG_BY_ROW.get(row)!;
-    const vol = rowVolumes.get(row)!;
-    const totalVolume = Number((vol.volJtm + vol.volGardu + vol.volJtr).toFixed(3));
+      if (vol.volJtm > 0) { sheetTotalJtmItems++; sheetTotalVolJtm += vol.volJtm; }
+      if (vol.volGardu > 0) { sheetTotalGarduItems++; sheetTotalVolGardu += vol.volGardu; }
+      if (vol.volJtr > 0) { sheetTotalJtrItems++; sheetTotalVolJtr += vol.volJtr; }
 
-    if (vol.volJtm > 0) { totalJtmItems++; totalVolumeJtm += vol.volJtm; }
-    if (vol.volGardu > 0) { totalGarduItems++; totalVolumeGardu += vol.volGardu; }
-    if (vol.volJtr > 0) { totalJtrItems++; totalVolumeJtr += vol.volJtr; }
+      const hsBahanRaw = !upahOnly && catItem.harga_satuan_bahan !== undefined ? catItem.harga_satuan_bahan : null;
+      const hsUpahRaw = catItem.harga_satuan_upah !== undefined ? catItem.harga_satuan_upah : null;
+      const hsBahan = hsBahanRaw !== null ? Math.round(hsBahanRaw * rateFactor) : null;
+      const hsUpah = hsUpahRaw !== null ? Math.round(hsUpahRaw * rateFactor) : null;
 
-    const hsBahan = catItem.harga_satuan_bahan !== undefined ? catItem.harga_satuan_bahan : null;
-    const hsUpah = catItem.harga_satuan_upah !== undefined ? catItem.harga_satuan_upah : null;
+      let hargaBahan: number | null = null;
+      let hargaUpah: number | null = null;
+      let jumlahHarga: number | null = null;
 
-    let hargaBahan: number | null = null;
-    let hargaUpah: number | null = null;
-    let jumlahHarga: number | null = null;
+      if (hsBahan === null && hsUpah === null) {
+        missingPrice++;
+      } else {
+        withPrice++;
+        if (hsBahan !== null) {
+          hargaBahan = totalVolume * hsBahan;
+          sheetSubBahan += hargaBahan;
+        }
+        if (hsUpah !== null) {
+          hargaUpah = totalVolume * hsUpah;
+          sheetSubUpah += hargaUpah;
+        }
+        jumlahHarga = (hargaBahan || 0) + (hargaUpah || 0);
+        sheetGrand += jumlahHarga;
 
-    if (hsBahan === null && hsUpah === null) {
-      // Dua-duanya null -> harga belum tersedia
-      totalItemsMissingPrice++;
-    } else {
-      totalItemsWithPrice++;
-      if (hsBahan !== null) {
-        hargaBahan = totalVolume * hsBahan;
-        subtotalBahan += hargaBahan;
+        const unitRate = (hsBahan || 0) + (hsUpah || 0);
+        if (vol.volJtm > 0) sheetSubJtm += vol.volJtm * unitRate;
+        if (vol.volGardu > 0) sheetSubGardu += vol.volGardu * unitRate;
+        if (vol.volJtr > 0) sheetSubJtr += vol.volJtr * unitRate;
       }
-      if (hsUpah !== null) {
-        hargaUpah = totalVolume * hsUpah;
-        subtotalUpah += hargaUpah;
-      }
-      jumlahHarga = (hargaBahan || 0) + (hargaUpah || 0);
-      grandTotal += jumlahHarga;
 
-      // Alokasi biaya per kategori (JTM / Gardu / JTR) sesuai formula Excel:
-      const unitRate = (hsBahan || 0) + (hsUpah || 0);
-      if (vol.volJtm > 0) subtotalJtm += vol.volJtm * unitRate;
-      if (vol.volGardu > 0) subtotalGardu += vol.volGardu * unitRate;
-      if (vol.volJtr > 0) subtotalJtr += vol.volJtr * unitRate;
+      sheetItems.push({
+        row,
+        section: catItem.section,
+        subsection: catItem.subsection || null,
+        description: catItem.description,
+        satuan: catItem.satuan,
+        volJtm: vol.volJtm,
+        volGardu: vol.volGardu,
+        volJtr: vol.volJtr,
+        totalVolume,
+        hargaSatuanBahan: hsBahan,
+        hargaSatuanUpah: hsUpah,
+        hargaBahan,
+        hargaUpah,
+        jumlahHarga,
+        details: vol.details,
+      });
     }
 
-    items.push({
-      row,
-      section: catItem.section,
-      subsection: catItem.subsection || null,
-      description: catItem.description,
-      satuan: catItem.satuan,
-      volJtm: vol.volJtm,
-      volGardu: vol.volGardu,
-      volJtr: vol.volJtr,
-      totalVolume,
-      hargaSatuanBahan: hsBahan,
-      hargaSatuanUpah: hsUpah,
-      hargaBahan,
-      hargaUpah,
-      jumlahHarga,
-      details: vol.details,
-    });
-  }
+    return {
+      items: sheetItems,
+      totalJtmItems: sheetTotalJtmItems,
+      totalGarduItems: sheetTotalGarduItems,
+      totalJtrItems: sheetTotalJtrItems,
+      totalVolumeJtm: sheetTotalVolJtm,
+      totalVolumeGardu: sheetTotalVolGardu,
+      totalVolumeJtr: sheetTotalVolJtr,
+      subtotalBahan: sheetSubBahan,
+      subtotalUpah: sheetSubUpah,
+      subtotalJtm: sheetSubJtm,
+      subtotalGardu: sheetSubGardu,
+      subtotalJtr: sheetSubJtr,
+      grandTotal: sheetGrand,
+      totalItemsWithPrice: withPrice,
+      totalItemsMissingPrice: missingPrice,
+    };
+  };
+
+  const pasangBuilt = buildSheetItems(rowVolumes, 1, false);
+  const bongkarBuilt = buildSheetItems(bongkarVolumes, 0.6, true);
+  const perbaikanBuilt = buildSheetItems(perbaikanVolumes, 0.4, true);
 
   return {
-    items,
+    items: pasangBuilt.items,
+    bongkarItems: bongkarBuilt.items,
+    perbaikanItems: perbaikanBuilt.items,
     warnings,
-    totalJtmItems,
-    totalGarduItems,
-    totalJtrItems,
-    totalVolumeJtm,
-    totalVolumeGardu,
-    totalVolumeJtr,
-    subtotalBahan,
-    subtotalUpah,
-    subtotalJtm,
-    subtotalGardu,
-    subtotalJtr,
-    grandTotal,
-    totalItemsWithPrice,
-    totalItemsMissingPrice,
+    totalJtmItems: pasangBuilt.totalJtmItems,
+    totalGarduItems: pasangBuilt.totalGarduItems,
+    totalJtrItems: pasangBuilt.totalJtrItems,
+    totalVolumeJtm: pasangBuilt.totalVolumeJtm,
+    totalVolumeGardu: pasangBuilt.totalVolumeGardu,
+    totalVolumeJtr: pasangBuilt.totalVolumeJtr,
+    subtotalBahan: pasangBuilt.subtotalBahan,
+    subtotalUpah: pasangBuilt.subtotalUpah,
+    subtotalJtm: pasangBuilt.subtotalJtm,
+    subtotalGardu: pasangBuilt.subtotalGardu,
+    subtotalJtr: pasangBuilt.subtotalJtr,
+    subtotalBongkar: bongkarBuilt.grandTotal,
+    subtotalPerbaikan: perbaikanBuilt.grandTotal,
+    grandTotal: pasangBuilt.grandTotal,
+    grandTotalWithBongkarPerbaikan:
+      pasangBuilt.grandTotal + bongkarBuilt.grandTotal + perbaikanBuilt.grandTotal,
+    totalItemsWithPrice: pasangBuilt.totalItemsWithPrice,
+    totalItemsMissingPrice: pasangBuilt.totalItemsMissingPrice,
   };
 }

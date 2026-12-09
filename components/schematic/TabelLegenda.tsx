@@ -68,7 +68,7 @@ export default function TabelLegenda({ schematic }: Props) {
       });
     }
 
-    // 3. Gardu Distribusi (Cantol / Portal)
+    // 3. Gardu Distribusi (Cantol / Portal / Eksisting / Uprating)
     const gardus = nodes.filter(n => n.type === "gardu");
     if (gardus.length > 0) {
       const gSpecs = new Map<string, { count: number; jenis: string }>();
@@ -76,7 +76,13 @@ export default function TabelLegenda({ schematic }: Props) {
         const jenis = g.garduJenis || "Portal";
         const kva = g.trafoKva || 100;
         const fasa = g.fasa || "3 phs";
-        const key = `Gardu ${jenis} Trafo ${kva} kVA (${fasa})`;
+        const statusTag = g.upratingTrafo
+          ? `Uprating ${g.trafoLamaKva || 50}→${kva} kVA`
+          : g.garduStatus === "Existing"
+          ? `Eksisting ${kva} kVA`
+          : `Trafo ${kva} kVA`;
+        const namePrefix = g.namaGardu ? `${g.namaGardu} · ` : "";
+        const key = `${namePrefix}Gardu ${jenis} ${statusTag} (${fasa})`;
         const cur = gSpecs.get(key);
         if (cur) cur.count += 1;
         else gSpecs.set(key, { count: 1, jenis });
@@ -195,11 +201,16 @@ export default function TabelLegenda({ schematic }: Props) {
     if (rencanaCables.length > 0) {
       const cSpecs = new Map<string, { totalLen: number; simbolType: string }>();
       rencanaCables.forEach(c => {
-        const isTR = c.type === "kabel-tr" || (c.jenisJaringan && (c.jenisJaringan.includes("TR") || c.jenisJaringan.includes("SKUTR")));
+        const isTR = c.type === "kabel-tr" || (c.jenisJaringan && (c.jenisJaringan.includes("TR") || c.jenisJaringan.includes("SKUTR") || c.jenisJaringan === "SR"));
         const jj = c.jenisJaringan || (isTR ? "SKUTR" : "SUTM");
         const kj = c.konduktorJenis || "AAAC/S";
         const ku = c.kondukturUkuran || 70;
-        const key = `Rencana ${jj} ${kj} 3x${ku} mm²`;
+        const key =
+          jj === "SR"
+            ? `SR NFA2X ${ku === 416 ? "4x16" : ku === 16 ? "2x16" : "2x10"} mm²`
+            : jj === "SKUTR" && (ku === 10 || ku === 16)
+            ? `Rencana SKUTR NFA2X 4x${ku} mm²`
+            : `Rencana ${jj} ${kj} 3x${ku} mm²`;
         
         const existing = cSpecs.get(key);
         if (existing) {

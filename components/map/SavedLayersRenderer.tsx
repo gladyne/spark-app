@@ -5,7 +5,7 @@ import L from "leaflet";
 import * as turf from "@turf/turf";
 import type { NetworkLayer, Connection, ConnectFirstState, JunctionInfo, DragSource, DragTarget, GarduConfig } from "../../types/spark";
 import { getLayerColor } from "../../lib/layerColors";
-import { buildSchoorSvg, buildGarduSvg } from "../../lib/svgUtils";
+import { buildBoxAppSvg, buildGarduSvg, buildSchoorSvg } from "../../lib/svgUtils";
 import { getPoleStyle } from "../../lib/assetStyles";
 import { computePoleTypes, computeGroundedIndices, isDualSutmSkutr, poleSupportsJtm, parseDualKonstruksiOverride, resolveHostJunctionDisplayParts } from "../../lib/computePoleData";
 import { getLayerJunctionSets, resolveJunctionSets } from "../../lib/networkGrouping";
@@ -44,11 +44,14 @@ interface Props {
   didDragRef: React.MutableRefObject<boolean>;
   /** Layer IDs yang di-highlight saat mode group-edit aktif */
   highlightedLayerIds: Set<number>;
-  editMode?: "insert" | "delete" | "gardu" | "schoor" | "konstruksi" | "note" | "underbuild" | null;
+  editMode?: "insert" | "delete" | "gardu" | "schoor" | "konstruksi" | "note" | "underbuild" | "box-app" | "outlet-baru" | "rehab-inlet" | null;
   onPoleEdit?: (layerId: number, poleIdx: number, mode: string) => void;
   onEditKonstruksi?: (layerId: number, poleIdx: number) => void;
   onUpdateGarduConfig?: (layerId: number, poleIdx: number, updates: Partial<GarduConfig>) => void;
+  onEditSavedGardu?: (layerId: number, poleIdx: number) => void;
+  onOpenBoxAppForPole?: (layerId: number, poleIdx: number) => void;
   onAddNoteAt?: (lat: number, lng: number, targetLabel: string) => void;
+  onAddSpecialWorkAt?: (workType: "outlet-baru" | "rehab-inlet", lat: number, lng: number, targetLabel: string) => void;
   underbuildStartPole?: { layerId: number; poleIdx: number } | null;
   onSelectUnderbuildPole?: (layerId: number, poleIdx: number) => void;
   onPoleDragEndWithSnap?: (
@@ -105,7 +108,8 @@ export default function SavedLayersRenderer({
   onConnected, onUpdateSchoorRotation, onUpdateSavedPole, onCreateJunction, poles,
   activeEditLayerId, activeDraftLayer,
   dragSource, dragSnapTarget, startDragConn, didDragRef,
-  highlightedLayerIds, editMode, onPoleEdit, onEditKonstruksi, onUpdateGarduConfig, onAddNoteAt,
+  highlightedLayerIds, editMode, onPoleEdit, onEditKonstruksi, onUpdateGarduConfig,
+  onEditSavedGardu, onOpenBoxAppForPole, onAddNoteAt, onAddSpecialWorkAt,
   underbuildStartPole, onSelectUnderbuildPole,
   onPoleDragEndWithSnap, onEditSisipPole, onDeleteSavedPole
 }: Props) {
@@ -377,8 +381,9 @@ export default function SavedLayersRenderer({
         const isUbOverlay = Boolean(layer.underbuildHost && savedLayerIdSet.has(layer.underbuildHost.hostLayerId));
         const isKT = layer.jenisJaringan === "SKTM" || layer.jenisJaringan === "SKTR";
         const isSkutm = layer.jenisJaringan === "SKUTM";
+        const isSr = layer.jenisJaringan === "SR";
         const lc = getLayerColor(layer.jenisJaringan, layer.statusJaringan);
-        const isDash = layer.jenisJaringan === "SKUTR";
+        const isDash = layer.jenisJaringan === "SKUTR" || isSr;
 
         const { branchIdxs: layerBranchIdxs, hostIdxs: layerHostIdxs } = getLayerJunctionSets(
           layer.id,
@@ -609,9 +614,11 @@ export default function SavedLayersRenderer({
 
               // ── Konstruksi Jaringan Label (A1/A2, dll) ──
               const hasJtrOnPole =
-                layer.jenisJaringan.includes("SKUTR") ||
-                layer.jenisJaringan.includes("Underbuild") ||
-                Boolean(sisipCfg && !allowJtmOnPole && (layer.jenisJaringan.includes("SUTM") || isSkutm));
+                !isSr && (
+                  layer.jenisJaringan.includes("SKUTR") ||
+                  layer.jenisJaringan.includes("Underbuild") ||
+                  Boolean(sisipCfg && !allowJtmOnPole && (layer.jenisJaringan.includes("SUTM") || isSkutm))
+                );
               let jtrType = "";
               if (hasJtrOnPole) {
                 jtrType = "S";
@@ -740,7 +747,20 @@ export default function SavedLayersRenderer({
 
               const gardu = layer.gardus[idx];
               if (gardu) {
-                mapLabelHtml += `<br/><span style="color:#7e22ce;font-size:10px;">Gardu ${gardu.jenis}<br/>${gardu.trafo}</span>`;
+                const isGrdExist = gardu.status === "Existing";
+                const isGrdUp = Boolean(gardu.uprating?.enabled);
+                const gColor = isGrdUp ? "#0284c7" : isGrdExist ? "#334155" : "#7e22ce";
+                const gName = gardu.namaGardu ? `<b>${gardu.namaGardu}</b> · ` : "";
+                const gStatusTag = isGrdUp ? "UPRATING" : isGrdExist ? "Eksisting" : "";
+                const gCap = isGrdUp && gardu.uprating
+                  ? `${gardu.uprating.trafoLama}→${gardu.uprating.trafoBaru}`
+                  : gardu.trafo;
+                mapLabelHtml += `<br/><span style="color:${gColor};font-size:10px;">${gName}Gardu ${gardu.jenis}${gStatusTag ? ` (${gStatusTag})` : ""}<br/>${gCap}</span>`;
+              }
+              const boxApp = layer.boxApps?.[idx];
+              if (boxApp) {
+                const appLbl = boxApp.label || `APP ${boxApp.kva || "41.5"} kVA`;
+                mapLabelHtml += `<br/><span style="color:${boxApp.status === "Existing" ? "#334155" : "#1d4ed8"};font-size:9.5px;font-weight:800;">📦 ${appLbl}</span>`;
               }
               if (sisipCfg) {
                 const sisipTag = `<span style="display:inline-block;margin-top:1px;background:#eef2ff;color:#4338ca;border:1px solid #c7d2fe;border-radius:3px;padding:0 3px;font-size:8px;font-weight:800;">SISIP ${sisipCfg.tinggi}m</span>`;
@@ -766,6 +786,7 @@ export default function SavedLayersRenderer({
                 : "";
                 
               const garduHtml = gardu ? buildGarduSvg(gardu, sz, bd, poleStyle.isLast) : "";
+              const boxAppHtml = boxApp ? buildBoxAppSvg(boxApp, sz) : "";
               const isArresterLayer = allowJtmOnPole;
               const hasNewUbGrounding = ubOverlaysAtPole.some((u) => !u.isExisting && u.isGrounded);
               const hasNewUbArrester = ubOverlaysAtPole.some((u) => !u.isExisting && u.isGrounded && u.isArrester);
@@ -835,7 +856,7 @@ export default function SavedLayersRenderer({
                         : "";
                       return `<div style="position:relative;width:${sz}px;height:${sz}px;cursor:${isDraggablePole ? "grab" : "pointer"}">
                                 ${isJunctionHost ? `<div style="position:absolute;top:-5px;left:-5px;width:${sz+10}px;height:${sz+10}px;border:2.5px solid #7c3aed;border-radius:50%;opacity:0.9;pointer-events:none;z-index:15;"></div>` : ""}
-                                ${highlightRing}${schoorHtml}${garduHtml}${groundingHtml}${poleBodyHtml}${labelDiv}
+                                ${highlightRing}${schoorHtml}${garduHtml}${boxAppHtml}${groundingHtml}${poleBodyHtml}${labelDiv}
                               </div>`;
                     })(),
                     iconSize: [sz, sz], iconAnchor: [sz / 2, sz / 2],
@@ -941,13 +962,22 @@ export default function SavedLayersRenderer({
                         onSelectUnderbuildPole(layer.id, idx);
                       } else if (editMode === "note" && onAddNoteAt) {
                         onAddNoteAt(pos[0], pos[1], `${layer.label} · Tiang #${idx + 1}`);
+                      } else if ((editMode === "outlet-baru" || editMode === "rehab-inlet") && onAddSpecialWorkAt) {
+                        const tLbl = gardu?.namaGardu
+                          ? `${gardu.namaGardu} (${layer.label} · T#${idx + 1})`
+                          : `${layer.label} · Tiang #${idx + 1}`;
+                        onAddSpecialWorkAt(editMode, pos[0], pos[1], tLbl);
+                      } else if (editMode === "box-app" && onOpenBoxAppForPole) {
+                        onOpenBoxAppForPole(layer.id, idx);
+                      } else if (editMode === "gardu" && gardu && onEditSavedGardu && !highlightedLayerIds.has(layer.id)) {
+                        onEditSavedGardu(layer.id, idx);
                       } else if (editMode && highlightedLayerIds.has(layer.id) && onPoleEdit) {
                         onPoleEdit(layer.id, idx, editMode);
                       }
                     },
                   }}
                 >
-                  {!connectMode && editMode !== "note" && editMode !== "underbuild" && (
+                  {!connectMode && editMode !== "note" && editMode !== "underbuild" && editMode !== "box-app" && editMode !== "outlet-baru" && editMode !== "rehab-inlet" && (
                     <Popup>
                       <div className="text-xs w-52">
                         {/* Header */}
@@ -1063,6 +1093,28 @@ export default function SavedLayersRenderer({
                           </div>
                         )}
 
+                        {/* Info Gardu & Box APP pada tiang */}
+                        {gardu && (
+                          <div className={`border rounded px-2 py-1 text-[10px] font-semibold mb-1.5 ${
+                            gardu.uprating?.enabled
+                              ? "bg-sky-50 border-sky-200 text-sky-900"
+                              : gardu.status === "Existing"
+                              ? "bg-slate-100 border-slate-300 text-slate-800"
+                              : "bg-purple-50 border-purple-200 text-purple-800"
+                          }`}>
+                            {gardu.namaGardu ? <b>{gardu.namaGardu} · </b> : ""}
+                            ⚡ Gardu {gardu.jenis} ({gardu.status === "Existing" ? "Eksisting" : "Baru"})
+                            {gardu.uprating?.enabled
+                              ? ` · Uprating ${gardu.uprating.trafoLama}→${gardu.uprating.trafoBaru}`
+                              : ` · ${gardu.trafo}`}
+                          </div>
+                        )}
+                        {boxApp && (
+                          <div className="bg-blue-50 border border-blue-200 rounded px-2 py-1 text-[10px] text-blue-900 font-semibold mb-1.5">
+                            📦 {boxApp.label || `Box APP ${boxApp.kva || "41.5"} kVA`} ({boxApp.status === "Existing" ? "Eksisting" : "Baru"} · {boxApp.dudukan || "Tiang"})
+                          </div>
+                        )}
+
                         {/* Actions */}
                         <div className="bg-blue-50 border border-blue-100 rounded px-2 py-1 text-[10px] text-blue-600 mb-1.5">
                           🖱️ Drag tiang untuk geser posisi
@@ -1074,6 +1126,52 @@ export default function SavedLayersRenderer({
                           >
                             ✏️ Edit Layer
                           </button>
+                          {onEditSavedGardu && (
+                            <button
+                              onClick={() => {
+                                map.closePopup();
+                                onEditSavedGardu(layer.id, idx);
+                              }}
+                              className="text-[11px] bg-purple-600 text-white px-2.5 py-1 rounded-full font-bold hover:bg-purple-700 cursor-pointer"
+                            >
+                              {gardu ? "🏭 Edit Gardu" : "⚡ +Gardu"}
+                            </button>
+                          )}
+                          {onOpenBoxAppForPole && (
+                            <button
+                              onClick={() => {
+                                map.closePopup();
+                                onOpenBoxAppForPole(layer.id, idx);
+                              }}
+                              className="text-[11px] bg-sky-600 text-white px-2.5 py-1 rounded-full font-bold hover:bg-sky-700 cursor-pointer"
+                            >
+                              {boxApp ? "📦 Edit APP" : "📦 +Box APP"}
+                            </button>
+                          )}
+                          {onAddSpecialWorkAt && (
+                            <>
+                              <button
+                                onClick={() => {
+                                  map.closePopup();
+                                  const tLbl = gardu?.namaGardu ? `${gardu.namaGardu} (${layer.label} · T#${idx + 1})` : `${layer.label} · T#${idx + 1}`;
+                                  onAddSpecialWorkAt("outlet-baru", pos[0], pos[1], tLbl);
+                                }}
+                                className="text-[11px] bg-emerald-600 text-white px-2.5 py-1 rounded-full font-bold hover:bg-emerald-700 cursor-pointer"
+                              >
+                                ⚡ +Outlet
+                              </button>
+                              <button
+                                onClick={() => {
+                                  map.closePopup();
+                                  const tLbl = gardu?.namaGardu ? `${gardu.namaGardu} (${layer.label} · T#${idx + 1})` : `${layer.label} · T#${idx + 1}`;
+                                  onAddSpecialWorkAt("rehab-inlet", pos[0], pos[1], tLbl);
+                                }}
+                                className="text-[11px] bg-cyan-600 text-white px-2.5 py-1 rounded-full font-bold hover:bg-cyan-700 cursor-pointer"
+                              >
+                                🔧 +Inlet
+                              </button>
+                            </>
+                          )}
                           {onEditSisipPole && sisipCfg && (
                             <button
                               onClick={() => {

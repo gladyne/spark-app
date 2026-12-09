@@ -16,6 +16,7 @@ export interface UnderbuildModalSubmit {
   statusJaringan: "Perluasan" | "Existing";
   kondukturJenis?: "AAAC" | "AAAC/S";
   kondukturUkuran: number;
+  kabelTipe?: string;
   circuits: 1 | 2 | 3;
   offsetSide: number;
   label: string;
@@ -40,6 +41,7 @@ interface UnderbuildModalProps {
   initialStatus?: "Perluasan" | "Existing";
   initialKonduktorJenis?: "AAAC" | "AAAC/S";
   initialUkuran?: number;
+  initialKabelTipe?: string;
   initialCircuits?: 1 | 2 | 3;
   initialOffsetSide?: number;
   initialLabel?: string;
@@ -49,16 +51,18 @@ interface UnderbuildModalProps {
 
 const UNDERBUILD_NETWORK_OPTIONS = [
   { value: "SKUTR", label: "SKUTR (LVTC Udara)" },
+  { value: "SR", label: "SR (Sambungan Rumah)" },
   { value: "SUTM", label: "SUTM (Saluran Udara TM)" },
   { value: "SKUTM", label: "SKUTM (MVTIC TM)" },
   { value: "SUTM + SKUTR", label: "SUTM + SKUTR (TM + TR)" },
 ];
 
 function getValidSizesForJenis(jenis: string): number[] {
+  if (jenis === "SR") return [10, 16, 416];
   if (jenis === "SKUTM") return [70, 95, 150, 240];
   if (jenis.includes("SUTM") && !jenis.includes("SKUTR")) return [35, 50, 70, 95, 120, 150, 240];
   if (jenis.includes("SUTM")) return [50, 70, 95, 120, 150, 240];
-  return [35, 50, 70, 95];
+  return [10, 16, 35, 50, 70, 95];
 }
 
 export default function UnderbuildModal({
@@ -361,17 +365,47 @@ export default function UnderbuildModal({
                   </select>
                 )}
                 <select
-                  value={effectiveUkuran}
-                  onChange={(e) => setKondukturUkuran(Number(e.target.value))}
+                  value={
+                    jenisJaringan === "SKUTR" && (effectiveUkuran === 10 || effectiveUkuran === 16)
+                      ? `NFA2X 4x${effectiveUkuran}`
+                      : jenisJaringan === "SR"
+                      ? `SR_${effectiveUkuran}`
+                      : String(effectiveUkuran)
+                  }
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    if (v === "NFA2X 4x10") { setKondukturUkuran(10); return; }
+                    if (v === "NFA2X 4x16") { setKondukturUkuran(16); return; }
+                    if (v === "SR_10") { setKondukturUkuran(10); return; }
+                    if (v === "SR_16") { setKondukturUkuran(16); return; }
+                    if (v === "SR_416") { setKondukturUkuran(416); return; }
+                    setKondukturUkuran(Number(v));
+                  }}
                   className={`${jenisJaringan.includes("SUTM") ? "w-1/2" : "w-full"} rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-700 outline-none focus:border-blue-500`}
                 >
-                  {validSizes.map((sz) => (
-                    <option key={sz} value={sz}>
-                      {jenisJaringan.includes("SUTM") || jenisJaringan === "SKUTM"
-                        ? `${sz} mm²`
-                        : `3x${sz} + ${sz} mm²`}
-                    </option>
-                  ))}
+                  {jenisJaringan === "SR" ? (
+                    <>
+                      <option value="SR_10">SR NFA2X 2x10 mm²</option>
+                      <option value="SR_16">SR NFA2X 2x16 mm²</option>
+                      <option value="SR_416">SR NFA2X 4x16 mm²</option>
+                    </>
+                  ) : (
+                    <>
+                      {validSizes.filter((sz) => !(jenisJaringan === "SKUTR" && (sz === 10 || sz === 16))).map((sz) => (
+                        <option key={sz} value={String(sz)}>
+                          {jenisJaringan.includes("SUTM") || jenisJaringan === "SKUTM"
+                            ? `${sz} mm²`
+                            : `3x${sz} + ${sz} mm²`}
+                        </option>
+                      ))}
+                      {jenisJaringan === "SKUTR" && (
+                        <>
+                          <option value="NFA2X 4x10">NFA2X 4x10 mm²</option>
+                          <option value="NFA2X 4x16">NFA2X 4x16 mm²</option>
+                        </>
+                      )}
+                    </>
+                  )}
                 </select>
               </div>
             </div>
@@ -463,7 +497,21 @@ export default function UnderbuildModal({
           <button
             type="button"
             disabled={!canSubmit}
-            onClick={() =>
+            onClick={() => {
+              const resolvedKabelTipe =
+                jenisJaringan === "SR"
+                  ? effectiveUkuran === 416
+                    ? "NFA2X 4x16"
+                    : effectiveUkuran === 16
+                    ? "NFA2X 2x16"
+                    : "NFA2X 2x10"
+                  : jenisJaringan === "SKUTR"
+                  ? effectiveUkuran === 10
+                    ? "NFA2X 4x10"
+                    : effectiveUkuran === 16
+                    ? "NFA2X 4x16"
+                    : "NFA2X-T"
+                  : undefined;
               onConfirm({
                 startPoleIdx: startIdx,
                 endPoleIdx: endIdx,
@@ -471,11 +519,12 @@ export default function UnderbuildModal({
                 statusJaringan,
                 kondukturJenis: jenisJaringan.includes("SUTM") ? kondukturJenis : undefined,
                 kondukturUkuran: effectiveUkuran,
+                kabelTipe: resolvedKabelTipe,
                 circuits: effectiveCircuits,
                 offsetSide,
                 label: customLabel.trim() || effectiveDefaultLabel,
-              })
-            }
+              });
+            }}
             className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 text-white text-xs font-bold shadow-sm cursor-pointer disabled:cursor-not-allowed"
           >
             {mode === "edit" ? "Simpan Perubahan" : "Pasang Underbuild"}

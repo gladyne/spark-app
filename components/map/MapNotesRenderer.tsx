@@ -4,7 +4,8 @@ import { Fragment, useEffect, useRef } from "react";
 import { Marker, useMap } from "react-leaflet";
 import L from "leaflet";
 import type { MapNote } from "../../types/spark";
-import { DEFAULT_NOTE_OFFSET, getMapNoteStyle } from "../../lib/mapNoteStyles";
+import { DEFAULT_NOTE_OFFSET, getMapNoteStyle, getMapNoteWorkMeta } from "../../lib/mapNoteStyles";
+import { formatMapNoteSummaryLine } from "../../lib/rab/specialWorkRab";
 
 interface Props {
   notes: MapNote[];
@@ -252,7 +253,7 @@ export default function MapNotesRenderer({
                     border-radius:9999px;
                     line-height:1.4;
                   ">
-                    📝 ${style.shortLabel}
+                    ${note.workType === "outlet-baru" ? "⚡ OUTLET BARU" : note.workType === "rehab-inlet" ? "🔧 REHAB INLET" : `📝 ${style.shortLabel}`}
                   </span>
                   <button
                     type="button"
@@ -289,6 +290,12 @@ export default function MapNotesRenderer({
                   word-break:break-word;
                   color:#0f172a;
                 ">${safeText}</div>
+                ${(() => {
+                  const summary = formatMapNoteSummaryLine(note);
+                  if (!summary) return "";
+                  const safeSum = escapeHtml(summary);
+                  return `<div style="margin-top:3px;padding:2px 5px;border-radius:4px;background:rgba(255,255,255,0.72);font-size:9.5px;font-weight:800;color:${style.textHex};line-height:1.3;">📊 RAB: ${safeSum}</div>`;
+                })()}
               </div>
             </div>
           `,
@@ -296,9 +303,34 @@ export default function MapNotesRenderer({
           iconAnchor: [0, 0],
         });
 
+        const workMeta = getMapNoteWorkMeta(note.workType);
+        const isSpecialWork = note.workType === "outlet-baru" || note.workType === "rehab-inlet";
+        const symbolIcon = note.workType === "outlet-baru" ? "⚡" : note.workType === "rehab-inlet" ? "🔧" : "";
         const anchorIcon = L.divIcon({
           className: "spark-note-interactive bg-transparent border-0",
-          html: `
+          html: isSpecialWork
+            ? `
+            <div
+              class="spark-note-interactive"
+              title="${workMeta.badge} (Drag untuk pindahkan titik, klik untuk edit)"
+              style="
+                position:relative;
+                width:22px;
+                height:22px;
+                border-radius:6px;
+                background:${style.badgeBgHex};
+                border:2px solid #ffffff;
+                box-shadow:0 0 0 2px ${style.borderHex}, 0 2px 6px rgba(0,0,0,0.45);
+                display:flex;
+                align-items:center;
+                justify-content:center;
+                color:#ffffff;
+                font-size:11px;
+                font-weight:900;
+                cursor:${isAnchorDraggable ? "move" : "pointer"};
+              "
+            >${symbolIcon}</div>`
+            : `
             <div
               class="spark-note-interactive"
               title="Titik Catatan (Drag untuk pindahkan titik, klik untuk edit)"
@@ -314,8 +346,8 @@ export default function MapNotesRenderer({
               "
             ></div>
           `,
-          iconSize: [14, 14],
-          iconAnchor: [7, 7],
+          iconSize: isSpecialWork ? [22, 22] : [14, 14],
+          iconAnchor: isSpecialWork ? [11, 11] : [7, 7],
         });
 
         return (

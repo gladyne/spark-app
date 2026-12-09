@@ -1,13 +1,18 @@
 "use client";
 
 import type { MapNote } from "../../types/spark";
-import { getMapNoteStyle } from "../../lib/mapNoteStyles";
+import { getMapNoteStyle, getMapNoteWorkMeta } from "../../lib/mapNoteStyles";
+import { formatMapNoteSummaryLine } from "../../lib/rab/specialWorkRab";
 
 interface Props {
   notes: MapNote[];
   isNoteMode: boolean;
+  isOutletBaruMode?: boolean;
+  isRehabInletMode?: boolean;
   showNotes: boolean;
   onToggleNoteMode: () => void;
+  onToggleOutletBaruMode?: () => void;
+  onToggleRehabInletMode?: () => void;
   onToggleShowNotes: () => void;
   onFocusNote: (note: MapNote) => void;
   onEditNote: (note: MapNote) => void;
@@ -17,8 +22,12 @@ interface Props {
 export default function NoteSidebarCard({
   notes,
   isNoteMode,
+  isOutletBaruMode = false,
+  isRehabInletMode = false,
   showNotes,
   onToggleNoteMode,
+  onToggleOutletBaruMode,
+  onToggleRehabInletMode,
   onToggleShowNotes,
   onFocusNote,
   onEditNote,
@@ -87,6 +96,37 @@ export default function NoteSidebarCard({
           </span>
         </button>
 
+        {(onToggleOutletBaruMode || onToggleRehabInletMode) && (
+          <div className="grid grid-cols-2 gap-1.5">
+            {onToggleOutletBaruMode && (
+              <button
+                type="button"
+                onClick={onToggleOutletBaruMode}
+                className={`py-2 px-2 rounded-xl text-[11px] font-bold border transition-all cursor-pointer ${
+                  isOutletBaruMode
+                    ? "bg-emerald-600 text-white border-emerald-600 shadow-sm ring-2 ring-emerald-300"
+                    : "bg-emerald-50 border-emerald-200 text-emerald-800 hover:bg-emerald-100"
+                }`}
+              >
+                ⚡ +Outlet Baru (RAB)
+              </button>
+            )}
+            {onToggleRehabInletMode && (
+              <button
+                type="button"
+                onClick={onToggleRehabInletMode}
+                className={`py-2 px-2 rounded-xl text-[11px] font-bold border transition-all cursor-pointer ${
+                  isRehabInletMode
+                    ? "bg-sky-600 text-white border-sky-600 shadow-sm ring-2 ring-sky-300"
+                    : "bg-sky-50 border-sky-200 text-sky-800 hover:bg-sky-100"
+                }`}
+              >
+                🔧 +Rehab Inlet (RAB)
+              </button>
+            )}
+          </div>
+        )}
+
         {isNoteMode && (
           <p className="text-[10px] text-amber-700 bg-amber-50/80 border border-amber-200/80 rounded-lg px-2.5 py-1.5 leading-relaxed">
             Klik tiang atau titik mana saja di peta untuk menaruh box catatan.
@@ -98,6 +138,8 @@ export default function NoteSidebarCard({
           <div className="max-h-44 overflow-y-auto flex flex-col gap-1.5 pt-1 border-t border-slate-100">
             {notes.map((note, idx) => {
               const spec = getMapNoteStyle(note.color);
+              const workMeta = getMapNoteWorkMeta(note.workType);
+              const rabSummaryLine = formatMapNoteSummaryLine(note);
               return (
                 <div
                   key={note.id}
@@ -110,10 +152,15 @@ export default function NoteSidebarCard({
                       style={{ backgroundColor: spec.badgeBgHex }}
                     />
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1.5 flex-wrap">
                         <span className="text-[10px] font-extrabold text-slate-500">
-                          #{idx + 1} · {spec.shortLabel}
+                          #{idx + 1} · {note.workType && note.workType !== "note" ? workMeta.shortTag : spec.shortLabel}
                         </span>
+                        {note.workType && note.workType !== "note" && (
+                          <span className="text-[8.5px] font-black px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800">
+                            RAB
+                          </span>
+                        )}
                         {note.targetLabel && (
                           <span className="text-[10px] font-semibold text-slate-400 truncate">
                             ({note.targetLabel})
@@ -123,6 +170,11 @@ export default function NoteSidebarCard({
                       <p className="text-xs font-semibold text-slate-800 line-clamp-2 break-words mt-0.5">
                         {note.text}
                       </p>
+                      {rabSummaryLine && (
+                        <p className="text-[10px] font-bold text-slate-500 mt-0.5 truncate">
+                          {rabSummaryLine}
+                        </p>
+                      )}
                     </div>
                   </div>
                   <div

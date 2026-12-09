@@ -387,8 +387,21 @@ export function buildUnifiedSavedLayerStats(
     let garduCount = 0;
     let arresterCount = 0;
     let groundingCount = 0;
-    const gardusDetail: Array<{ jenis: GarduConfig["jenis"]; trafo: string }> = [];
-    const conductorSpecs: Array<{ jenisJaringan: string; ukuran: number; lengthM: number; statusJaringan: string }> = [];
+    const gardusDetail: Array<{
+      jenis: GarduConfig["jenis"];
+      trafo: string;
+      status?: "Baru" | "Existing";
+      namaGardu?: string;
+      uprating?: GarduConfig["uprating"];
+    }> = [];
+    const conductorSpecs: Array<{
+      jenisJaringan: string;
+      ukuran: number;
+      lengthM: number;
+      statusJaringan: string;
+      kabelTipe?: string;
+    }> = [];
+    let boxAppCount = 0;
     const poleSpecsMap = new Map<string, PoleSpecStat>();
     let basePolesTotal = 0;
     let sisipPolesTotal = 0;
@@ -445,6 +458,7 @@ export function buildUnifiedSavedLayerStats(
         ukuran: l.kondukturUkuran ?? 70,
         lengthM: layerLenM,
         statusJaringan: l.statusJaringan,
+        kabelTipe: l.kabelTipe,
       });
 
       const isKt = l.jenisJaringan === "SKTM" || l.jenisJaringan === "SKTR";
@@ -498,7 +512,18 @@ export function buildUnifiedSavedLayerStats(
       // Gardus
       for (const g of Object.values(l.gardus || {})) {
         garduCount++;
-        gardusDetail.push({ jenis: g.jenis, trafo: g.trafo });
+        gardusDetail.push({
+          jenis: g.jenis,
+          trafo: g.trafo,
+          status: g.status,
+          namaGardu: g.namaGardu,
+          uprating: g.uprating,
+        });
+      }
+
+      // Box APPs
+      if (l.boxApps) {
+        boxAppCount += Object.keys(l.boxApps).length;
       }
 
       // Arrester / Grounding across saved layers (skip Existing context poles, underground cables & suppressed junction poles)
@@ -548,6 +573,7 @@ export function buildUnifiedSavedLayerStats(
         existing: existingPolesTotal,
       },
       gardusDetail,
+      boxAppCount,
       arresterCount,
       groundingCount,
     };

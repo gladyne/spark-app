@@ -14,7 +14,8 @@ const CONDUCTOR: Record<string, { tipe: string; ukuran: number[] }> = {
   "SUTM Underbuild (3 Jaringan)":  { tipe: "AAACS",        ukuran: [70, 150, 240] },
   "SKUTM":                         { tipe: "NFA2XSY-T",    ukuran: [70, 95, 150, 240] },
   "SKTM":                          { tipe: "NA2XSEYBY",    ukuran: [70, 95, 150, 240, 300] },
-  "SKUTR":                         { tipe: "NFA2X-T",      ukuran: [35, 50, 70, 95] },
+  "SKUTR":                         { tipe: "NFA2X-T",      ukuran: [10, 16, 35, 50, 70, 95] },
+  "SR":                            { tipe: "NFA2X SR",     ukuran: [10, 16, 416] },
   "SKTR":                          { tipe: "NYFGbY",       ukuran: [70, 95, 120] },
 };
 
@@ -52,6 +53,8 @@ interface Props {
   isKabelTanah: boolean;
   kondukturUkuran: number;
   setKondukturUkuran: (v: number) => void;
+  kabelTipe?: string;
+  setKabelTipe?: (v: string | undefined) => void;
   isUnderbuildMode?: boolean;
   onStatusSelectionChange?: (val: string) => void;
   isUnderbuildPickerActive?: boolean;
@@ -68,6 +71,7 @@ export default function NetworkSettings({
   rabCategory = "AUTO", setRabCategory,
   offsetSide, setOffsetSide, isKabelTanah,
   kondukturUkuran, setKondukturUkuran,
+  kabelTipe, setKabelTipe,
   isUnderbuildMode = false,
   onStatusSelectionChange,
   isUnderbuildPickerActive = false,
@@ -117,6 +121,7 @@ export default function NetworkSettings({
                 </optgroup>
                 <optgroup label="Tegangan Rendah (JTR)">
                   <option value="SKUTR">SKUTR (LVTC Udara)</option>
+                  <option value="SR">SR (Sambungan Rumah)</option>
                   <option value="SKTR">SKTR (Kabel Tanah)</option>
                 </optgroup>
                 <optgroup label="Kolaborasi JTM + JTR">
@@ -178,15 +183,67 @@ export default function NetworkSettings({
               </Field>
             )}
             <Field>
-              <select
-                className={selectCls}
-                value={kondukturUkuran}
-                onChange={e => setKondukturUkuran(Number(e.target.value))}
-              >
-                {conductor.ukuran.map(u => (
-                  <option key={u} value={u}>{u} mm²</option>
-                ))}
-              </select>
+              {jenisJaringan === "SR" ? (
+                <select
+                  className={selectCls}
+                  value={kabelTipe || (kondukturUkuran === 416 ? "NFA2X 4x16" : kondukturUkuran === 16 ? "NFA2X 2x16" : "NFA2X 2x10")}
+                  onChange={e => {
+                    const val = e.target.value;
+                    setKabelTipe?.(val);
+                    if (val === "NFA2X 4x16") setKondukturUkuran(416);
+                    else if (val === "NFA2X 2x16") setKondukturUkuran(16);
+                    else setKondukturUkuran(10);
+                  }}
+                >
+                  <option value="NFA2X 2x10">SR NFA2X 2x10 mm²</option>
+                  <option value="NFA2X 2x16">SR NFA2X 2x16 mm²</option>
+                  <option value="NFA2X 4x16">SR NFA2X 4x16 mm²</option>
+                </select>
+              ) : jenisJaringan === "SKUTR" ? (
+                <select
+                  className={selectCls}
+                  value={
+                    kabelTipe === "NFA2X 4x10" || kondukturUkuran === 10
+                      ? "NFA2X 4x10"
+                      : kabelTipe === "NFA2X 4x16" || kondukturUkuran === 16
+                      ? "NFA2X 4x16"
+                      : String(kondukturUkuran)
+                  }
+                  onChange={e => {
+                    const val = e.target.value;
+                    if (val === "NFA2X 4x10") {
+                      setKabelTipe?.("NFA2X 4x10");
+                      setKondukturUkuran(10);
+                    } else if (val === "NFA2X 4x16") {
+                      setKabelTipe?.("NFA2X 4x16");
+                      setKondukturUkuran(16);
+                    } else {
+                      setKabelTipe?.("NFA2X-T");
+                      setKondukturUkuran(Number(val));
+                    }
+                  }}
+                >
+                  <option value="35">LVTC NFA2X-T 3x35+35 mm²</option>
+                  <option value="50">LVTC NFA2X-T 3x50+50 mm²</option>
+                  <option value="70">LVTC NFA2X-T 3x70+70 mm²</option>
+                  <option value="95">LVTC NFA2X-T 3x95+95 mm²</option>
+                  <option value="NFA2X 4x10">NFA2X 4x10 mm² (2× SR 2x10)</option>
+                  <option value="NFA2X 4x16">NFA2X 4x16 mm² (1× SR 4x16)</option>
+                </select>
+              ) : (
+                <select
+                  className={selectCls}
+                  value={kondukturUkuran}
+                  onChange={e => {
+                    setKabelTipe?.(undefined);
+                    setKondukturUkuran(Number(e.target.value));
+                  }}
+                >
+                  {conductor.ukuran.map(u => (
+                    <option key={u} value={u}>{u} mm²</option>
+                  ))}
+                </select>
+              )}
             </Field>
           </FieldRow>
         </div>

@@ -7,15 +7,18 @@ import type {
   SurveyFormData,
 } from "../types/schematic";
 import type {
-  NetworkLayer,
-  GarduConfig,
-  SchoorConfig,
+  BoxAppConfig,
   Connection,
+  GarduConfig,
   JunctionInfo,
-  PoleData,
   MapNote,
+  NetworkLayer,
+  PoleData,
+  SchoorConfig,
+  StandaloneBoxApp,
 } from "../types/spark";
-import { DEFAULT_NOTE_OFFSET, getMapNoteStyle } from "./mapNoteStyles";
+import { DEFAULT_NOTE_OFFSET, getMapNoteStyle, getMapNoteWorkMeta } from "./mapNoteStyles";
+import { formatMapNoteSummaryLine } from "./rab/specialWorkRab";
 import {
   computeGroundedIndices,
   computePoleTypes,
@@ -196,6 +199,8 @@ export interface VectorNodeItem {
   isJointing?: boolean;
   radiusMm: number;
   garduJenis?: "Portal" | "Cantol";
+  garduStatus?: "Baru" | "Existing";
+  upratingTrafo?: boolean;
   rotationDeg?: number;
   offsetXMm?: number;
   offsetYMm?: number;
@@ -276,8 +281,10 @@ export interface MapLayerInput {
   tinggiTiang?: number;
   kondukturJenis?: "AAAC" | "AAAC/S";
   kondukturUkuran?: number;
+  kabelTipe?: string;
   offsetSide?: number;
   gardus?: Record<number, GarduConfig>;
+  boxApps?: Record<number, BoxAppConfig>;
   schoors?: Record<number, SchoorConfig>;
   poleData?: PoleData[];
   konstruksiOverrides?: Record<number, string>;
@@ -306,6 +313,7 @@ export interface MapVectorExportInput {
   kopOverrides?: Partial<VectorKopMeta>;
   roads?: GeoRoadSegment[];
   mapNotes?: MapNote[];
+  standaloneBoxApps?: StandaloneBoxApp[];
 }
 
 // ─── Color & Geometry Utilities ───────────────────────────────────────────────
@@ -762,6 +770,7 @@ const CONDUCTOR_NAME_MAP: Record<string, string> = {
   SKUTM: "NFA2XSY-T",
   SKTM: "NA2XSEBY",
   SKUTR: "NFA2X",
+  SR: "NFA2X SR",
   SKTR: "NFA2X",
 };
 
@@ -778,7 +787,7 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
   // Derive automatic field data from actual map layers
   const firstLayer = input.layers[0];
   const jtmLayer = input.layers.find(l => l.jenisJaringan.includes("SUTM") || l.jenisJaringan === "SKUTM" || l.jenisJaringan === "SKTM");
-  const jtrLayer = input.layers.find(l => l.jenisJaringan.includes("SKUTR") || l.jenisJaringan.includes("Underbuild") || l.jenisJaringan === "SKTR");
+  const jtrLayer = input.layers.find(l => l.jenisJaringan.includes("SKUTR") || l.jenisJaringan.includes("Underbuild") || l.jenisJaringan === "SKTR" || l.jenisJaringan === "SR");
   let resolvedStartCoord: [number, number] | undefined;
   for (const l of input.layers) {
     for (let pi = 0; pi < l.poles.length; pi++) {
@@ -975,32 +984,35 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
     }
     const isExist = l.statusJaringan === "Existing";
     const jj = l.jenisJaringan || input.jenisJaringan || "SUTM";
-    const condName = l.kondukturJenis || CONDUCTOR_NAME_MAP[jj] || "AAACS";
+    const condName = l.kabelTipe || l.kondukturJenis || CONDUCTOR_NAME_MAP[jj] || "AAACS";
     const size = l.kondukturUkuran || input.kondukturUkuran || 70;
     const ubCircuits = l.underbuildHost?.circuits ?? 1;
 
     let simbolType: VectorSymbolType = "kabel-rencana-tm";
     if (l.underbuildHost) {
       if (isExist) {
-        simbolType = jj.includes("TR") || jj.includes("SKUTR") ? "kabel-existing-tr" : "kabel-existing";
+        simbolType = jj.includes("TR") || jj.includes("SKUTR") || jj === "SR" ? "kabel-existing-tr" : "kabel-existing";
       } else if (jj === "SKUTM") simbolType = "kabel-skutm";
-      else if (jj.includes("SKUTR")) simbolType = "kabel-skutr-perluasan";
+      else if (jj.includes("SKUTR") || jj === "SR") simbolType = "kabel-skutr-perluasan";
       else simbolType = "kabel-rencana-tm";
     } else if (isExist) {
-      simbolType = jj.includes("TR") || jj.includes("SKUTR") ? "kabel-existing-tr" : "kabel-existing";
+      simbolType = jj.includes("TR") || jj.includes("SKUTR") || jj === "SR" ? "kabel-existing-tr" : "kabel-existing";
     } else if (jj === "SKUTM") simbolType = "kabel-skutm";
     else if (jj === "SKTM") simbolType = "kabel-sktm";
     else if (jj === "SKTR") simbolType = "kabel-sktr";
-    else if (jj.includes("SKUTR") && !isExist) simbolType = "kabel-skutr-perluasan";
-    else if (jj.includes("SKUTR") || jj.includes("SUTR")) simbolType = "kabel-rencana-tr";
+    else if ((jj.includes("SKUTR") || jj === "SR") && !isExist) simbolType = "kabel-skutr-perluasan";
+    else if (jj.includes("SKUTR") || jj.includes("SUTR") || jj === "SR") simbolType = "kabel-rencana-tr";
 
+    const sizeTag = l.kabelTipe
+      ? condName
+      : `${condName} ${size}MM`;
     const desc = l.underbuildHost
       ? isExist
-        ? `Underbuild Existing ${jj} ${size}MM${ubCircuits > 1 ? ` (${ubCircuits}x)` : ""}`
-        : `Renc. Underbuild ${jj} ${size}MM${ubCircuits > 1 ? ` (${ubCircuits}x)` : ""}`
+        ? `Underbuild Existing ${jj} ${sizeTag}${ubCircuits > 1 ? ` (${ubCircuits}x)` : ""}`
+        : `Renc. Underbuild ${jj} ${sizeTag}${ubCircuits > 1 ? ` (${ubCircuits}x)` : ""}`
       : isExist
-      ? `Konduktor Existing ${condName} ${size}MM`
-      : `Renc. ${jj} ${condName} ${size}MM`;
+      ? `Konduktor Existing ${sizeTag}`
+      : `Renc. ${jj} ${sizeTag}`;
     const key = `${l.underbuildHost ? "UB_" : ""}${isExist ? "EX" : "RN"}_${jj}_${condName}_${size}_${ubCircuits}`;
     const prev = cableGroups.get(key);
     const totalSegM = lenM * ubCircuits;
@@ -1096,6 +1108,12 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
     }
   });
 
+  const standaloneBoxApps = input.standaloneBoxApps || [];
+  let boxAppTotalCount = standaloneBoxApps.length;
+  input.layers.forEach((l) => {
+    if (l.boxApps) boxAppTotalCount += Object.keys(l.boxApps).length;
+  });
+
   if (treckCount > 0) legendRows.push({ simbolType: "schoor-treck", uraian: "Treck Schoor", vol: String(treckCount), sat: "SET" });
   if (druckCount > 0) legendRows.push({ simbolType: "schoor-druck", uraian: "Druck Schoor", vol: String(druckCount), sat: "SET" });
   if (kontramastCount > 0) legendRows.push({ simbolType: "schoor-kontramast", uraian: "Kontramast", vol: String(kontramastCount), sat: "SET" });
@@ -1103,6 +1121,7 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
   if (groundingCount > 0) legendRows.push({ simbolType: "grounding", uraian: "Grounding / Pembumian", vol: String(groundingCount), sat: "SET" });
   if (garduPortalCount > 0) legendRows.push({ simbolType: "gardu-portal", uraian: "Gardu Portal", vol: String(garduPortalCount), sat: "UNIT" });
   if (garduCantolCount > 0) legendRows.push({ simbolType: "gardu-cantol", uraian: "Gardu Cantol", vol: String(garduCantolCount), sat: "UNIT" });
+  if (boxAppTotalCount > 0) legendRows.push({ simbolType: "box-app", uraian: "Box APP (kWh Meter)", vol: String(boxAppTotalCount), sat: "SET" });
   const mapRoadCnt = combinedRoads.filter((r) => r.kind === "road").length;
   const mapAlleyCnt = combinedRoads.filter((r) => r.kind === "alley").length;
   if (mapRoadCnt > 0) legendRows.push({ simbolType: "obstacle-road", uraian: "Jalan Raya", vol: String(mapRoadCnt), sat: "JLR" });
@@ -1122,6 +1141,9 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
   const mapNotes = input.mapNotes || [];
   mapNotes.forEach((n) => {
     allGeoCoords.push([n.lat, n.lng]);
+  });
+  standaloneBoxApps.forEach((b) => {
+    allGeoCoords.push([b.lat, b.lng]);
   });
 
   if (allGeoCoords.length === 0) {
@@ -1569,6 +1591,8 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
         isJointing,
         radiusMm: poleRadiusMm,
         garduJenis: grd?.jenis,
+        garduStatus: grd?.status || "Baru",
+        upratingTrafo: Boolean(grd?.uprating?.enabled),
         rotationDeg: grd ? (typeof grd.rotationDeg === "number" ? grd.rotationDeg : grd.orientasi === "Vertikal" ? 90 : 0) : 0,
         offsetXMm: grd?.offsetX ? grd.offsetX * offScale : 0,
         offsetYMm: grd?.offsetY ? grd.offsetY * offScale : 0,
@@ -1665,10 +1689,38 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
         });
       }
       if (grd) {
+        const isGrdEx = grd.status === "Existing";
+        const isGrdUp = Boolean(grd.uprating?.enabled);
+        const gClr = isGrdUp ? "#0284c7" : isGrdEx ? "#334155" : "#7e22ce";
+        const gName = grd.namaGardu ? `${grd.namaGardu} · ` : "";
+        const gCap = isGrdUp && grd.uprating
+          ? `UP ${grd.uprating.trafoLama}→${grd.uprating.trafoBaru}`
+          : grd.trafo;
         labelLines.push({
-          text: `Gardu ${grd.jenis} ${grd.trafo}`,
-          color: "#7e22ce",
+          text: `${gName}Gardu ${grd.jenis}${isGrdEx && !isGrdUp ? " (Ex)" : ""} ${gCap}`,
+          color: gClr,
           fontSizePt: 5.5,
+          bold: true,
+        });
+      }
+      const boxApp = l.boxApps?.[idx];
+      if (boxApp) {
+        const appPt = { x: pt.x + (boxApp.offsetX ?? 16) * 0.22, y: pt.y + (boxApp.offsetY ?? -14) * 0.22 };
+        nodes.push({
+          id: `map_pole_app_${l.id}_${idx}`,
+          x: appPt.x,
+          y: appPt.y,
+          kind: "box-app",
+          isExisting: boxApp.status === "Existing",
+          isBaja: false,
+          isLast: false,
+          radiusMm: poleRadiusMm * 0.85,
+          boxKva: parseFloat(String(boxApp.kva || "41.5")) || 41.5,
+        });
+        labelLines.push({
+          text: boxApp.label || `Box APP ${boxApp.kva || "41.5"} kVA`,
+          color: "#1e3a8a",
+          fontSizePt: 5.2,
           bold: true,
         });
       }
@@ -1951,9 +2003,12 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
       anchorX: anchor.x,
       anchorY: anchor.y,
       box: placed.box,
-      badgeText: style.shortLabel,
+      badgeText: note.workType && note.workType !== "note" ? getMapNoteWorkMeta(note.workType).badge : style.shortLabel,
       targetLabel: note.targetLabel,
-      lines: wrappedLines,
+      lines: (() => {
+        const sum = formatMapNoteSummaryLine(note);
+        return sum ? [...wrappedLines, `RAB: ${sum}`] : wrappedLines;
+      })(),
       fontSizePt,
       bgHex: style.bgHex,
       borderHex: style.borderHex,
@@ -1961,6 +2016,50 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
       badgeBgHex: style.badgeBgHex,
     });
   }
+
+  // Place Standalone Box APP Markers on Map Export Scene
+  standaloneBoxApps.forEach((app, sIdx) => {
+    const pt = project(app.lat, app.lng);
+    const appR = poleRadiusMm * 0.9;
+    const isEx = app.config?.status === "Existing";
+    const appNode: VectorNodeItem = {
+      id: `map_standalone_app_${app.id || sIdx}`,
+      x: pt.x,
+      y: pt.y,
+      kind: "box-app",
+      isExisting: isEx,
+      isBaja: false,
+      isLast: false,
+      radiusMm: appR,
+      boxKva: parseFloat(String(app.config?.kva || "41.5")) || 41.5,
+    };
+    nodes.push(appNode);
+    poleCircles.push({ x: pt.x, y: pt.y, r: appR * 1.2 });
+
+    const lbl = app.config?.label || `Box APP ${app.config?.kva || "41.5"} kVA`;
+    const placed = findBestLabelPlacement({
+      anchorX: pt.x,
+      anchorY: pt.y,
+      anchorR: appR,
+      preferredAnglesDeg: [-90, 90, 0, 180],
+      distancesMm: [appR + 1.8, appR + 3.5],
+      widthMm: estimateTextWidthMm(lbl, 5.4, true) + 1.5,
+      heightMm: 3.0,
+      drawArea,
+      poleCircles,
+      segments: rawSegments,
+      placedBoxes,
+      padMm: 0.6,
+    });
+    placedBoxes.push(placed.box);
+    nodeLabels.push({
+      x: placed.cx,
+      y: placed.cy,
+      lines: [{ text: lbl, color: isEx ? "#334155" : "#1e3a8a", fontSizePt: 5.4, bold: true }],
+      align: "center",
+      box: placed.box,
+    });
+  });
 
   return {
     pageWidthMm: 297,
@@ -2432,6 +2531,8 @@ export function buildSceneFromSchematicData(
       isLast,
       radiusMm: poleRadiusMm,
       garduJenis: n.garduJenis,
+      garduStatus: n.garduStatus || "Baru",
+      upratingTrafo: Boolean(n.upratingTrafo),
       rotationDeg: n.rotationDeg || 0,
       offsetXMm: offXMm,
       offsetYMm: offYMm,
@@ -3771,14 +3872,25 @@ export async function renderVectorSchematicToPdf(
       const rot = node.rotationDeg || 0;
       const tPt = (lx: number, ly: number) => rotatePoint(lx, ly, rot, gx, gy);
 
+      const grdStroke = node.upratingTrafo
+        ? SPARK_ASSET_COLORS.GARDU.upratingStroke
+        : node.garduStatus === "Existing"
+        ? SPARK_ASSET_COLORS.GARDU.existingStroke
+        : SPARK_ASSET_COLORS.GARDU.stroke;
+      const grdFill = node.upratingTrafo
+        ? SPARK_ASSET_COLORS.GARDU.upratingFill
+        : node.garduStatus === "Existing"
+        ? SPARK_ASSET_COLORS.GARDU.existingFill
+        : SPARK_ASSET_COLORS.GARDU.fill;
+
       pdf.setFillColor(255, 255, 255);
       pdf.setDrawColor(15, 23, 42);
       pdf.setLineWidth(0.42);
       pdf.circle(gx, gy, r, "FD");
 
       if (node.garduJenis === "Cantol") {
-        setFillRgb(pdf, SPARK_ASSET_COLORS.GARDU.fill);
-        setDrawRgb(pdf, SPARK_ASSET_COLORS.GARDU.stroke);
+        setFillRgb(pdf, grdFill);
+        setDrawRgb(pdf, grdStroke);
         pdf.setLineWidth(0.45);
         drawPolygonPdf(
           pdf,
@@ -3793,8 +3905,8 @@ export async function renderVectorSchematicToPdf(
         pdf.setLineWidth(0.42);
         pdf.circle(p2[0], p2[1], r, "FD");
 
-        setFillRgb(pdf, SPARK_ASSET_COLORS.GARDU.fill);
-        setDrawRgb(pdf, SPARK_ASSET_COLORS.GARDU.stroke);
+        setFillRgb(pdf, grdFill);
+        setDrawRgb(pdf, grdStroke);
         pdf.setLineWidth(0.45);
         drawPolygonPdf(
           pdf,
@@ -4338,6 +4450,16 @@ export function renderVectorSceneToSvgString(scene: VectorSchematicScene): strin
       const gy = node.y + offY;
       const rot = node.rotationDeg || 0;
       const tPt = (lx: number, ly: number) => rotatePoint(lx, ly, rot, gx, gy);
+      const grdStroke = node.upratingTrafo
+        ? SPARK_ASSET_COLORS.GARDU.upratingStroke
+        : node.garduStatus === "Existing"
+        ? SPARK_ASSET_COLORS.GARDU.existingStroke
+        : SPARK_ASSET_COLORS.GARDU.stroke;
+      const grdFill = node.upratingTrafo
+        ? SPARK_ASSET_COLORS.GARDU.upratingFill
+        : node.garduStatus === "Existing"
+        ? SPARK_ASSET_COLORS.GARDU.existingFill
+        : SPARK_ASSET_COLORS.GARDU.fill;
 
       parts.push(
         `<circle cx="${gx.toFixed(2)}" cy="${gy.toFixed(2)}" r="${r.toFixed(2)}" fill="#ffffff" stroke="#0f172a" stroke-width="0.42" />`
@@ -4346,7 +4468,7 @@ export function renderVectorSceneToSvgString(scene: VectorSchematicScene): strin
         parts.push(
           svgPoly(
             [tPt(0, -(r + 3.0)), tPt(r, -(r - 0.2)), tPt(-r, -(r - 0.2))],
-            `fill="${SPARK_ASSET_COLORS.GARDU.fill}" stroke="${SPARK_ASSET_COLORS.GARDU.stroke}" stroke-width="0.45"`
+            `fill="${grdFill}" stroke="${grdStroke}" stroke-width="0.45"`
           )
         );
       } else {
@@ -4358,7 +4480,7 @@ export function renderVectorSceneToSvgString(scene: VectorSchematicScene): strin
         parts.push(
           svgPoly(
             [tPt(secondOffset / 2, -(r + 3.0)), tPt(r * 0.8, -(r - 0.2)), tPt(secondOffset - r * 0.8, -(r - 0.2))],
-            `fill="${SPARK_ASSET_COLORS.GARDU.fill}" stroke="${SPARK_ASSET_COLORS.GARDU.stroke}" stroke-width="0.45"`
+            `fill="${grdFill}" stroke="${grdStroke}" stroke-width="0.45"`
           )
         );
       }

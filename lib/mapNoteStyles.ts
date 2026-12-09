@@ -59,6 +59,38 @@ export const MAP_NOTE_STYLES: Record<MapNoteColor, MapNoteStyleSpec> = {
   },
 };
 
+export interface MapNoteWorkMeta {
+  workType: "note" | "outlet-baru" | "rehab-inlet";
+  badge: string;
+  shortTag: string;
+  defaultColor: MapNoteColor;
+}
+
+export const MAP_NOTE_WORK_META: Record<"note" | "outlet-baru" | "rehab-inlet", MapNoteWorkMeta> = {
+  note: {
+    workType: "note",
+    badge: "CATATAN",
+    shortTag: "NOTE",
+    defaultColor: "amber",
+  },
+  "outlet-baru": {
+    workType: "outlet-baru",
+    badge: "TAMBAH OUTLET / JURUSAN",
+    shortTag: "OUTLET",
+    defaultColor: "emerald",
+  },
+  "rehab-inlet": {
+    workType: "rehab-inlet",
+    badge: "REHAB INLET GARDU",
+    shortTag: "INLET",
+    defaultColor: "blue",
+  },
+};
+
+export function getMapNoteWorkMeta(workType?: "note" | "outlet-baru" | "rehab-inlet"): MapNoteWorkMeta {
+  return MAP_NOTE_WORK_META[workType || "note"] || MAP_NOTE_WORK_META.note;
+}
+
 export const MAP_NOTE_COLOR_LIST: MapNoteStyleSpec[] = [
   MAP_NOTE_STYLES.amber,
   MAP_NOTE_STYLES.red,

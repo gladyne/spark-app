@@ -1,5 +1,5 @@
 import React from "react";
-import type { GarduConfig, SchoorConfig } from "../types/spark";
+import type { BoxAppConfig, GarduConfig, SchoorConfig } from "../types/spark";
 
 /**
  * SPARK Asset Styles & Constants
@@ -27,6 +27,10 @@ export const SPARK_ASSET_COLORS = {
     stroke: "#9333ea",
     fill: "#f3e8ff",
     strokeWidth: 3,
+    existingStroke: "#334155",
+    existingFill: "#cbd5e1",
+    upratingStroke: "#0284c7",
+    upratingFill: "#fef3c7",
   },
 
   // 3. Schoor / Penopang (dari svgUtils.ts)
@@ -45,6 +49,7 @@ export const SPARK_ASSET_COLORS = {
     sutmExisting: "#000000",  // Hitam solid
     skutrRencana: "#15803d",  // Hijau TR
     skutrExisting: "#000000", // Hitam dashed
+    srRencana: "#0891b2",     // Cyan SR
     skutm: "#7c3aed",         // Ungu
     sktm: "#b45309",          // Cokelat kabel tanah
     sktr: "#166534",          // Hijau tanah
@@ -132,14 +137,17 @@ export function getCableStyle(
   const jj = jenisJaringan.toUpperCase();
 
   if (isExisting) {
-    const isDashed = jj.includes("TR") || jj.includes("SKUTR");
+    const isDashed = jj.includes("TR") || jj.includes("SKUTR") || jj === "SR";
     return {
       stroke: "#000000",
-      strokeDasharray: isDashed ? "8, 8" : undefined,
-      strokeWidth: 3,
+      strokeDasharray: isDashed ? (jj === "SR" ? "6, 4" : "8, 8") : undefined,
+      strokeWidth: jj === "SR" ? 2.5 : 3,
     };
   }
 
+  if (jj === "SR") {
+    return { stroke: SPARK_ASSET_COLORS.CABLE.srRencana, strokeDasharray: "6, 4", strokeWidth: 2.8 };
+  }
   if (jj === "SKUTM") {
     return { stroke: "#7c3aed", strokeDasharray: undefined, strokeWidth: 3.5 };
   }
@@ -477,6 +485,8 @@ export function getValidTrafoOptions(jenis: "Cantol" | "Portal", customOptions?:
  */
 export function renderGarduSvg({
   jenis = "Portal",
+  status = "Baru",
+  uprating = false,
   orientasi = "Horizontal",
   rotationDeg,
   offsetX = 0,
@@ -490,6 +500,8 @@ export function renderGarduSvg({
   onOffsetMouseDown,
 }: {
   jenis?: "Cantol" | "Portal";
+  status?: "Baru" | "Existing";
+  uprating?: boolean;
   orientasi?: "Horizontal" | "Vertikal";
   rotationDeg?: number;
   offsetX?: number;
@@ -502,8 +514,17 @@ export function renderGarduSvg({
   onRotateMouseDown?: (e: React.MouseEvent) => void;
   onOffsetMouseDown?: (e: React.MouseEvent) => void;
 }) {
-  const trafoColor = SPARK_ASSET_COLORS.GARDU.stroke;
-  const trafoBg = SPARK_ASSET_COLORS.GARDU.fill;
+  const isExisting = status === "Existing";
+  const trafoColor = uprating
+    ? SPARK_ASSET_COLORS.GARDU.upratingStroke
+    : isExisting
+    ? SPARK_ASSET_COLORS.GARDU.existingStroke
+    : SPARK_ASSET_COLORS.GARDU.stroke;
+  const trafoBg = uprating
+    ? SPARK_ASSET_COLORS.GARDU.upratingFill
+    : isExisting
+    ? SPARK_ASSET_COLORS.GARDU.existingFill
+    : SPARK_ASSET_COLORS.GARDU.fill;
   const r = poleSize / 2; // 8.5
   const gap = 3;
 
@@ -820,8 +841,14 @@ export function getNodeLabelConfig(node: {
   label?: string;
   konstruksi?: string;
   garduJenis?: string;
+  garduStatus?: "Baru" | "Existing";
+  namaGardu?: string;
   trafoKva?: number;
+  trafoLamaKva?: number;
+  upratingTrafo?: boolean;
   boxKva?: number;
+  boxType?: string;
+  boxDudukan?: string;
   isStartPoint?: boolean;
 }): {
   primaryText: string;
@@ -834,12 +861,21 @@ export function getNodeLabelConfig(node: {
   const startSuffix = node.isStartPoint ? { startText: "Titik Pengambilan" } : {};
 
   if (node.type === "gardu") {
-    const ktr = node.konstruksi || "A1";
-    const gType = `Gardu ${node.garduJenis || "Portal"}`;
-    const kva = `${node.trafoKva || 100} kVA`;
+    const ktr = node.konstruksi || (node.garduStatus === "Existing" ? "Exist" : "A1");
+    const statusLabel = node.garduStatus === "Existing" ? " (Ex)" : "";
+    const gName = node.namaGardu ? `${node.namaGardu} · ` : "";
+    const gType = `${gName}Gardu ${node.garduJenis || "Portal"}${statusLabel}`;
+    const kva =
+      node.upratingTrafo && node.trafoLamaKva
+        ? `UP ${node.trafoLamaKva}→${node.trafoKva || 100} kVA`
+        : `${node.trafoKva || 100} kVA`;
     return {
       primaryText: ktr,
-      primaryColor: "#c2410c",
+      primaryColor: node.upratingTrafo
+        ? "#0284c7"
+        : node.garduStatus === "Existing"
+        ? "#334155"
+        : "#c2410c",
       garduText: gType,
       trafoText: kva,
       ...startSuffix,
@@ -847,10 +883,11 @@ export function getNodeLabelConfig(node: {
   }
 
   if (node.type === "box-app") {
+    const dudukanTag = node.boxDudukan === "Tembok" ? " [Tembok]" : "";
     return {
-      primaryText: "BOX APP",
+      primaryText: node.label || `BOX APP${dudukanTag}`,
       primaryColor: "#1e3a8a",
-      trafoText: `${node.boxKva || 197} kVA`,
+      trafoText: `${node.boxKva || 41.5} kVA`,
       ...startSuffix,
     };
   }

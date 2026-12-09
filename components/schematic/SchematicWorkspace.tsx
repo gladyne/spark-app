@@ -564,6 +564,8 @@ export default function SchematicWorkspace({ onSwitchToMap, projectId }: Props) 
                 savedLayers: proj.data.savedLayers || [],
                 junctions: proj.data.junctions || [],
                 connections: proj.data.connections || [],
+                mapNotes: proj.data.mapNotes || [],
+                standaloneBoxApps: proj.data.standaloneBoxApps || [],
                 draftLayer: null,
                 updatedAt: Date.now(),
               };
@@ -855,6 +857,8 @@ export default function SchematicWorkspace({ onSwitchToMap, projectId }: Props) 
               savedLayers: proj.data.savedLayers || [],
               junctions: proj.data.junctions || [],
               connections: proj.data.connections || [],
+              mapNotes: proj.data.mapNotes || [],
+              standaloneBoxApps: proj.data.standaloneBoxApps || [],
               draftLayer: null,
               updatedAt: Date.now(),
             };

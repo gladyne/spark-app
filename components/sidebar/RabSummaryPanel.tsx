@@ -89,7 +89,10 @@ export default function RabSummaryPanel({ rabSummary, onOpenExportModal }: Props
     return keys;
   }, [groupedData]);
 
-  const hasItems = rabSummary.items.length > 0;
+  const hasItems =
+    rabSummary.items.length > 0 ||
+    (rabSummary.bongkarItems?.length || 0) > 0 ||
+    (rabSummary.perbaikanItems?.length || 0) > 0;
 
   return (
     <div className="rounded-2xl overflow-hidden shadow-sm border border-emerald-200 bg-white transition-all">
@@ -187,6 +190,20 @@ export default function RabSummaryPanel({ rabSummary, onOpenExportModal }: Props
               Upah Pasang: <strong className="text-slate-900">{formatRupiah(rabSummary.subtotalUpah)}</strong>
             </span>
           </div>
+
+          {((rabSummary.bongkarItems?.length || 0) > 0 || (rabSummary.perbaikanItems?.length || 0) > 0) && (
+            <div className="flex items-center justify-between px-2.5 py-1.5 bg-sky-50 border border-sky-200 rounded-xl text-[10px]">
+              <span className="text-sky-900 font-semibold">
+                Jasa Bongkar (60%):{" "}
+                <strong>{formatRupiah(rabSummary.subtotalBongkar || 0)}</strong>
+              </span>
+              <span className="text-sky-300">|</span>
+              <span className="text-sky-900 font-semibold">
+                Jasa Perbaikan (40%):{" "}
+                <strong>{formatRupiah(rabSummary.subtotalPerbaikan || 0)}</strong>
+              </span>
+            </div>
+          )}
 
           {/* Filter Bar & Controls */}
           {hasItems && (

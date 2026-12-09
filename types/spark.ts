@@ -1,5 +1,19 @@
+export type GarduUpratingConfig = {
+  enabled: boolean;
+  trafoLama: string;
+  trafoBaru: string;
+  bongkarTrafoLama?: boolean;
+  komisioning?: boolean;
+  upgradeCantolToPortal?: boolean;
+  upgradeRangkaTrafo?: boolean;
+  upgradeLvBoard?: boolean;
+  upgradePipaInOutlet?: boolean;
+};
+
 export type GarduConfig = {
   jenis: "Cantol" | "Portal";
+  status?: "Baru" | "Existing";
+  namaGardu?: string;
   orientasi?: "Horizontal" | "Vertikal";
   rotationDeg?: number; // rotasi bebas 0-360° (0° = Horizontal, 90° = Vertikal)
   offsetX?: number; // offset visual dari tiang induk (pixel)
@@ -8,7 +22,31 @@ export type GarduConfig = {
   fasa?: "1 phs" | "3 phs";
   lvBoardType?: "2 Jurusan" | "4 Jurusan";
   pipaSize?: '2.5"' | '3"';
+  uprating?: GarduUpratingConfig;
 };
+
+export type BoxAppJenisPengukuran =
+  | "Langsung Tanpa MCB (23-41.5 kVA)"
+  | "Langsung MCCB 41.5 kVA"
+  | "Tidak Langsung MCCB (53-197 kVA)"
+  | "Pengukuran TM";
+
+export type BoxAppConfig = {
+  jenisPengukuran?: BoxAppJenisPengukuran;
+  kva?: string;
+  dudukan?: "Tiang" | "Tembok" | "Tanpa Rangka";
+  status?: "Baru" | "Existing";
+  label?: string;
+  offsetX?: number;
+  offsetY?: number;
+};
+
+export interface StandaloneBoxApp {
+  id: string;
+  lat: number;
+  lng: number;
+  config: BoxAppConfig;
+}
 
 export type SchoorConfig = {
   jenis: "Treck" | "Druck" | "Kontramast";
@@ -62,6 +100,7 @@ export type NetworkLayer = {
   sisipPoles?: Record<number, SisipPoleConfig>;
   underbuildHost?: UnderbuildHostRef;
   gardus: Record<number, GarduConfig>;
+  boxApps?: Record<number, BoxAppConfig>;
   schoors: Record<number, SchoorConfig>;
   konstruksiOverrides: Record<number, string>;
   autoSchoor: boolean;
@@ -147,12 +186,50 @@ export interface DragTarget {
 
 export type MapNoteColor = "amber" | "red" | "blue" | "emerald";
 
+export type MapNoteWorkType = "note" | "outlet-baru" | "rehab-inlet";
+
+export interface OutletBaruRabConfig {
+  jumlahJurusan: number;
+  kabelUkuranMm: 50 | 70 | 95 | 120 | 150;
+  panjangKabelM: number;
+  sepatuKabelCuQty: number;
+  sepatuKabelAlCuQty: number;
+  sistimKumisanQty: number;
+  sistimKumisanUkuranMm?: 35 | 50 | 70;
+  fixedDeadEndQty: number;
+  tambahPipaOutlet?: boolean;
+  pipaPosisi?: "Bawah" | "Samping";
+  pipaUkuran?: '2.5"' | '3"';
+  pipaMaterial?: "Beton" | "Baja";
+  pipaTinggiKekuatan?: "14/350" | "13/350" | "12/350" | "12/200";
+  pipaQty?: number;
+  garduName?: string;
+}
+
+export interface RehabInletRabConfig {
+  modeKerja: "rehab-pipa-dan-kabel" | "perbaikan-pipa-saja" | "ganti-baru-pipa-dan-kabel";
+  kabelUkuranMm: 50 | 70 | 95 | 120 | 150;
+  panjangKabelM: number;
+  sepatuKabelCuQty: number;
+  sepatuKabelAlCuQty: number;
+  pipaQty: number;
+  pipaTiangType?: "1 Tiang 2 Jur" | "2 Tiang 4 Jur";
+  pipaPosisi?: "Bawah" | "Samping";
+  pipaUkuran?: '2.5"' | '3"';
+  pipaMaterial?: "Beton" | "Baja";
+  pipaTinggiKekuatan?: "14/350" | "13/350" | "12/350" | "12/200";
+  garduName?: string;
+}
+
 export interface MapNote {
   id: string;
   lat: number;
   lng: number;
   text: string;
   color?: MapNoteColor;
+  workType?: MapNoteWorkType;
+  outletBaru?: OutletBaruRabConfig;
+  rehabInlet?: RehabInletRabConfig;
   offsetX?: number;
   offsetY?: number;
   targetLabel?: string;

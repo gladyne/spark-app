@@ -41,7 +41,11 @@ export interface SchematicNode {
 
   // Atribut Gardu Distribusi
   garduJenis?: "Portal" | "Cantol";
+  garduStatus?: "Baru" | "Existing";
+  namaGardu?: string;
   trafoKva?: number; // 25, 50, 100, 160, 200, 250, 400, 630, 1000
+  trafoLamaKva?: number;
+  upratingTrafo?: boolean;
   fasa?: "1 phs" | "3 phs";
   rotationDeg?: number; // 0-360°
   offsetX?: number; // visual offset dari tiang/titik sambung (pixel)
@@ -50,6 +54,7 @@ export interface SchematicNode {
   // Atribut Box APP (kWh Meter)
   boxKva?: number; // misal 197 kVA, 41.5 kVA
   boxType?: string; // misal Pengukuran Tidak Langsung
+  boxDudukan?: "Tiang" | "Tembok" | "Tanpa Rangka";
 
   // Atribut Penopang Mekanis (Schoor)
   schoor?: {

@@ -9,6 +9,10 @@ interface Props {
   paletteGarduJenis: GarduConfig["jenis"];
   paletteGarduTrafo: string;
   setPaletteGarduTrafo: (v: string) => void;
+  paletteGarduStatus?: "Baru" | "Existing";
+  setPaletteGarduStatus?: (v: "Baru" | "Existing") => void;
+  paletteGarduNama?: string;
+  setPaletteGarduNama?: (v: string) => void;
   paletteGarduOrientasi: GarduConfig["orientasi"];
   setPaletteGarduOrientasi: (v: GarduConfig["orientasi"]) => void;
   trafoOptions: string[];
@@ -21,7 +25,7 @@ interface Props {
   setConnectMode: (v: boolean) => void;
   setConnectFirst: (v: ConnectFirstState) => void;
   activatePalette: (type: "schoor" | "gardu", subtype: string) => void;
-  toggleEditMode: (mode: "insert" | "delete" | "gardu" | "schoor" | "konstruksi" | "note") => void;
+  toggleEditMode: (mode: "insert" | "delete" | "gardu" | "schoor" | "konstruksi" | "note" | "box-app" | "outlet-baru" | "rehab-inlet") => void;
   highlightedLayerIds: Set<number>;
 }
 
@@ -31,6 +35,8 @@ const selectCls = "w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-slat
 export default function ComponentPalette({
   poles, editMode, isKabelTanah,
   paletteGarduJenis, paletteGarduTrafo, setPaletteGarduTrafo,
+  paletteGarduStatus = "Baru", setPaletteGarduStatus,
+  paletteGarduNama = "", setPaletteGarduNama,
   paletteGarduOrientasi, setPaletteGarduOrientasi, trafoOptions,
   paletteSchoorJenis,
   savedLayers, connections, connectMode, connectFirst,
@@ -38,7 +44,7 @@ export default function ComponentPalette({
   activatePalette, toggleEditMode,
   highlightedLayerIds,
 }: Props) {
-  if (poles.length === 0 && highlightedLayerIds.size === 0) return null;
+  const hasPoleTargets = poles.length > 0 || highlightedLayerIds.size > 0;
 
   return (
     <div className="rounded-2xl overflow-hidden shadow-sm border border-slate-200/80">
@@ -56,6 +62,7 @@ export default function ComponentPalette({
       <div className="bg-white p-4 flex flex-col gap-4">
 
         {/* Trafo / Gardu */}
+        {hasPoleTargets && (
         <div>
           <p className={labelCls}>Trafo / Gardu</p>
           <div className="flex gap-2">
@@ -72,6 +79,41 @@ export default function ComponentPalette({
           </div>
           {editMode === "gardu" && (
             <div className="mt-2 rounded-xl bg-purple-50 border border-purple-100 p-3 flex flex-col gap-2">
+              {setPaletteGarduStatus && (
+                <div>
+                  <label className="text-[10px] text-purple-600 font-bold block mb-1">Status Gardu</label>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {(["Baru", "Existing"] as const).map(st => (
+                      <button
+                        key={st}
+                        type="button"
+                        onClick={() => setPaletteGarduStatus(st)}
+                        className={`py-1.5 px-2 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                          paletteGarduStatus === st
+                            ? st === "Existing"
+                              ? "bg-slate-800 text-white border-slate-800"
+                              : "bg-purple-600 text-white border-purple-600"
+                            : "bg-white text-slate-600 border-purple-200 hover:bg-purple-100/50"
+                        }`}
+                      >
+                        {st === "Baru" ? "⚡ Baru (RAB)" : "🏭 Eksisting"}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {setPaletteGarduNama && (
+                <div>
+                  <label className="text-[10px] text-purple-600 font-bold block mb-1">Label Nama Gardu (Opsional)</label>
+                  <input
+                    type="text"
+                    value={paletteGarduNama}
+                    onChange={e => setPaletteGarduNama(e.target.value)}
+                    placeholder="Contoh: GD. KPG-012"
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-purple-200 bg-white text-xs font-semibold text-slate-800 outline-none focus:border-purple-500"
+                  />
+                </div>
+              )}
               <div>
                 <label className="text-[10px] text-purple-600 font-bold block mb-1">Kapasitas Trafo</label>
                 <select value={paletteGarduTrafo} onChange={e => setPaletteGarduTrafo(e.target.value)} className={selectCls}>
@@ -88,14 +130,69 @@ export default function ComponentPalette({
                 </div>
               )}
               <p className="text-[10px] text-purple-700 font-semibold flex items-center gap-1">
-                <span>👆</span> Klik tiang di peta untuk pasang gardu {paletteGarduJenis} {paletteGarduTrafo}
+                <span>👆</span> Klik tiang di peta untuk pasang gardu {paletteGarduStatus === "Existing" ? "Eksisting " : ""}{paletteGarduJenis} {paletteGarduTrafo}
+              </p>
+            </div>
+          )}
+        </div>
+        )}
+
+        {/* Box APP, Tambah Outlet Baru & Rehab Inlet */}
+        <div>
+          <p className={labelCls}>APP &amp; Pekerjaan Khusus (RAB)</p>
+          <div className="grid grid-cols-3 gap-1.5">
+            <button
+              type="button"
+              onClick={() => toggleEditMode("box-app")}
+              className={`py-2 px-1.5 text-[10.5px] rounded-xl font-bold border transition-all cursor-pointer ${
+                editMode === "box-app"
+                  ? "bg-gradient-to-r from-blue-600 to-indigo-600 text-white border-transparent shadow-md ring-2 ring-blue-300"
+                  : "bg-slate-50 border-slate-200 text-slate-700 hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700"
+              }`}
+              title="Klik tiang untuk pasang Box APP di Tiang, atau klik peta bebas untuk APP Tembok"
+            >
+              📦 Box APP
+            </button>
+            <button
+              type="button"
+              onClick={() => toggleEditMode("outlet-baru")}
+              className={`py-2 px-1.5 text-[10.5px] rounded-xl font-bold border transition-all cursor-pointer ${
+                editMode === "outlet-baru"
+                  ? "bg-gradient-to-r from-emerald-600 to-teal-600 text-white border-transparent shadow-md ring-2 ring-emerald-300"
+                  : "bg-slate-50 border-slate-200 text-slate-700 hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700"
+              }`}
+              title="Tambah Outlet / Jurusan Baru di Gardu/Tiang + hitung RAB"
+            >
+              ⚡ +Outlet
+            </button>
+            <button
+              type="button"
+              onClick={() => toggleEditMode("rehab-inlet")}
+              className={`py-2 px-1.5 text-[10.5px] rounded-xl font-bold border transition-all cursor-pointer ${
+                editMode === "rehab-inlet"
+                  ? "bg-gradient-to-r from-sky-600 to-cyan-600 text-white border-transparent shadow-md ring-2 ring-sky-300"
+                  : "bg-slate-50 border-slate-200 text-slate-700 hover:border-sky-300 hover:bg-sky-50 hover:text-sky-700"
+              }`}
+              title="Tambah Rehab Inlet Gardu + hitung RAB Perbaikan/Pasang"
+            >
+              🔧 +Inlet
+            </button>
+          </div>
+          {(editMode === "box-app" || editMode === "outlet-baru" || editMode === "rehab-inlet") && (
+            <div className="mt-2 rounded-xl bg-blue-50 border border-blue-200 px-3 py-2">
+              <p className="text-[10px] text-blue-800 font-semibold leading-snug">
+                {editMode === "box-app"
+                  ? "👆 Klik tiang untuk Box APP Tiang, atau klik bangunan/peta bebas untuk Box APP Tembok."
+                  : editMode === "outlet-baru"
+                  ? "⚡ Klik gardu atau tiang di peta untuk menaruh simbol Penambahan Outlet / Jurusan Baru + RAB."
+                  : "🔧 Klik gardu atau tiang di peta untuk menaruh simbol Rehab Inlet + RAB."}
               </p>
             </div>
           )}
         </div>
 
         {/* Schoor */}
-        {!isKabelTanah && (
+        {hasPoleTargets && !isKabelTanah && (
           <div>
             <p className={labelCls}>Penopang (Schoor)</p>
             <div className="flex gap-1.5">
@@ -156,6 +253,7 @@ export default function ComponentPalette({
         )}
 
         {/* Konstruksi Tiang */}
+        {hasPoleTargets && (
         <div>
           <p className={labelCls}>Konstruksi Tiang</p>
           <button onClick={() => toggleEditMode("konstruksi")}
@@ -172,8 +270,10 @@ export default function ComponentPalette({
             </div>
           )}
         </div>
+        )}
 
         {/* Edit Tiang */}
+        {hasPoleTargets && (
         <div className="border-t border-dashed border-slate-100 pt-3">
           <p className={labelCls}>Edit Tiang</p>
           <div className="flex gap-2">
@@ -195,6 +295,7 @@ export default function ComponentPalette({
             </button>
           </div>
         </div>
+        )}
 
       </div>
     </div>
