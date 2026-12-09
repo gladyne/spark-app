@@ -731,6 +731,21 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
   const [rabModalOpen, setRabModalOpen] = useState(false);
   const [kondukturUkuran, setKondukturUkuran] = useState(70);
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const sidebarToggleMountedRef = useRef(false);
+
+  useEffect(() => {
+    if (!sidebarToggleMountedRef.current) {
+      sidebarToggleMountedRef.current = true;
+      return;
+    }
+    // Sinkronkan ukuran kanvas Leaflet selama & sesudah animasi lebar sidebar (300ms)
+    const tMid = setTimeout(() => mapRef.current?.invalidateSize(), 160);
+    const tEnd = setTimeout(() => mapRef.current?.invalidateSize(), 330);
+    return () => {
+      clearTimeout(tMid);
+      clearTimeout(tEnd);
+    };
+  }, [sidebarOpen]);
 
   const trafoOptions = ["25 kVA", "50 kVA", "100 kVA", "160 kVA", "200 kVA", "250 kVA", "315 kVA", "400 kVA", "630 kVA", "1000 kVA"];
   const isKabelTanah = jenisJaringan === "SKTM" || jenisJaringan === "SKTR";
@@ -3372,10 +3387,10 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
 
   // ─── Render ───────────────────────────────────────────────────────────────
   return (
-    <div className="flex h-screen w-full font-sans text-gray-800">
+    <div className="flex h-screen w-full font-sans text-gray-800 overflow-hidden">
 
       {/* MAP AREA */}
-      <div className={`flex-1 relative z-0 ${editMode === "insert" || editMode === "note" || editMode === "underbuild" ? "cursor-crosshair" : ""}`}>
+      <div className={`flex-1 min-w-0 relative z-0 ${editMode === "insert" || editMode === "note" || editMode === "underbuild" ? "cursor-crosshair" : ""}`}>
 
         {/* ─── Indikator mode sambung aktif (Tugas 1) ─────────────────────── */}
         {/* Banner mengambang di bawah search bar saat user sedang memilih titik koneksi */}
@@ -4049,21 +4064,38 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
 
       </div>
 
-      {/* SIDEBAR */}
-      <div className={`relative flex-shrink-0 flex flex-col transition-all duration-300 ease-in-out ${sidebarOpen ? "w-[420px]" : "w-0"} bg-slate-50 shadow-2xl z-10 overflow-hidden`}>
+      {/* SIDEBAR WRAPPER (unclipped agar tombol toggle tetap muncul saat sidebar ditutup / w-0) */}
+      <div className="relative flex-shrink-0 flex h-full z-20">
 
-        {/* Toggle button — pinned to left edge of sidebar */}
+        {/* Toggle button — pinned cleanly to left edge of right sidebar, di luar overflow-hidden */}
         <button
+          type="button"
           onClick={() => setSidebarOpen(v => !v)}
-          className="absolute top-1/2 -translate-y-1/2 -right-4 z-20 w-8 h-16 bg-gradient-to-b from-blue-600 to-indigo-700 rounded-r-2xl flex items-center justify-center shadow-lg shadow-blue-500/30 hover:from-blue-500 hover:to-indigo-600 transition-all active:scale-95 group"
+          className="absolute top-1/2 -translate-y-1/2 -left-8 z-30 w-8 h-16 bg-gradient-to-b from-blue-600 to-indigo-700 rounded-l-2xl flex items-center justify-center shadow-lg shadow-blue-500/30 hover:from-blue-500 hover:to-indigo-600 transition-all active:scale-95 cursor-pointer group border border-r-0 border-blue-400/30"
           title={sidebarOpen ? "Sembunyikan sidebar" : "Tampilkan sidebar"}
+          aria-label={sidebarOpen ? "Sembunyikan sidebar" : "Tampilkan sidebar"}
+          aria-expanded={sidebarOpen}
         >
-          <svg className={`w-4 h-4 text-white transition-transform duration-300 ${sidebarOpen ? "" : "rotate-180"}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+          <svg
+            className={`w-4 h-4 text-white transition-transform duration-300 ${sidebarOpen ? "rotate-180" : ""}`}
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+            strokeWidth={2.5}
+          >
             <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
           </svg>
         </button>
 
-        <div className="w-[420px] flex flex-col overflow-y-auto h-full">
+        {/* SIDEBAR DRAWER */}
+        <div
+          className={`flex flex-col transition-all duration-300 ease-in-out ${
+            sidebarOpen ? "w-[420px] max-w-[calc(100vw-2rem)]" : "w-0 pointer-events-none"
+          } bg-slate-50 shadow-2xl overflow-hidden h-full`}
+          aria-hidden={!sidebarOpen}
+        >
+
+        <div className="w-[420px] max-w-[calc(100vw-2rem)] flex flex-col overflow-y-auto h-full">
 
         {/* Branded header */}
         <div className="relative overflow-hidden bg-gradient-to-br from-slate-900 via-blue-950 to-indigo-900 px-6 py-5 flex-shrink-0">
@@ -4466,7 +4498,8 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
         />
         </div>{/* end p-5 inner */}
         </div>{/* end w-[420px] scroll */}
-      </div>{/* end sidebar */}
+        </div>{/* end sidebar */}
+      </div>{/* end sidebar wrapper */}
 
       {/* ─── Global Modals (Root Level, Escapes Map & Sidebar Stacking Context) ─── */}
       <RekapModal
