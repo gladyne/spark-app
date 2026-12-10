@@ -33,7 +33,7 @@ import type {
 } from "../types/spark";
 import { haversineMeters } from "../lib/geo";
 import { DEFAULT_NOTE_OFFSET, getMapNoteWorkMeta } from "../lib/mapNoteStyles";
-import { countPoleTypes, computePoleTypes, computeGroundedIndices, filterJtmJunctionSets, isDualSutmSkutr, layerHasJtm, poleSupportsJtm, parseDualKonstruksiOverride, buildAffiliatedKonstruksiEntries, buildUpdatedOverridesPerLayer, extractGarduPole2UpdatesPerLayer } from "../lib/computePoleData";
+import { countPoleTypes, computePoleTypes, computeGroundedIndices, filterJtmJunctionSets, isDualSutmSkutr, layerHasJtm, poleSupportsJtm, parseDualKonstruksiOverride, formatDualKonstruksiOverride, buildAffiliatedKonstruksiEntries, buildUpdatedOverridesPerLayer, extractGarduPole2UpdatesPerLayer } from "../lib/computePoleData";
 import { buildBranchTapSpecsForLayer, buildUnifiedSavedLayerStats, getLayerJunctionSets, resolveJunctionSets, sanitizeJunctions } from "../lib/networkGrouping";
 import { buildBoxAppSvg, buildGarduSvg, buildSchoorSvg } from "../lib/svgUtils";
 import { formatGarduUpratingText, getValidTiangCombo, getPoleStyle, handleTiangMaterialChange, SPARK_ASSET_COLORS } from "../lib/assetStyles";
@@ -44,7 +44,7 @@ import MapCenterTracker from "./map/MapCenterTracker";
 import SavedLayersRenderer from "./map/SavedLayersRenderer";
 import MapNotesRenderer from "./map/MapNotesRenderer";
 import MapAnnotationsLayer from "./map/MapAnnotationsLayer";
-import { findBranchesAtGardu } from "../lib/garduPortal";
+import { findBranchesAtGardu, getPortalTravesLabel } from "../lib/garduPortal";
 import { newAnnotationId, ANNOTATION_STROKE_COLORS } from "../lib/schematic/annotations";
 
 import GarduModal from "./modals/GarduModal";
@@ -1175,6 +1175,29 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     };
   }, [offsettingGardu]);
 
+  // Konstruksi TM Tiang 1 Gardu Portal (traves) yang sedang diedit di Form Gardu ("" = otomatis)
+  const [garduPole1Ktm, setGarduPole1Ktm] = useState<string>("");
+  const garduPole1KtmInitialRef = useRef<string>("");
+  useEffect(() => {
+    let raw: string | undefined;
+    let jenis = "";
+    if (selectedGarduIdx !== null) {
+      raw = konstruksiOverrides[selectedGarduIdx];
+      jenis = resolveHostJenisJaringan(jenisJaringan);
+    } else if (savedGarduTarget !== null) {
+      const sl = savedLayers.find(l => l.id === savedGarduTarget.layerId);
+      raw = sl?.konstruksiOverrides?.[savedGarduTarget.poleIdx];
+      jenis = sl?.jenisJaringan || "";
+    } else {
+      return;
+    }
+    const tm = jenis.includes("SUTM") ? parseDualKonstruksiOverride(jenis, raw).jtmOverride || "" : "";
+    setGarduPole1Ktm(tm);
+    garduPole1KtmInitialRef.current = tm;
+    // Hanya saat Form Gardu dibuka (target berubah)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedGarduIdx, savedGarduTarget]);
+
   useEffect(() => {
     if (selectedGarduIdx !== null) {
       setTempGardu(
@@ -1517,7 +1540,12 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     return best;
   };
 
-  const handleSnapClick = (lat: number, lng: number, which: "start" | "end") => {
+  const handleSnapClick = (
+    lat: number,
+    lng: number,
+    which: "start" | "end",
+    opts?: { garduTiang2?: boolean }
+  ) => {
     if (which === "end" && !startPos) {
       alert("Wajib tentukan Titik Awal (Start) terlebih dahulu!");
       setMode("start");
@@ -1547,14 +1575,18 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
           return;
         }
       }
+      // Klik di tiang ke-2 Gardu Portal → titik pengambilan di Tiang 2 (koordinat tetap tiang induk)
+      const snapInfo: SnapInfo = opts?.garduTiang2 && !info.standaloneBoxAppId ? { ...info, garduTiang2: true } : info;
       // Ada tiang ujung terdekat / Box APP terdekat — minta konfirmasi sebelum snap
       const confirmMsg = info.standaloneBoxAppId
         ? `Sambungkan langsung ke Box APP "${info.label}"?`
+        : snapInfo.garduTiang2
+        ? `Sambungkan ke Tiang 2 Gardu Portal pada "${info.label}"?`
         : `Sambungkan ke ujung jaringan "${info.label}"?`;
       const confirmed = window.confirm(confirmMsg);
       if (confirmed) {
-        if (which === "start") { setStartPos(pos); setSnapStart(info); }
-        else { setEndPos(pos); setSnapEnd(info); }
+        if (which === "start") { setStartPos(pos); setSnapStart(snapInfo); }
+        else { setEndPos(pos); setSnapEnd(snapInfo); }
       } else {
         // User tolak — pakai koordinat klik asli tanpa snap
         if (which === "start") { setStartPos([lat, lng]); setSnapStart(null); }
@@ -1599,7 +1631,12 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     setTimeout(() => setConnectNotif(null), 2600);
   };
 
-  const handleDirectSnapEndpoint = (lat: number, lng: number, app?: StandaloneBoxApp) => {
+  const handleDirectSnapEndpoint = (
+    lat: number,
+    lng: number,
+    app?: StandaloneBoxApp,
+    opts?: { garduTiang2?: boolean }
+  ) => {
     if (mode !== "start" && mode !== "end") return;
     const which = mode;
     if (which === "end" && !startPos) {
@@ -1618,7 +1655,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
       if (which === "start") { setStartPos(pos); setSnapStart(info); }
       else { setEndPos(pos); setSnapEnd(info); }
     } else {
-      handleSnapClick(lat, lng, which);
+      handleSnapClick(lat, lng, which, opts);
     }
     setMode(null);
   };
@@ -2485,6 +2522,13 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
       sisipPoles: { ...sisipPoles },
       autoSchoor, autoSchoorThreshold,
     };
+    // Titik sambung Tiang 2 Gardu Portal: dari snap saat menggambar, atau pilihan lama saat edit layer
+    {
+      const prevT2 = savedLayers.find(l => l.id === id)?.garduTiang2;
+      const t2Start = snapStart ? Boolean(snapStart.garduTiang2) : Boolean(prevT2?.start);
+      const t2End = snapEnd ? Boolean(snapEnd.garduTiang2) : Boolean(prevT2?.end);
+      if (t2Start || t2End) draftLayer.garduTiang2 = { start: t2Start || undefined, end: t2End || undefined };
+    }
 
     let nextLayers = [...savedLayers.filter(l => l.id !== id), draftLayer];
     let nextJunctions: JunctionInfo[] = junctions.map(j => {
@@ -3530,17 +3574,48 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     }
   };
 
+  // Tulis konstruksi TM Tiang 1 (traves Gardu Portal) ke override tiang, mempertahankan bagian TR
+  const applyPole1KtmOverride = (jenis: string, raw: string | undefined): string | undefined => {
+    const parsed = parseDualKonstruksiOverride(jenis, raw);
+    const tm = garduPole1Ktm || undefined;
+    if (isDualSutmSkutr(jenis)) return formatDualKonstruksiOverride(tm, parsed.jtrOverride);
+    return tm;
+  };
+  const shouldWritePole1Ktm = () =>
+    tempGardu.jenis === "Portal" && garduPole1Ktm !== garduPole1KtmInitialRef.current;
+
   const saveGardu = () => {
     if (selectedGarduIdx !== null) {
       commitHistory(`Simpan gardu ${tempGardu.jenis}`);
       setGardus(prev => ({ ...prev, [selectedGarduIdx]: tempGardu }));
+      if (shouldWritePole1Ktm() && jenisJaringan.includes("SUTM")) {
+        const idx = selectedGarduIdx;
+        const jenis = resolveHostJenisJaringan(jenisJaringan);
+        setKonstruksiOverrides(prev => {
+          const next = { ...prev };
+          const v = applyPole1KtmOverride(jenis, prev[idx]);
+          if (v === undefined) delete next[idx];
+          else next[idx] = v;
+          return next;
+        });
+      }
       setSelectedGarduIdx(null);
     } else if (savedGarduTarget !== null) {
       commitHistory(`Update gardu tersimpan (${tempGardu.jenis})`);
+      const writeKtm = shouldWritePole1Ktm();
       setSavedLayers(prev => prev.map(l => {
         if (l.id !== savedGarduTarget.layerId) return l;
+        let nextOverrides = l.konstruksiOverrides;
+        if (writeKtm && l.jenisJaringan.includes("SUTM")) {
+          const idx = savedGarduTarget.poleIdx;
+          nextOverrides = { ...(l.konstruksiOverrides || {}) };
+          const v = applyPole1KtmOverride(l.jenisJaringan, nextOverrides[idx]);
+          if (v === undefined) delete nextOverrides[idx];
+          else nextOverrides[idx] = v;
+        }
         return {
           ...l,
+          konstruksiOverrides: nextOverrides,
           gardus: { ...(l.gardus || {}), [savedGarduTarget.poleIdx]: tempGardu },
         };
       }));
@@ -4609,7 +4684,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
             editMode={editMode}
             standaloneBoxApps={standaloneBoxApps}
             drawMode={mode}
-            onSnapEndpointClick={(lat, lng) => handleDirectSnapEndpoint(lat, lng)}
+            onSnapEndpointClick={(lat, lng, opts) => handleDirectSnapEndpoint(lat, lng, undefined, opts)}
             onPoleEdit={handleSavedPoleEdit}
             onEditKonstruksi={(layerId, poleIdx) => setSelectedKonstruksiSaved({ layerId, poleIdx })}
             onUpdateGarduConfig={handleUpdateGarduConfig}
@@ -4842,10 +4917,8 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
             if (gardu) {
               const isGrdEx = gardu.status === "Existing";
               const isGrdUp = Boolean(gardu.uprating?.enabled);
-              const t2Tag =
-                gardu.jenis === "Portal" && gardu.pole2Konstruksi
-                  ? ` | T2: ${gardu.pole2Konstruksi}`
-                  : "";
+              const travesLbl = getPortalTravesLabel(gardu);
+              const t2Tag = travesLbl ? ` | ${travesLbl}` : "";
               if (isGrdUp && gardu.uprating) {
                 const upTxt = formatGarduUpratingText(
                   gardu.namaGardu,
@@ -4870,7 +4943,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
               const appClr = isExApp ? "#334155" : isPd ? "#0369a1" : "#1d4ed8";
               mapLabelHtml += `<br/><span style="color:${appClr}; font-size:9.5px; font-weight:800;">📦 ${appLbl}</span>`;
             }
-            if (activeSisipCfg) {
+            if (activeSisipCfg && statusJaringan === "Existing") {
               const sTag = `<span style="display:inline-block;margin-top:1px;background:#eef2ff;color:#4338ca;border:1px solid #c7d2fe;border-radius:3px;padding:0 3px;font-size:8px;font-weight:800;">SISIP ${activeSisipCfg.tinggi}m</span>`;
               mapLabelHtml = mapLabelHtml ? `${mapLabelHtml}<br/>${sTag}` : sTag;
             }
@@ -5100,9 +5173,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                                   gardu.uprating.trafoBaru || gardu.trafo
                                 )
                               : `${gardu.namaGardu ? `${gardu.namaGardu} · ` : ""}⚡ GARDU ${gardu.jenis.toUpperCase()} (${gardu.status === "Existing" ? "EKSISTING" : "BARU"}) · ${gardu.trafo}`}
-                            {gardu.jenis === "Portal" && gardu.pole2Konstruksi
-                              ? ` · T2: ${gardu.pole2Konstruksi}`
-                              : ""}
+                            {getPortalTravesLabel(gardu) ? ` · ${getPortalTravesLabel(gardu)}` : ""}
                           </div>
                         )}
                         {boxApp && (
@@ -5744,6 +5815,13 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
             onQuickAddOutletBaru={(gName) => launchQuickWork("outlet-baru", gName)}
             onQuickAddRehabInlet={(gName) => launchQuickWork("rehab-inlet", gName)}
             onQuickAddRehabPhbtr={(gName) => launchQuickWork("rehab-phbtr", gName)}
+            showTravesTm={
+              selectedGarduIdx !== null
+                ? jenisJaringan.includes("SUTM")
+                : Boolean(savedLayers.find(l => l.id === savedGarduTarget!.layerId)?.jenisJaringan.includes("SUTM"))
+            }
+            pole1Konstruksi={garduPole1Ktm}
+            onChangePole1Konstruksi={setGarduPole1Ktm}
             branchConnections={
               gCoord
                 ? findBranchesAtGardu(

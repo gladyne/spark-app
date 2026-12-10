@@ -23,6 +23,12 @@ export type GarduConfig = {
   lvBoardType?: "2 Jurusan" | "4 Jurusan";
   pipaSize?: '2.5"' | '3"';
   pole2Konstruksi?: string; // override konstruksi Tiang ke-2 pada Gardu Portal
+  /**
+   * Susunan traves Gardu Portal: 1 = satu traves (A1 / B3) untuk kedua tiang,
+   * 2 = traves per tiang (konstruksi Tiang 1 & Tiang 2 masing-masing).
+   * Kosong = otomatis (2 bila pole2Konstruksi diisi, selain itu 1).
+   */
+  portalTraves?: 1 | 2;
   uprating?: GarduUpratingConfig;
 };
 
@@ -158,6 +164,8 @@ export type SnapInfo = {
   poleIdx?: number;
   sisipConfig?: SisipPoleConfig;
   standaloneBoxAppId?: string;
+  /** Titik pengambilan di Tiang 2 Gardu Portal (tampilan saja; koordinat tetap tiang induk). */
+  garduTiang2?: boolean;
 };
 
 // State "klik pertama" dalam mode connect (tiang BRANCH).

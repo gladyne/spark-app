@@ -10,7 +10,13 @@ import { formatGarduUpratingText, getPoleStyle } from "../../lib/assetStyles";
 import { computePoleTypes, computeGroundedIndices, filterJtmJunctionSets, isDualSutmSkutr, isStatusExisting, layerHasJtm, poleSupportsJtm, parseDualKonstruksiOverride, resolveHostJunctionDisplayParts } from "../../lib/computePoleData";
 import { getLayerJunctionSets, resolveJunctionSets } from "../../lib/networkGrouping";
 import { offsetCartesianPolyline } from "../../lib/underbuildUtils";
-import { collectPortalHosts, findPortalHostAt, portalPole2Offset, PORTAL_MAP_GAP_PX } from "../../lib/garduPortal";
+import {
+  collectPortalHosts,
+  findPortalHostAt,
+  getPortalTravesLabel,
+  portalPole2Offset,
+  PORTAL_MAP_GAP_PX,
+} from "../../lib/garduPortal";
 
 interface Props {
   savedLayers: NetworkLayer[];
@@ -66,7 +72,7 @@ interface Props {
   onDeleteSavedPole?: (layerId: number, poleIdx: number) => void;
   standaloneBoxApps?: StandaloneBoxApp[];
   drawMode?: "start" | "end" | null;
-  onSnapEndpointClick?: (lat: number, lng: number) => void;
+  onSnapEndpointClick?: (lat: number, lng: number, opts?: { garduTiang2?: boolean }) => void;
 }
 
 // ─── Tipe data untuk state rotasi aktif ──────────────────────────────────────
@@ -793,10 +799,8 @@ export default function SavedLayersRenderer({
               if (gardu) {
                 const isGrdExist = gardu.status === "Existing";
                 const isGrdUp = Boolean(gardu.uprating?.enabled);
-                const t2Tag =
-                  gardu.jenis === "Portal" && gardu.pole2Konstruksi
-                    ? ` | T2: ${gardu.pole2Konstruksi}`
-                    : "";
+                const travesLbl = getPortalTravesLabel(gardu);
+                const t2Tag = travesLbl ? ` | ${travesLbl}` : "";
                 if (isGrdUp && gardu.uprating) {
                   const upText = formatGarduUpratingText(
                     gardu.namaGardu,
@@ -822,7 +826,8 @@ export default function SavedLayersRenderer({
                 const appClr = isExApp ? "#334155" : isPd ? "#0369a1" : "#1d4ed8";
                 mapLabelHtml += `<br/><span style="color:${appClr};font-size:9.5px;font-weight:800;">📦 ${appLbl}</span>`;
               }
-              if (sisipCfg) {
+              // Label SISIP hanya untuk tiang baru yang disisipkan ke jalur EXISTING
+              if (sisipCfg && isLayerExisting) {
                 const sisipTag = `<span style="display:inline-block;margin-top:1px;background:#eef2ff;color:#4338ca;border:1px solid #c7d2fe;border-radius:3px;padding:0 3px;font-size:8px;font-weight:800;">SISIP ${sisipCfg.tinggi}m</span>`;
                 mapLabelHtml = mapLabelHtml ? `${mapLabelHtml}<br/>${sisipTag}` : sisipTag;
               }
@@ -1007,10 +1012,13 @@ export default function SavedLayersRenderer({
                       onUpdateSavedPole(layer.id, idx, newLatLng);
                     },
                     // Klik: mode sambung jaringan atau eksekusi tool edit (Group Edit Mode)
-                    click: () => {
+                    click: (e: L.LeafletMouseEvent) => {
                       if (didDragRef.current) { didDragRef.current = false; return; }
                       if (drawMode === "start" || drawMode === "end") {
-                        if (onSnapEndpointClick) onSnapEndpointClick(pos[0], pos[1]);
+                        // Klik tepat di tiang ke-2 Gardu Portal → titik pengambilan di Tiang 2
+                        const clickedEl = e?.originalEvent?.target as HTMLElement | null;
+                        const onPole2 = Boolean(clickedEl?.closest?.(".gardu-pole2"));
+                        if (onSnapEndpointClick) onSnapEndpointClick(pos[0], pos[1], onPole2 ? { garduTiang2: true } : undefined);
                         return;
                       }
                       if (connectMode) {
@@ -1172,9 +1180,7 @@ export default function SavedLayersRenderer({
                                   gardu.uprating.trafoBaru || gardu.trafo
                                 )
                               : `${gardu.namaGardu ? `${gardu.namaGardu} · ` : ""}⚡ Gardu ${gardu.jenis} (${gardu.status === "Existing" ? "Eksisting" : "Baru"}) · ${gardu.trafo}`}
-                            {gardu.jenis === "Portal" && gardu.pole2Konstruksi
-                              ? ` · T2: ${gardu.pole2Konstruksi}`
-                              : ""}
+                            {getPortalTravesLabel(gardu) ? ` · ${getPortalTravesLabel(gardu)}` : ""}
                           </div>
                         )}
                         {boxApp && (

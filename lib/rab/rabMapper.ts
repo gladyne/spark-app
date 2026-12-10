@@ -1,4 +1,5 @@
 import { RAB_CATALOG_BY_ROW } from "./rabCatalogData";
+import { getPortalTravesMode } from "../garduPortal";
 import type {
   RabItemResult,
   RabWarning,
@@ -814,8 +815,21 @@ export function calculateRabVolumes(
             ((i === 0 || i === layer.poles.length - 1) ? "A3 Pole" : "A1");
 
           emitSutmPoleKonstruksi(jtmCode, pMat, pHeight, `Tiang #${i + 1}`, tmCircuitMult, i);
-          if (grdAtPole && grdAtPole.status !== "Existing" && grdAtPole.jenis === "Portal" && grdAtPole.pole2Konstruksi) {
-            emitSutmPoleKonstruksi(grdAtPole.pole2Konstruksi, pMat, pHeight, `Tiang Gardu #2 Portal (Tiang #${i + 1})`, tmCircuitMult);
+          // Gardu Portal 2 Traves: traves Tiang 2 dihitung (default sama dengan Tiang 1).
+          // 1 Traves (A1/B3): satu traves untuk kedua tiang, cukup konstruksi Tiang 1.
+          if (
+            grdAtPole &&
+            grdAtPole.status !== "Existing" &&
+            grdAtPole.jenis === "Portal" &&
+            getPortalTravesMode(grdAtPole) === 2
+          ) {
+            emitSutmPoleKonstruksi(
+              grdAtPole.pole2Konstruksi || jtmCode,
+              pMat,
+              pHeight,
+              `Traves Tiang #2 Gardu Portal (Tiang #${i + 1})`,
+              tmCircuitMult
+            );
           }
 
           if (!hasGardu && isGrounded) {

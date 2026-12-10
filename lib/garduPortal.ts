@@ -123,3 +123,20 @@ export function schematicEdgeEndPoint(
   const o = portalPole2Offset(node.rotationDeg || 0, PORTAL_SCHEMATIC_POLE_DIST_PX);
   return { x: node.x + (node.offsetX || 0) + o.dx, y: node.y + (node.offsetY || 0) + o.dy };
 }
+
+/** Mode traves Gardu Portal: 1 = satu traves (A1/B3), 2 = traves per tiang. */
+export function getPortalTravesMode(g?: Pick<GarduConfig, "portalTraves" | "pole2Konstruksi"> | null): 1 | 2 {
+  if (!g) return 1;
+  if (g.portalTraves === 1 || g.portalTraves === 2) return g.portalTraves;
+  return g.pole2Konstruksi ? 2 : 1;
+}
+
+/** Keterangan singkat susunan traves untuk label gambar, mis. "2 Traves (T2: B3)". */
+export function getPortalTravesLabel(
+  g?: Pick<GarduConfig, "jenis" | "portalTraves" | "pole2Konstruksi"> | null
+): string {
+  if (!g || g.jenis !== "Portal") return "";
+  const mode = getPortalTravesMode(g);
+  if (mode === 2) return `2 Traves (T2: ${g.pole2Konstruksi || "= T1"})`;
+  return g.portalTraves === 1 ? "1 Traves" : "";
+}

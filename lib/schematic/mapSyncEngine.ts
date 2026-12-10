@@ -676,6 +676,7 @@ export function buildMapSyncPlan(
             : undefined,
         upratingTrafo: Boolean(pole.gardu?.uprating?.enabled),
         garduPole2Konstruksi: pole.gardu?.pole2Konstruksi,
+        garduPortalTraves: pole.gardu?.portalTraves,
         rotationDeg:
           pole.gardu?.rotationDeg ||
           (pole.gardu?.orientasi === "Vertikal" ? 90 : 0),
@@ -762,6 +763,7 @@ export function buildMapSyncPlan(
             : undefined,
         upratingTrafo: Boolean(pole.gardu?.uprating?.enabled),
         garduPole2Konstruksi: pole.gardu?.pole2Konstruksi,
+        garduPortalTraves: pole.gardu?.portalTraves,
         schoor: schoorData,
       };
 

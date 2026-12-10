@@ -48,6 +48,7 @@ export interface SchematicNode {
   trafoLamaKva?: number;
   upratingTrafo?: boolean;
   garduPole2Konstruksi?: string;
+  garduPortalTraves?: 1 | 2;
   fasa?: "1 phs" | "3 phs";
   rotationDeg?: number; // 0-360°
   offsetX?: number; // visual offset dari tiang/titik sambung (pixel)

@@ -1,4 +1,5 @@
 import * as turf from "@turf/turf";
+import { getPortalTravesMode } from "./garduPortal";
 import { haversineMeters } from "./geo";
 
 export function isDualSutmSkutr(jenisJaringan: string): boolean {
@@ -381,6 +382,7 @@ export interface AffiliatedKonstruksiLayerLike {
       status?: "Baru" | "Existing";
       namaGardu?: string;
       pole2Konstruksi?: string;
+      portalTraves?: 1 | 2;
     }
   >;
   sisipPoles?: Record<number, { material?: string; tinggi: number; kekuatan?: number; daN?: number; isJtmSupport?: boolean }>;
@@ -461,14 +463,19 @@ export function buildAffiliatedKonstruksiEntries(params: {
     const sisipCfg = layer.sisipPoles?.[idx];
     const grd = layer.gardus?.[idx];
     const allowJtm = poleSupportsJtm(layer.jenisJaringan, sisipCfg);
+    const portalMode = grd?.jenis === "Portal" ? getPortalTravesMode(grd) : 1;
     const garduPole1Prefix = grd
       ? grd.jenis === "Portal"
-        ? "Tiang Gardu #1 (Portal)"
+        ? portalMode === 2
+          ? "Traves Tiang #1 (Portal)"
+          : "Gardu Portal • 1 Traves"
         : "Tiang Gardu (Cantol)"
       : "";
     const resolvedPrefix = [badgePrefix, garduPole1Prefix].filter(Boolean).join(" • ");
     const pushPortalPole2Entry = (defaultJenis: string) => {
       if (badgePrefix || grd?.jenis !== "Portal") return;
+      // 1 Traves: kedua tiang memakai satu traves → tidak ada konstruksi Tiang 2 terpisah
+      if (getPortalTravesMode(grd) !== 2) return;
       const p2Key = `${layer.id}:${idx}:gardu-pole2`;
       if (seenKeys.has(p2Key)) return;
       seenKeys.add(p2Key);
@@ -477,7 +484,7 @@ export function buildAffiliatedKonstruksiEntries(params: {
         targetLayerId: layer.id,
         targetPoleIdx: idx,
         role: "gardu-pole2",
-        badge: "Tiang Gardu #2 (Portal) • Konstruksi",
+        badge: "Traves Tiang #2 (Portal)",
         layerLabel: layer.label,
         parentJenisJaringan: layer.jenisJaringan,
         jenisJaringan: defaultJenis,

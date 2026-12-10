@@ -142,7 +142,7 @@ export function buildGarduSvg(
   <div class="gardu-group" style="position:absolute;top:${offY}px;left:${offX}px;width:${poleSize}px;height:${poleSize}px;z-index:9;pointer-events:auto;">
     <div style="position:absolute;top:0;left:0;width:${poleSize}px;height:${poleSize}px;transform:rotate(${rot}deg);transform-origin:${poleSize / 2}px ${poleSize / 2}px;overflow:visible;">
       <!-- Tiang ke-2 (Portal) -->
-      <div class="gardu-body" style="position:absolute;top:0px;left:-${poleSize + gap}px;width:${poleSize}px;height:${poleSize}px;border:${strokeW}px solid ${currentPoleBorder};background:${secPoleBg};border-radius:50%;z-index:9;box-shadow:0px 2px 4px rgba(0,0,0,0.5);" title="Tiang ke-2 Gardu Portal (satu kesatuan dengan tiang induk)"></div>
+      <div class="gardu-body gardu-pole2" style="position:absolute;top:0px;left:-${poleSize + gap}px;width:${poleSize}px;height:${poleSize}px;border:${strokeW}px solid ${currentPoleBorder};background:${secPoleBg};border-radius:50%;z-index:9;box-shadow:0px 2px 4px rgba(0,0,0,0.5);" title="Tiang ke-2 Gardu Portal (satu kesatuan dengan tiang induk)"></div>
       <!-- Balok Trafo melintang kedua tiang -->
       <div class="gardu-body" style="position:absolute;top:-${poleSize}px;left:-${poleSize + gap}px;width:${poleSize * 2 + gap}px;height:${poleSize}px;z-index:8;" title="${upratingTitle || "Gardu Portal (2 tiang, satu kesatuan)"}">
         <svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none" style="overflow:visible;">

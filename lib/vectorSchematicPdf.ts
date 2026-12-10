@@ -39,7 +39,7 @@ import {
   type PoleTypeResult,
 } from "./computePoleData";
 import { resolveJunctionSets } from "./networkGrouping";
-import { collectPortalHosts, findPortalHostAt, PORTAL_PDF_GAP_MM } from "./garduPortal";
+import { collectPortalHosts, findPortalHostAt, getPortalTravesLabel, PORTAL_PDF_GAP_MM } from "./garduPortal";
 import {
   arrowHeadPolygon,
   ellipsePolygon,
@@ -1851,7 +1851,8 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
         const isGrdEx = grd.status === "Existing";
         const isGrdUp = Boolean(grd.uprating?.enabled);
         const gClr = isGrdUp ? "#0284c7" : isGrdEx ? "#334155" : "#7e22ce";
-        const t2Txt = grd.jenis === "Portal" && grd.pole2Konstruksi ? ` | T2: ${grd.pole2Konstruksi}` : "";
+        const travesLbl = getPortalTravesLabel(grd);
+        const t2Txt = travesLbl ? ` | ${travesLbl}` : "";
         if (isGrdUp && grd.uprating) {
           labelLines.push({
             text: formatGarduUpratingText(

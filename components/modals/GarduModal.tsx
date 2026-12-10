@@ -2,6 +2,18 @@
 import { useEffect } from "react";
 import type { GarduConfig } from "../../types/spark";
 import type { GarduBranchRef } from "../../lib/garduPortal";
+import { getPortalTravesMode } from "../../lib/garduPortal";
+
+const TM_KONSTRUKSI_OPTIONS: { code: string; label: string }[] = [
+  { code: "A1", label: "A1 – Tiang Lurus" },
+  { code: "A2", label: "A2 – Sudut Kecil" },
+  { code: "A3", label: "A3 – Ujung / Tarik" },
+  { code: "A3 Pole", label: "A3 Pole" },
+  { code: "A3 Branch", label: "A3 Branch" },
+  { code: "2xA3", label: "2xA3 – Sudut Besar" },
+  { code: "B3", label: "B3 – Jarak Jauh" },
+];
+const POLE2_KONSTRUKSI_CODES = ["A1", "A2", "A3", "A3 Pole", "A3 Branch", "B3", "2xA3", "FDE", "S", "LA", "BDL+DE"];
 import {
   CANTOL_MAX_KVA,
   getValidTrafoOptions,
@@ -24,6 +36,11 @@ interface Props {
   /** Jaringan/cabang yang tersambung di gardu ini (untuk pilihan Tiang 1 / Tiang 2 portal) */
   branchConnections?: GarduBranchRef[];
   onSetBranchTiang?: (layerId: number, end: "start" | "end", tiang2: boolean) => void;
+  /** Jaringan gardu ini memiliki sisi TM (SUTM) → konstruksi traves TM bisa diatur */
+  showTravesTm?: boolean;
+  /** Konstruksi TM Tiang 1 ("" = otomatis) */
+  pole1Konstruksi?: string;
+  onChangePole1Konstruksi?: (code: string) => void;
 }
 
 export default function GarduModal({
@@ -40,7 +57,22 @@ export default function GarduModal({
   onQuickAddRehabPhbtr,
   branchConnections = [],
   onSetBranchTiang,
+  showTravesTm = false,
+  pole1Konstruksi = "",
+  onChangePole1Konstruksi,
 }: Props) {
+  const travesMode = getPortalTravesMode(tempGardu);
+  const setTravesMode = (mode: 1 | 2) => {
+    setTempGardu({
+      ...tempGardu,
+      portalTraves: mode,
+      // 1 Traves: tidak ada konstruksi Tiang 2 terpisah
+      pole2Konstruksi: mode === 1 ? undefined : tempGardu.pole2Konstruksi,
+    });
+    if (mode === 1 && showTravesTm && onChangePole1Konstruksi && pole1Konstruksi !== "A1" && pole1Konstruksi !== "B3") {
+      onChangePole1Konstruksi("A1");
+    }
+  };
   const isExisting = tempGardu.status === "Existing";
   const isUprating = Boolean(isExisting && tempGardu.uprating?.enabled);
   const effectiveCantol =
@@ -221,27 +253,94 @@ export default function GarduModal({
       </div>
 
       {tempGardu.jenis === "Portal" && (
-        <div className="mb-3">
-          <label className="text-xs text-gray-600 font-bold mb-1 block">
-            Konstruksi Tiang Gardu #2 (Portal):
-          </label>
-          <select
-            className="w-full p-2 border border-gray-300 rounded-lg bg-gray-50 text-xs font-semibold focus:ring-2 focus:ring-purple-400 outline-none"
-            value={tempGardu.pole2Konstruksi || ""}
-            onChange={(e) =>
-              setTempGardu({
-                ...tempGardu,
-                pole2Konstruksi: e.target.value || undefined,
-              })
-            }
-          >
-            <option value="">Otomatis / Ikuti Konstruksi Tiang #1</option>
-            {["A1", "A2", "A3", "A3 Pole", "A3 Branch", "B3", "2xA3", "FDE", "S", "LA", "BDL+DE"].map((code) => (
-              <option key={code} value={code}>
-                {code}
-              </option>
+        <div className="mb-3 rounded-lg border border-purple-200 bg-purple-50/40 p-2.5">
+          <label className="text-xs text-gray-700 font-bold mb-1.5 block">Susunan Traves Gardu Portal (2 Tiang)</label>
+          <div className="grid grid-cols-2 gap-1.5 mb-2">
+            {([1, 2] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => setTravesMode(m)}
+                className={`py-1.5 px-2 rounded-lg border text-[11px] font-bold cursor-pointer transition ${
+                  travesMode === m
+                    ? "bg-purple-600 text-white border-purple-600 shadow-sm"
+                    : "bg-white text-purple-800 border-purple-200 hover:bg-purple-50"
+                }`}
+              >
+                {m === 1 ? "1 Traves (A1 / B3)" : "2 Traves (per tiang)"}
+              </button>
             ))}
-          </select>
+          </div>
+
+          {travesMode === 1 ? (
+            showTravesTm && onChangePole1Konstruksi ? (
+              <div>
+                <p className="text-[10px] text-purple-700 mb-1">Satu traves untuk kedua tiang. Pilih konstruksi traves:</p>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {[
+                    { code: "A1", label: "A1 – Tiang Lurus" },
+                    { code: "B3", label: "B3 – Jarak Jauh" },
+                  ].map((o) => (
+                    <button
+                      key={o.code}
+                      type="button"
+                      onClick={() => onChangePole1Konstruksi(o.code)}
+                      className={`py-1.5 px-2 rounded-lg border text-[11px] font-bold cursor-pointer transition ${
+                        pole1Konstruksi === o.code
+                          ? "bg-purple-100 text-purple-900 border-purple-500 ring-1 ring-purple-400"
+                          : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                      }`}
+                    >
+                      {o.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <p className="text-[10px] text-purple-700">Satu traves untuk kedua tiang (konstruksi mengikuti tiang induk).</p>
+            )
+          ) : (
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="text-[10px] text-gray-600 font-bold mb-0.5 block">Traves Tiang 1</label>
+                {showTravesTm && onChangePole1Konstruksi ? (
+                  <select
+                    className="w-full p-1.5 border border-gray-300 rounded-lg bg-white text-[11px] font-semibold focus:ring-2 focus:ring-purple-400 outline-none"
+                    value={pole1Konstruksi}
+                    onChange={(e) => onChangePole1Konstruksi(e.target.value)}
+                  >
+                    <option value="">Otomatis</option>
+                    {TM_KONSTRUKSI_OPTIONS.map((o) => (
+                      <option key={o.code} value={o.code}>{o.label}</option>
+                    ))}
+                  </select>
+                ) : (
+                  <p className="text-[10px] text-slate-500 py-1.5">Mengikuti konstruksi tiang induk</p>
+                )}
+              </div>
+              <div>
+                <label className="text-[10px] text-gray-600 font-bold mb-0.5 block">Traves Tiang 2</label>
+                <select
+                  className="w-full p-1.5 border border-gray-300 rounded-lg bg-white text-[11px] font-semibold focus:ring-2 focus:ring-purple-400 outline-none"
+                  value={tempGardu.pole2Konstruksi || ""}
+                  onChange={(e) =>
+                    setTempGardu({
+                      ...tempGardu,
+                      portalTraves: 2,
+                      pole2Konstruksi: e.target.value || undefined,
+                    })
+                  }
+                >
+                  <option value="">Sama dengan Tiang 1</option>
+                  {POLE2_KONSTRUKSI_CODES.map((code) => (
+                    <option key={code} value={code}>
+                      {code}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          )}
         </div>
       )}
 

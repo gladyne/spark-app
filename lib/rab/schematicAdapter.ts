@@ -71,6 +71,7 @@ export function convertSchematicToRabLayers(schematic: SchematicData): LayerInpu
       orientasi: "Horizontal",
       fasa: g.fasa || "3 phs",
       pole2Konstruksi: g.garduPole2Konstruksi,
+      portalTraves: g.garduPortalTraves,
       uprating: g.upratingTrafo
         ? {
             enabled: true,
