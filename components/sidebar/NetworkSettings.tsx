@@ -12,6 +12,7 @@ const CONDUCTOR: Record<string, { tipe: string; ukuran: number[] }> = {
   "SUTM + SKUTR":                  { tipe: "AAACS + LVTC", ukuran: [50, 70, 95, 120, 150, 240] },
   "SUTM Underbuild (2 Jaringan)":  { tipe: "AAACS",        ukuran: [70, 150, 240] },
   "SUTM Underbuild (3 Jaringan)":  { tipe: "AAACS",        ukuran: [70, 150, 240] },
+  "SUTM 2 Sirkit (TM + TM)":       { tipe: "AAAC / AAACS", ukuran: [35, 50, 70, 95, 120, 150, 240] },
   "SKUTM":                         { tipe: "NFA2XSY-T",    ukuran: [70, 95, 150, 240] },
   "SKTM":                          { tipe: "NA2XSEYBY",    ukuran: [70, 95, 150, 240, 300] },
   "SKUTR":                         { tipe: "NFA2X-T",      ukuran: [10, 16, 35, 50, 70, 95] },
@@ -116,8 +117,9 @@ export default function NetworkSettings({
                   <option value="SUTM">SUTM (Udara)</option>
                   <option value="SKUTM">SKUTM (MVTIC)</option>
                   <option value="SKTM">SKTM (Kabel Tanah)</option>
-                  <option value="SUTM Underbuild (2 Jaringan)">SUTM Underbuild (2 Jrg)</option>
-                  <option value="SUTM Underbuild (3 Jaringan)">SUTM Underbuild (3 Jrg)</option>
+                  <option value="SUTM 2 Sirkit (TM + TM)">SUTM 2 Sirkit (TM + TM)</option>
+                  <option value="SUTM Underbuild (2 Jaringan)">SUTM + TR Underbuild (2 Jrg)</option>
+                  <option value="SUTM Underbuild (3 Jaringan)">SUTM + 2 TR Underbuild (3 Jrg)</option>
                 </optgroup>
                 <optgroup label="Tegangan Rendah (JTR)">
                   <option value="SKUTR">SKUTR (LVTC Udara)</option>

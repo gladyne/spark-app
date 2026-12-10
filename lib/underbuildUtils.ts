@@ -74,6 +74,19 @@ export function sliceHostSpanGeometry(
   return { poles, line, lengthM };
 }
 
+/**
+ * Jenis jaringan "SUTM 2 Sirkit (TM + TM)" hanya dipakai saat menggambar draft.
+ * Saat disimpan, layer menjadi SUTM biasa + 1 layer Underbuild SUTM di sepanjang jalur
+ * (tiang tidak dobel; konduktor & konstruksi TM sirkit ke-2 dihitung dari layer underbuild).
+ * Catatan: "SUTM Underbuild (2/3 Jaringan)" = SUTM + 1/2 jalur TR (LVTC), bukan TM + TM.
+ */
+export const SUTM_DOUBLE_CIRCUIT = "SUTM 2 Sirkit (TM + TM)";
+
+/** Jenis efektif host untuk perhitungan (draft 2 sirkit diperlakukan sebagai SUTM + overlay SUTM). */
+export function resolveHostJenisJaringan(jenisJaringan: string): string {
+  return jenisJaringan === SUTM_DOUBLE_CIRCUIT ? "SUTM" : jenisJaringan;
+}
+
 export function isJtmNetworkType(jenisJaringan: string): boolean {
   return jenisJaringan.includes("SUTM") || jenisJaringan === "SKUTM" || jenisJaringan === "SKTM";
 }

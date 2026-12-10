@@ -75,7 +75,12 @@ import RabExportModal from "./modals/RabExportModal";
 import RabSummaryPanel from "./sidebar/RabSummaryPanel";
 import { calculateRabVolumes } from "../lib/rab/rabMapper";
 import { exportToPdf } from "../lib/exportPdf";
-import { buildUnderbuildLayer, sliceHostSpanGeometry } from "../lib/underbuildUtils";
+import {
+  buildUnderbuildLayer,
+  resolveHostJenisJaringan,
+  sliceHostSpanGeometry,
+  SUTM_DOUBLE_CIRCUIT,
+} from "../lib/underbuildUtils";
 import UnderbuildModal, { type UnderbuildModalSubmit } from "./modals/UnderbuildModal";
 import {
   buildCombinedMapRoads,
@@ -2545,6 +2550,38 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
       nextJunctions = res.nextJunctions;
     }
 
+    // "SUTM 2 Sirkit (TM + TM)": simpan sebagai SUTM + Underbuild SUTM di sepanjang jalur (tiang tidak dobel)
+    if (jenisJaringan === SUTM_DOUBLE_CIRCUIT) {
+      const hostSaved = nextLayers.find(l => l.id === id);
+      if (hostSaved && hostSaved.poles.length >= 2) {
+        const hostTm: NetworkLayer = { ...hostSaved, jenisJaringan: "SUTM" };
+        nextLayers = nextLayers.map(l => (l.id === id ? hostTm : l));
+        const hasTmOverlay = nextLayers.some(
+          l => l.underbuildHost?.hostLayerId === id && l.jenisJaringan === "SUTM"
+        );
+        if (!hasTmOverlay) {
+          const ubId = Math.max(id + 1, ...nextLayers.map(l => l.id + 1));
+          nextLayers = [
+            ...nextLayers,
+            buildUnderbuildLayer({
+              id: ubId,
+              hostLayer: hostTm,
+              startPoleIdx: 0,
+              endPoleIdx: hostTm.poles.length - 1,
+              jenisJaringan: "SUTM",
+              statusJaringan: statusJaringan === "Existing" ? "Existing" : "Perluasan",
+              kondukturJenis: konduktorJenis,
+              kondukturUkuran,
+              kabelTipe,
+              circuits: 1,
+              offsetSide: 4,
+              label: `${label} · Sirkit 2 (TM)`,
+            }),
+          ];
+        }
+      }
+    }
+
     nextJunctions = sanitizeJunctions(nextLayers, nextJunctions);
     const finalSaved = nextLayers.find(l => l.id === id);
     const lastPole = finalSaved ? finalSaved.poles[finalSaved.poles.length - 1] : poles[poles.length - 1];
@@ -3800,6 +3837,9 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     lineColor = "black"; lineColor2 = "black"; isDashed2 = true;
   } else if (jenisJaringan === "SUTM + SKUTR" && statusJaringan === "Perluasan") {
     lineColor = "blue"; lineColor2 = "darkgreen"; isDashed2 = true;
+  } else if (jenisJaringan === SUTM_DOUBLE_CIRCUIT) {
+    const tmColor = statusJaringan === "Existing" ? "black" : "blue";
+    lineColor = tmColor; lineColor2 = tmColor;
   } else if (jenisJaringan === "SUTM Underbuild (2 Jaringan)" && statusJaringan === "Existing") {
     lineColor = "black"; lineColor2 = "black";
   } else if (jenisJaringan === "SUTM Underbuild (2 Jaringan)" && statusJaringan === "Perluasan") {
@@ -3983,11 +4023,40 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
         const { branchIdxs, hostIdxs } = getLayerJunctionSets(activeTargetLayerId, rabJunctions, allLayersForRab);
         return {
           ...activeDraftForRab,
+          jenisJaringan: resolveHostJenisJaringan(activeDraftForRab.jenisJaringan),
           branchTapSpecs: buildBranchTapSpecsForLayer(activeTargetLayerId, allLayersForRab, rabJunctions),
           suppressedBranchIdxs: branchIdxs,
           junctionHostIdxs: hostIdxs,
         };
       })()] : []),
+      // Draft "SUTM 2 Sirkit": sirkit TM ke-2 dihitung sebagai Underbuild SUTM sepanjang jalur
+      ...(activeDraftForRab && jenisJaringan === SUTM_DOUBLE_CIRCUIT && poles.length >= 2
+        ? [
+            buildUnderbuildLayer({
+              id: -7777,
+              hostLayer: {
+                id: activeTargetLayerId,
+                label: activeDraftForRab.label,
+                poles,
+                line: line.length >= 2 ? line : poles,
+                jarakGawang,
+                tinggiTiang,
+                materialTiang,
+                kekuatanTiang,
+              },
+              startPoleIdx: 0,
+              endPoleIdx: poles.length - 1,
+              jenisJaringan: "SUTM",
+              statusJaringan: statusJaringan === "Existing" ? "Existing" : "Perluasan",
+              kondukturJenis: konduktorJenis,
+              kondukturUkuran,
+              kabelTipe,
+              circuits: 1,
+              offsetSide: 4,
+              label: "Draft · Sirkit 2 (TM)",
+            }),
+          ]
+        : []),
       ...rabSavedLayers.map(l => {
         const { branchIdxs, hostIdxs } = getLayerJunctionSets(l.id, rabJunctions, allLayersForRab);
         return {
