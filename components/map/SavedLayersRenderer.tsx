@@ -10,6 +10,7 @@ import { formatGarduUpratingText, getPoleStyle } from "../../lib/assetStyles";
 import { computePoleTypes, computeGroundedIndices, filterJtmJunctionSets, isDualSutmSkutr, isStatusExisting, layerHasJtm, poleSupportsJtm, parseDualKonstruksiOverride, resolveHostJunctionDisplayParts } from "../../lib/computePoleData";
 import { getLayerJunctionSets, resolveJunctionSets } from "../../lib/networkGrouping";
 import { offsetCartesianPolyline } from "../../lib/underbuildUtils";
+import { collectPortalHosts, findPortalHostAt, portalPole2Offset, PORTAL_MAP_GAP_PX } from "../../lib/garduPortal";
 
 interface Props {
   savedLayers: NetworkLayer[];
@@ -139,6 +140,28 @@ export default function SavedLayersRenderer({
     },
     [map, mapZoom]
   );
+
+  // ─── Gardu Portal: cabang yang memilih "Tiang 2" digambar keluar dari tiang ke-2 portal ───
+  const portalHosts = collectPortalHosts(savedLayers);
+  const withGarduTiang2 = (layer: NetworkLayer, coords: [number, number][]): [number, number][] => {
+    const t2 = layer.garduTiang2;
+    if (!t2 || (!t2.start && !t2.end) || coords.length < 2) return coords;
+    const shift = (pt: [number, number]): [number, number] => {
+      const host = findPortalHostAt(portalHosts, pt, layer.id);
+      if (!host) return pt;
+      const garduExisting = isStatusExisting(savedLayers.find((l) => l.id === host.layerId)?.statusJaringan || "");
+      // Ukuran ikon tiang induk (ujung jaringan baru tampil sedikit lebih besar), sama dengan getPoleStyle
+      const sizePx = host.isLast && !garduExisting ? 21 : 17;
+      const o = portalPole2Offset(host.rotDeg, sizePx + PORTAL_MAP_GAP_PX);
+      const px = map.project(L.latLng(host.pos[0], host.pos[1]), mapZoom);
+      const ll = map.unproject(L.point(px.x + o.dx, px.y + o.dy), mapZoom);
+      return [ll.lat, ll.lng];
+    };
+    const out = coords.slice();
+    if (t2.start) out[0] = shift(out[0]);
+    if (t2.end) out[out.length - 1] = shift(out[out.length - 1]);
+    return out;
+  };
 
   const mapContainerRef = useRef<HTMLElement | null>(null);
   const [isRotating, setIsRotating] = useState(false);
@@ -414,6 +437,9 @@ export default function SavedLayersRenderer({
             skutmCumDists[i] = skutmCumDists[i - 1] + R * 2 * Math.atan2(Math.sqrt(s), Math.sqrt(1 - s));
           }
         }
+        // Garis yang digambar (ujung bisa digeser ke Tiang 2 Gardu Portal — tampilan saja)
+        const drawLine = withGarduTiang2(layer, layer.line);
+        const drawBase = withGarduTiang2(layer, layer.line.length >= 2 ? layer.line : layer.poles);
         return (
           <Fragment key={`saved-layer-${layer.id}`}>
             {isUbOverlay ? (
@@ -435,7 +461,7 @@ export default function SavedLayersRenderer({
                     : [4.8, 7.7, 10.4];
                 const slotWeights = slotMeta.totalSideSlots >= 3 ? [2.3, 2.2, 2.0, 1.9] : slotMeta.totalSideSlots === 2 ? [2.6, 2.4, 2.1] : [3.0, 2.5, 2.2];
                 const slotDashes = ["7,5", "6,5", "5,4", "4,4"];
-                const baseCoords = layer.line.length >= 2 ? layer.line : layer.poles;
+                const baseCoords = drawBase;
                 return (
                   <>
                     {Array.from({ length: ubCount }, (_, ci) => {
@@ -461,14 +487,14 @@ export default function SavedLayersRenderer({
               })()
             ) : isKT ? (
               <>
-                <Polyline positions={layer.line} pathOptions={{ color: lc, weight: 8, opacity: 0.75 }} />
-                <Polyline positions={layer.line} pathOptions={{ color: "white", weight: 3, opacity: 0.5, dashArray: "12,8" }} />
+                <Polyline positions={drawLine} pathOptions={{ color: lc, weight: 8, opacity: 0.75 }} />
+                <Polyline positions={drawLine} pathOptions={{ color: "white", weight: 3, opacity: 0.5, dashArray: "12,8" }} />
               </>
             ) : layer.jenisJaringan === "SUTM + SKUTR" ? (
               // Dua garis paralel rapat dalam piksel layar sehingga selalu menempel menembus lingkaran tiang
               (() => {
                 const skutrColor = layer.statusJaringan === "Perluasan" ? "darkgreen" : lc;
-                const baseCoords = layer.line.length >= 2 ? layer.line : layer.poles;
+                const baseCoords = drawBase;
                 if (baseCoords.length < 2) return <Polyline positions={baseCoords} pathOptions={{ color: lc, weight: 4, opacity: 0.75 }} />;
                 const l1 = offsetLatLngLineByPx(baseCoords, 2.8);
                 const l2 = offsetLatLngLineByPx(baseCoords, -2.8);
@@ -480,7 +506,7 @@ export default function SavedLayersRenderer({
             ) : layer.jenisJaringan.includes("Underbuild") ? (
               // Legacy Underbuild: garis paralel rapat di sisi tiang
               (() => {
-                const baseCoords = layer.line.length >= 2 ? layer.line : layer.poles;
+                const baseCoords = drawBase;
                 const has3 = layer.jenisJaringan.includes("3 Jaringan");
                 const line2 = baseCoords.length > 1 ? offsetLatLngLineByPx(baseCoords, 4.8) : null;
                 const line3 = has3 && baseCoords.length > 1 ? offsetLatLngLineByPx(baseCoords, -4.8) : null;
@@ -491,7 +517,7 @@ export default function SavedLayersRenderer({
                 </>);
               })()
             ) : (
-              <Polyline positions={layer.line} pathOptions={{ color: lc, weight: 4, opacity: 0.75, dashArray: isDash ? "8,8" : undefined }} />
+              <Polyline positions={drawLine} pathOptions={{ color: lc, weight: 4, opacity: 0.75, dashArray: isDash ? "8,8" : undefined }} />
             )}
 
             {/* Segment labels (Distance) */}

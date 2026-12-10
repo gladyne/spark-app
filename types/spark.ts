@@ -113,6 +113,11 @@ export type NetworkLayer = {
   autoSchoorThreshold: number;
   autoSchoorJenis?: SchoorConfig["jenis"];
   kondukturUkuran?: number;
+  /**
+   * Ujung jaringan ini tersambung di Tiang 2 Gardu Portal (bukan tiang induk).
+   * Hanya untuk tampilan gambar; koordinat & RAB tetap di tiang induk gardu.
+   */
+  garduTiang2?: { start?: boolean; end?: boolean };
 };
 
 export type HistoryState = {

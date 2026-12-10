@@ -30,6 +30,7 @@ import {
 } from "../../lib/assetStyles";
 import TiangCascadingSelects from "../common/TiangCascadingSelects";
 import { FenceSvg, NoteSvg, ShapeSvg } from "./AnnotationSvg";
+import { schematicEdgeEndPoint } from "../../lib/garduPortal";
 import {
   ANNOTATION_FILL_COLORS,
   ANNOTATION_STROKE_COLORS,
@@ -3727,6 +3728,9 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
                 const fromNode = nodes.find(n => n.id === edge.fromNodeId);
                 const toNode = nodes.find(n => n.id === edge.toNodeId);
                 if (!fromNode || !toNode) return null;
+                // Ujung kabel di Gardu Portal bisa keluar dari Tiang 2 (pilihan di peta, tampilan saja)
+                const fromPt = schematicEdgeEndPoint(fromNode, edge.fromGarduTiang2);
+                const toPt = schematicEdgeEndPoint(toNode, edge.toGarduTiang2);
 
                 const isSelected = selectedEdgeIds.has(edge.id);
                 const isExist = edge.type === "kabel-existing";
@@ -3740,8 +3744,8 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
                 const strokeWidth = isSelected ? 4.5 : cableStyle.strokeWidth;
                 const strokeDasharray = cableStyle.strokeDasharray;
 
-                const midX = (fromNode.x + toNode.x) / 2;
-                const midY = (fromNode.y + toNode.y) / 2;
+                const midX = (fromPt.x + toPt.x) / 2;
+                const midY = (fromPt.y + toPt.y) / 2;
 
                 return (
                   <g
@@ -3765,10 +3769,10 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
                   >
                     {/* Invisible line for easier tap target */}
                     <line
-                      x1={fromNode.x}
-                      y1={fromNode.y}
-                      x2={toNode.x}
-                      y2={toNode.y}
+                      x1={fromPt.x}
+                      y1={fromPt.y}
+                      x2={toPt.x}
+                      y2={toPt.y}
                       stroke="transparent"
                       strokeWidth={18}
                     />
@@ -3776,10 +3780,10 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
                     {/* Outer Glow Outline for Selected Cable */}
                     {isSelected && (
                       <line
-                        x1={fromNode.x}
-                        y1={fromNode.y}
-                        x2={toNode.x}
-                        y2={toNode.y}
+                        x1={fromPt.x}
+                        y1={fromPt.y}
+                        x2={toPt.x}
+                        y2={toPt.y}
                         stroke="#38bdf8"
                         strokeWidth={7}
                         opacity={0.6}
@@ -3789,10 +3793,10 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
 
                     {/* Visible Cable Line */}
                     <line
-                      x1={fromNode.x}
-                      y1={fromNode.y}
-                      x2={toNode.x}
-                      y2={toNode.y}
+                      x1={fromPt.x}
+                      y1={fromPt.y}
+                      x2={toPt.x}
+                      y2={toPt.y}
                       stroke={strokeColor}
                       strokeWidth={strokeWidth}
                       strokeDasharray={strokeDasharray}
@@ -3801,8 +3805,8 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
 
                     {/* Cable Length Tag (Meter) - Di atas atau bawah kabel, sejajar kabel */}
                     {(() => {
-                      const dx = toNode.x - fromNode.x;
-                      const dy = toNode.y - fromNode.y;
+                      const dx = toPt.x - fromPt.x;
+                      const dy = toPt.y - fromPt.y;
                       let angle = +(Math.atan2(dy, dx) * (180 / Math.PI)).toFixed(1);
                       if (angle > 90) angle -= 180;
                       else if (angle < -90) angle += 180;

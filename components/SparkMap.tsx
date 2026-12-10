@@ -44,6 +44,7 @@ import MapCenterTracker from "./map/MapCenterTracker";
 import SavedLayersRenderer from "./map/SavedLayersRenderer";
 import MapNotesRenderer from "./map/MapNotesRenderer";
 import MapAnnotationsLayer from "./map/MapAnnotationsLayer";
+import { findBranchesAtGardu } from "../lib/garduPortal";
 import { newAnnotationId, ANNOTATION_STROKE_COLORS } from "../lib/schematic/annotations";
 
 import GarduModal from "./modals/GarduModal";
@@ -5426,6 +5427,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                       sisipPoles: l.sisipPoles,
                       underbuildHost: l.underbuildHost,
                       branchTapSpecs: buildBranchTapSpecsForLayer(l.id, allPdfLayers, pdfJunctions),
+                      garduTiang2: l.garduTiang2,
                     };
                   }),
                 ];
@@ -5673,6 +5675,23 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
             onQuickAddOutletBaru={(gName) => launchQuickWork("outlet-baru", gName)}
             onQuickAddRehabInlet={(gName) => launchQuickWork("rehab-inlet", gName)}
             onQuickAddRehabPhbtr={(gName) => launchQuickWork("rehab-phbtr", gName)}
+            branchConnections={
+              gCoord
+                ? findBranchesAtGardu(
+                    savedLayers,
+                    selectedGarduIdx !== null ? (activeEditLayerId ?? ACTIVE_LAYER_ID) : savedGarduTarget!.layerId,
+                    gCoord
+                  )
+                : []
+            }
+            onSetBranchTiang={(layerId, end, tiang2) => {
+              commitHistory(`Titik sambung gardu portal: ${tiang2 ? "Tiang 2" : "Tiang 1"}`);
+              setSavedLayers(prev =>
+                prev.map(l =>
+                  l.id === layerId ? { ...l, garduTiang2: { ...(l.garduTiang2 || {}), [end]: tiang2 } } : l
+                )
+              );
+            }}
           />
         );
       })()}

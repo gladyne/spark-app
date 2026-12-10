@@ -39,6 +39,7 @@ import {
   type PoleTypeResult,
 } from "./computePoleData";
 import { resolveJunctionSets } from "./networkGrouping";
+import { collectPortalHosts, findPortalHostAt, PORTAL_PDF_GAP_MM } from "./garduPortal";
 import {
   arrowHeadPolygon,
   ellipsePolygon,
@@ -339,6 +340,8 @@ export interface MapLayerInput {
   sisipPoles?: Record<number, import("../types/spark").SisipPoleConfig>;
   underbuildHost?: import("../types/spark").UnderbuildHostRef;
   branchTapSpecs?: import("./networkGrouping").BranchTapSpec[];
+  /** Ujung tersambung di Tiang 2 Gardu Portal (tampilan saja). */
+  garduTiang2?: { start?: boolean; end?: boolean };
 }
 
 export interface MapVectorExportInput {
@@ -1390,6 +1393,7 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
   const coordKey = (p: [number, number]) => `${p[0].toFixed(5)},${p[1].toFixed(5)}`;
   const layerIdSet = new Set(input.layers.map((ly) => ly.id));
   const pdfUbSideCursor = new Map<string, number>();
+  const pdfPortalHosts = collectPortalHosts(input.layers);
 
   input.layers.forEach((l) => {
     const lineCoords = l.line && l.line.length >= 2 ? l.line : l.poles;
@@ -1403,6 +1407,18 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
     const isKT = l.jenisJaringan === "SKTM" || l.jenisJaringan === "SKTR";
 
     const pts = lineCoords.map((p) => project(p[0], p[1]));
+    // Cabang yang dipilih keluar dari Tiang 2 Gardu Portal: ujung garis digeser ke tiang ke-2 (tampilan saja)
+    if (l.garduTiang2 && (l.garduTiang2.start || l.garduTiang2.end)) {
+      const shiftToPole2 = (geo: [number, number], cur: { x: number; y: number }) => {
+        const host = findPortalHostAt(pdfPortalHosts, geo, l.id);
+        if (!host) return cur;
+        const hp = project(host.pos[0], host.pos[1]);
+        const [x, y] = rotatePoint(-(poleRadiusMm * 2 + PORTAL_PDF_GAP_MM), 0, host.rotDeg, hp.x, hp.y);
+        return { x: +x.toFixed(2), y: +y.toFixed(2) };
+      };
+      if (l.garduTiang2.start) pts[0] = shiftToPole2(lineCoords[0], pts[0]);
+      if (l.garduTiang2.end) pts[pts.length - 1] = shiftToPole2(lineCoords[lineCoords.length - 1], pts[pts.length - 1]);
+    }
 
     // Check if this layer shares segments with an earlier layer (Underbuild overlay tidak menggeser host)
     let sharedOverlapIdx = 0;
@@ -2718,8 +2734,16 @@ export function buildSceneFromSchematicData(
     const fn = nodeMap.get(e.fromNodeId);
     const tn = nodeMap.get(e.toNodeId);
     if (!fn || !tn) return;
-    const p1 = toMm(fn.x, fn.y);
-    const p2 = toMm(tn.x, tn.y);
+    // Ujung kabel di Gardu Portal bisa keluar dari Tiang 2 (tampilan saja)
+    const endMm = (n: SchematicNode, useTiang2?: boolean) => {
+      const base = toMm(n.x, n.y);
+      if (!useTiang2 || n.type !== "gardu" || (n.garduJenis || "Portal") !== "Portal") return base;
+      const g = toMm(n.x + (n.offsetX || 0), n.y + (n.offsetY || 0));
+      const [x, y] = rotatePoint(-(poleRadiusMm * 2 + PORTAL_PDF_GAP_MM), 0, n.rotationDeg || 0, g.x, g.y);
+      return { x: +x.toFixed(2), y: +y.toFixed(2) };
+    };
+    const p1 = endMm(fn, e.fromGarduTiang2);
+    const p2 = endMm(tn, e.toGarduTiang2);
     adjacency.get(fn.id)?.push(p2);
     adjacency.get(tn.id)?.push(p1);
 

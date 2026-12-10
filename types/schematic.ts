@@ -88,6 +88,9 @@ export interface SchematicEdge {
   statusJaringan?: string; // Existing, Perluasan, Rencana
   konduktorJenis?: "AAAC" | "AAAC/S" | "MVTIC" | "NA2XSEYBY";
   kondukturUkuran?: number; // 35, 50, 70, 95, 120, 150, 240, 300
+  // Ujung kabel di Gardu Portal digambar dari Tiang 2 (tampilan saja, hasil pilihan di peta)
+  fromGarduTiang2?: boolean;
+  toGarduTiang2?: boolean;
   lengthM: number; // Panjang dalam meter (input manual pengguna atau jarak nyata peta)
   geoLengthM?: number; // Panjang geodesik presisi dari peta agar pembulatan total kms identik
 }

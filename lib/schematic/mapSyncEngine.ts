@@ -917,6 +917,8 @@ export function buildMapSyncPlan(
     konduktorJenis: "AAAC" | "AAAC/S";
     kondukturUkuran: number;
     statusJaringan: string;
+    fromGarduTiang2?: boolean;
+    toGarduTiang2?: boolean;
   }
 
   const mapSpans: ExtractedSpan[] = [];
@@ -951,6 +953,9 @@ export function buildMapSyncPlan(
         konduktorJenis: (l.konduktorJenis === "AAAC" ? "AAAC" : "AAAC/S") as "AAAC" | "AAAC/S",
         kondukturUkuran: l.kondukturUkuran || (isTR ? 70 : 70),
         statusJaringan: l.statusJaringan || "Rencana",
+        // Pilihan titik sambung Tiang 2 Gardu Portal (tampilan saja)
+        fromGarduTiang2: i === 0 && Boolean(l.garduTiang2?.start) ? true : undefined,
+        toGarduTiang2: i + 1 === l.poles.length - 1 && Boolean(l.garduTiang2?.end) ? true : undefined,
       });
     }
   });
@@ -1075,6 +1080,8 @@ export function buildMapSyncPlan(
         statusJaringan: span.statusJaringan,
         konduktorJenis: span.konduktorJenis,
         kondukturUkuran: span.kondukturUkuran,
+        fromGarduTiang2: span.fromGarduTiang2,
+        toGarduTiang2: span.toGarduTiang2,
       };
       toAddEdges.push(newEdge);
       candidateEdges.push(newEdge);
@@ -1089,6 +1096,12 @@ export function buildMapSyncPlan(
       if (existingEdge.statusJaringan !== span.statusJaringan) {
         changes.push(`Status: ${existingEdge.statusJaringan || "-"} → ${span.statusJaringan}`);
       }
+      if (
+        Boolean(existingEdge.fromGarduTiang2) !== Boolean(span.fromGarduTiang2) ||
+        Boolean(existingEdge.toGarduTiang2) !== Boolean(span.toGarduTiang2)
+      ) {
+        changes.push("Titik sambung Gardu Portal (Tiang 1/Tiang 2)");
+      }
 
       const updatedEdge: SchematicEdge = {
         ...existingEdge,
@@ -1101,6 +1114,8 @@ export function buildMapSyncPlan(
         statusJaringan: span.statusJaringan,
         konduktorJenis: span.konduktorJenis,
         kondukturUkuran: span.kondukturUkuran,
+        fromGarduTiang2: span.fromGarduTiang2,
+        toGarduTiang2: span.toGarduTiang2,
       };
 
       if (changes.length > 0) {

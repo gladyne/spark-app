@@ -1,6 +1,7 @@
 "use client";
 import { useEffect } from "react";
 import type { GarduConfig } from "../../types/spark";
+import type { GarduBranchRef } from "../../lib/garduPortal";
 import {
   CANTOL_MAX_KVA,
   getValidTrafoOptions,
@@ -20,6 +21,9 @@ interface Props {
   onQuickAddOutletBaru?: (garduName: string) => void;
   onQuickAddRehabInlet?: (garduName: string) => void;
   onQuickAddRehabPhbtr?: (garduName: string) => void;
+  /** Jaringan/cabang yang tersambung di gardu ini (untuk pilihan Tiang 1 / Tiang 2 portal) */
+  branchConnections?: GarduBranchRef[];
+  onSetBranchTiang?: (layerId: number, end: "start" | "end", tiang2: boolean) => void;
 }
 
 export default function GarduModal({
@@ -34,6 +38,8 @@ export default function GarduModal({
   onQuickAddOutletBaru,
   onQuickAddRehabInlet,
   onQuickAddRehabPhbtr,
+  branchConnections = [],
+  onSetBranchTiang,
 }: Props) {
   const isExisting = tempGardu.status === "Existing";
   const isUprating = Boolean(isExisting && tempGardu.uprating?.enabled);
@@ -236,6 +242,39 @@ export default function GarduModal({
               </option>
             ))}
           </select>
+        </div>
+      )}
+
+      {tempGardu.jenis === "Portal" && branchConnections.length > 0 && onSetBranchTiang && (
+        <div className="mb-3 rounded-lg border border-purple-200 bg-purple-50/60 p-2.5">
+          <label className="text-xs text-purple-900 font-bold block">Titik Sambung Jaringan di Gardu Portal</label>
+          <p className="text-[10px] text-purple-700 mb-2 leading-snug">
+            Pilih jaringan keluar dari Tiang 1 (tiang induk) atau Tiang 2. Hanya untuk tampilan gambar peta &amp; PDF;
+            koordinat dan RAB tetap di tiang induk.
+          </p>
+          <div className="flex flex-col gap-1.5">
+            {branchConnections.map((b) => (
+              <div key={`${b.layerId}-${b.end}`} className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-slate-700 truncate" title={b.label}>
+                  {b.label}
+                </span>
+                <div className="flex rounded-md overflow-hidden border border-purple-300 flex-shrink-0">
+                  {[false, true].map((isT2) => (
+                    <button
+                      key={String(isT2)}
+                      type="button"
+                      onClick={() => onSetBranchTiang(b.layerId, b.end, isT2)}
+                      className={`px-2 py-0.5 text-[10.5px] font-bold cursor-pointer transition ${
+                        b.tiang2 === isT2 ? "bg-purple-600 text-white" : "bg-white text-purple-700 hover:bg-purple-100"
+                      }`}
+                    >
+                      {isT2 ? "Tiang 2" : "Tiang 1"}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 

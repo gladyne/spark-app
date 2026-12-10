@@ -17,6 +17,7 @@ import {
 } from "../../../lib/assetStyles";
 import { FenceSvg, NoteSvg, ShapeSvg } from "../AnnotationSvg";
 import { getObstacleBounds, isBoxObstacle } from "../../../lib/schematic/annotations";
+import { schematicEdgeEndPoint } from "../../../lib/garduPortal";
 
 interface Props {
   schematic: SchematicData;
@@ -281,9 +282,12 @@ export default function SurveyDrawingCanvas({
     return visibleEdges
       .filter((e) => e.lengthM > 0)
       .map((edge) => {
-        const from = nodes.find((n) => n.id === edge.fromNodeId);
-        const to = nodes.find((n) => n.id === edge.toNodeId);
-        if (!from || !to) return null;
+        const fromNode = nodes.find((n) => n.id === edge.fromNodeId);
+        const toNode = nodes.find((n) => n.id === edge.toNodeId);
+        if (!fromNode || !toNode) return null;
+        // Ujung kabel di Gardu Portal bisa keluar dari Tiang 2 (tampilan saja)
+        const from = schematicEdgeEndPoint(fromNode, edge.fromGarduTiang2);
+        const to = schematicEdgeEndPoint(toNode, edge.toGarduTiang2);
 
         const isExist = edge.type === "kabel-existing";
         const cableStyle = getCableStyle(edge.jenisJaringan || "SUTM", isExist, edge.statusJaringan);
@@ -642,9 +646,11 @@ export default function SurveyDrawingCanvas({
         {/* Layer 3: Edges (Kabel & Konduktor) */}
         <g id="export-edges">
           {visibleEdges.map((edge: SchematicEdge) => {
-            const from = nodes.find((n) => n.id === edge.fromNodeId);
-            const to = nodes.find((n) => n.id === edge.toNodeId);
-            if (!from || !to) return null;
+            const fromNode = nodes.find((n) => n.id === edge.fromNodeId);
+            const toNode = nodes.find((n) => n.id === edge.toNodeId);
+            if (!fromNode || !toNode) return null;
+            const from = schematicEdgeEndPoint(fromNode, edge.fromGarduTiang2);
+            const to = schematicEdgeEndPoint(toNode, edge.toGarduTiang2);
 
             const isExist = edge.type === "kabel-existing";
             const cableStyle = getCableStyle(edge.jenisJaringan || "SUTM", isExist, edge.statusJaringan);
