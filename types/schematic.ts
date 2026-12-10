@@ -107,7 +107,7 @@ export interface SchematicKop {
   ukuranKertas: string;
 }
 
-export type ObstacleType = "building" | "road" | "alley";
+export type ObstacleType = "building" | "road" | "alley" | "fence" | "note";
 
 export interface SchematicObstacle {
   id: string;
@@ -126,6 +126,8 @@ export interface SchematicObstacle {
   // Khusus Jalan (Road / Alley):
   points?: { x: number; y: number }[]; // multi-titik jalur jalan
   roadWidth?: number;    // ketebalan jalan (px)
+  // Khusus Catatan (note): isi teks bebas (multi-baris); width/height = ukuran box
+  text?: string;
 }
 
 export interface SchematicData {

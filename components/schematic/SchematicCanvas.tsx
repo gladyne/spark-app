@@ -243,6 +243,8 @@ export type ActiveTool =
   | "obstacle-building"
   | "obstacle-road"
   | "obstacle-alley"
+  | "obstacle-fence"
+  | "obstacle-note"
   // Legacy aliases
   | "tiang-rencana"
   | "tiang-tr"
@@ -1091,15 +1093,16 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
   const handleFinishRoadDraft = useCallback(() => {
     if (!roadDraftPoints || roadDraftPoints.length < 2) return;
     const isHighway = activeTool === "obstacle-road";
+    const isFence = activeTool === "obstacle-fence";
     const newObs: SchematicObstacle = {
       id: `obs_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
       type: "obstacle",
-      obstacleType: isHighway ? "road" : "alley",
+      obstacleType: isFence ? "fence" : isHighway ? "road" : "alley",
       x: 0,
       y: 0,
       points: roadDraftPoints,
-      roadWidth: isHighway ? 24 : 10,
-      label: isHighway ? "Jalan Raya" : "Gang",
+      roadWidth: isFence ? 4 : isHighway ? 24 : 10,
+      label: isFence ? "Pagar" : isHighway ? "Jalan Raya" : "Gang",
     };
     pushState({
       ...schematic,
@@ -1631,10 +1634,100 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
     );
   };
 
+  const renderFenceSvg = (obs: SchematicObstacle) => {
+    const isSelected = selectedObstacleId === obs.id;
+    const pts = obs.points || [];
+    if (pts.length < 2) return null;
+    const pathD = pts.reduce((acc, p, idx) => `${acc} ${idx === 0 ? "M" : "L"} ${p.x} ${p.y}`, "");
+    const w = obs.roadWidth || 4;
+    const midIdx = Math.floor((pts.length - 1) / 2);
+    const pA = pts[midIdx];
+    const pB = pts[midIdx + 1] || pA;
+    const midX = (pA.x + pB.x) / 2;
+    const midY = (pA.y + pB.y) / 2;
+    const label = obs.label;
+    return (
+      <g
+        key={obs.id}
+        onMouseDown={(e) => handleObstacleMouseDown(obs, e)}
+        onClick={(e) => handleObstacleClick(obs, e)}
+        className="cursor-pointer select-none"
+      >
+        {isSelected && (
+          <path d={pathD} fill="none" stroke="#0284c7" strokeWidth={w + 8} strokeLinecap="round" strokeLinejoin="round" opacity={0.35} />
+        )}
+        {/* area klik yang lebih lebar */}
+        <path d={pathD} fill="none" stroke="transparent" strokeWidth={w + 10} />
+        <path d={pathD} fill="none" stroke="#78350f" strokeWidth={w} strokeLinecap="butt" strokeLinejoin="round" />
+        {/* Garis tiang pagar (putus-putus putih di tengah) memberi kesan pagar */}
+        <path d={pathD} fill="none" stroke="#fde68a" strokeWidth={Math.max(1, w - 2)} strokeDasharray="5 4" strokeLinejoin="round" />
+        {label && (
+          <g transform={`translate(${midX}, ${midY - 10})`}>
+            <rect x={-(label.length * 3.2 + 6)} y={-8} width={label.length * 6.4 + 12} height={15} rx={3.5} fill="rgba(255,255,255,0.95)" stroke="rgba(120,53,15,0.5)" strokeWidth={0.8} />
+            <text x={0} y={3} textAnchor="middle" fontSize={8.5} fontWeight={800} fill="#78350f" fontFamily="system-ui, -apple-system, sans-serif" className="select-none">
+              {label}
+            </text>
+          </g>
+        )}
+        {isSelected && pts.map((pt, idx) => (
+          <circle key={idx} cx={pt.x} cy={pt.y} r={5} fill="#ffffff" stroke="#0284c7" strokeWidth={2} />
+        ))}
+      </g>
+    );
+  };
+
+  const renderNoteSvg = (obs: SchematicObstacle) => {
+    const isSelected = selectedObstacleId === obs.id;
+    const lines = (obs.text || "").split("\n");
+    const fontSize = 9;
+    const lineH = 12;
+    const maxLen = Math.max(8, ...lines.map((l) => l.length));
+    const w = Math.max(obs.width || 120, Math.min(300, maxLen * 5.4 + 16));
+    const h = Math.max(obs.height || 40, lines.length * lineH + 12);
+    const fill = obs.color || "#fde047";
+    return (
+      <g
+        key={obs.id}
+        transform={`translate(${obs.x}, ${obs.y})`}
+        onMouseDown={(e) => handleObstacleMouseDown(obs, e)}
+        onClick={(e) => handleObstacleClick(obs, e)}
+        className="cursor-move select-none"
+      >
+        <rect x={-w / 2} y={-h / 2} width={w} height={h} rx={3} fill="rgba(0,0,0,0.15)" transform="translate(2,3)" />
+        <rect
+          x={-w / 2}
+          y={-h / 2}
+          width={w}
+          height={h}
+          rx={3}
+          fill={fill}
+          stroke={isSelected ? "#0284c7" : "rgba(0,0,0,0.35)"}
+          strokeWidth={isSelected ? 2 : 1}
+          strokeDasharray={isSelected ? "4 3" : undefined}
+        />
+        {lines.map((ln, i) => (
+          <text
+            key={i}
+            x={-w / 2 + 8}
+            y={-h / 2 + 6 + lineH * (i + 0.8)}
+            fontSize={fontSize}
+            fontWeight={600}
+            fill="#1e293b"
+            fontFamily="system-ui, -apple-system, sans-serif"
+            className="select-none"
+          >
+            {ln}
+          </text>
+        ))}
+      </g>
+    );
+  };
+
   const renderRoadDraftPreview = () => {
     if (!roadDraftPoints || roadDraftPoints.length === 0) return null;
     const isHighway = activeTool === "obstacle-road";
-    const roadW = isHighway ? 24 : 10;
+    const isFence = activeTool === "obstacle-fence";
+    const roadW = isFence ? 4 : isHighway ? 24 : 10;
     const allPts = currentHoverCoords ? [...roadDraftPoints, currentHoverCoords] : roadDraftPoints;
     const pathD = allPts.reduce((acc, p, idx) => `${acc} ${idx === 0 ? "M" : "L"} ${p.x} ${p.y}`, "");
 
@@ -1643,8 +1736,9 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
         <path
           d={pathD}
           fill="none"
-          stroke={isHighway ? "#334155" : "#cbd5e1"}
+          stroke={isFence ? "#92400e" : isHighway ? "#334155" : "#cbd5e1"}
           strokeWidth={roadW}
+          strokeDasharray={isFence ? "6 3" : undefined}
           strokeLinecap="round"
           strokeLinejoin="round"
           opacity={0.7}
@@ -1768,7 +1862,7 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
         ...schematic,
         obstacles: (schematic.obstacles || []).map(o => {
           if (o.id !== draggingObstacleId) return o;
-          if (o.obstacleType === "building") {
+          if (o.obstacleType === "building" || o.obstacleType === "note") {
             return {
               ...o,
               x: Math.round(obstacleDragStartSnapshot.x + dx),
@@ -2252,8 +2346,32 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
       return;
     }
 
-    // 2. Simbol Jalan Raya & Gang (Multi-titik)
-    if (activeTool === "obstacle-road" || activeTool === "obstacle-alley") {
+    // 1b. Box Catatan Teks Bebas
+    if (activeTool === "obstacle-note") {
+      const newNote: SchematicObstacle = {
+        id: `obs_note_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+        type: "obstacle",
+        obstacleType: "note",
+        x: snappedX,
+        y: snappedY,
+        width: 120,
+        height: 60,
+        text: "Catatan...",
+        color: "#fde047",
+      };
+      pushState({
+        ...schematic,
+        obstacles: [...(schematic.obstacles || []), newNote],
+      });
+      setSelectedObstacleId(newNote.id);
+      setSelectedNodeIds(new Set());
+      setSelectedEdgeIds(new Set());
+      setActiveTool("select");
+      return;
+    }
+
+    // 2. Simbol Jalan Raya, Gang & Pagar (Multi-titik)
+    if (activeTool === "obstacle-road" || activeTool === "obstacle-alley" || activeTool === "obstacle-fence") {
       if (!roadDraftPoints || roadDraftPoints.length === 0) {
         setRoadDraftPoints([{ x: snappedX, y: snappedY }]);
       } else {
@@ -2758,6 +2876,34 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
               <span>Gang</span>
             </button>
 
+            {/* 3b. Pagar */}
+            <button
+              onClick={() => { setActiveTool("obstacle-fence"); setCableStartNodeId(null); setRoadDraftPoints(null); }}
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
+                activeTool === "obstacle-fence"
+                  ? "bg-amber-700 text-white shadow-sm ring-2 ring-amber-400/50"
+                  : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+              }`}
+              title="Pagar (garis putus-putus bertanda silang)"
+            >
+              <span>🚧</span>
+              <span>Pagar</span>
+            </button>
+
+            {/* 3c. Catatan */}
+            <button
+              onClick={() => { setActiveTool("obstacle-note"); setCableStartNodeId(null); setRoadDraftPoints(null); }}
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
+                activeTool === "obstacle-note"
+                  ? "bg-yellow-500 text-slate-900 shadow-sm ring-2 ring-yellow-300/50"
+                  : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+              }`}
+              title="Box Catatan Teks"
+            >
+              <span>📝</span>
+              <span>Catatan</span>
+            </button>
+
             {/* 4. Toggle Tampilkan / Sembunyikan Obstacle */}
             <button
               onClick={() => setShowObstacles(prev => !prev)}
@@ -2963,6 +3109,14 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
                 <span className="text-amber-300 font-semibold">
                   🛣️ Mode Jalan Raya: Klik beberapa titik untuk membuat jalur jalan. Dobel klik atau tekan [Enter] untuk selesai.
                 </span>
+              ) : activeTool === "obstacle-fence" ? (
+                <span className="text-amber-300 font-semibold">
+                  🚧 Mode Pagar: Klik beberapa titik untuk menarik garis pagar. Dobel klik atau tekan [Enter] untuk selesai.
+                </span>
+              ) : activeTool === "obstacle-note" ? (
+                <span className="text-yellow-300 font-semibold">
+                  📝 Mode Catatan: Klik pada kanvas untuk menaruh box catatan, lalu isi teks di panel atribut.
+                </span>
               ) : activeTool === "obstacle-alley" ? (
                 <span className="text-amber-300 font-semibold">
                   🛣️ Mode Gang: Klik beberapa titik untuk membuat gang/jalan sempit. Dobel klik atau tekan [Enter] untuk selesai.
@@ -2982,7 +3136,7 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
             <div className="absolute top-12 left-1/2 -translate-x-1/2 z-30 bg-slate-900/95 text-white border border-amber-500/60 px-4 py-2 rounded-xl text-xs font-bold shadow-2xl flex items-center gap-3 backdrop-blur-sm animate-in fade-in slide-in-from-top-2">
               <span className="w-2.5 h-2.5 rounded-full bg-amber-400 animate-ping" />
               <span>
-                Menggambar {activeTool === "obstacle-road" ? "Jalan Raya" : "Gang"} ({roadDraftPoints.length} titik)
+                Menggambar {activeTool === "obstacle-road" ? "Jalan Raya" : activeTool === "obstacle-fence" ? "Pagar" : "Gang"} ({roadDraftPoints.length} titik)
               </span>
               <button
                 onClick={handleFinishRoadDraft}
@@ -3310,6 +3464,12 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
                   {obstacles
                     .filter(o => o.obstacleType === "building")
                     .map(renderBuildingSvg)}
+
+                  {/* 3. Pagar */}
+                  {obstacles.filter(o => o.obstacleType === "fence").map(renderFenceSvg)}
+
+                  {/* 4. Catatan */}
+                  {obstacles.filter(o => o.obstacleType === "note").map(renderNoteSvg)}
 
                   {/* In-progress Road Draft Preview */}
                   {roadDraftPoints && roadDraftPoints.length > 0 && renderRoadDraftPreview()}
@@ -4397,11 +4557,32 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
             {selectedObstacle && (
               <div className="flex items-center gap-3 flex-wrap flex-1 text-xs">
                 <span className="font-black text-amber-900 uppercase tracking-tight flex items-center gap-1.5">
-                  <span>{selectedObstacle.obstacleType === "building" ? "🏠" : "🛣️"}</span>
-                  Atribut {selectedObstacle.obstacleType === "building" ? "Bangunan" : (selectedObstacle.obstacleType === "road" ? "Jalan Raya" : "Gang")}:
+                  <span>{selectedObstacle.obstacleType === "building" ? "🏠" : selectedObstacle.obstacleType === "fence" ? "🚧" : selectedObstacle.obstacleType === "note" ? "📝" : "🛣️"}</span>
+                  Atribut {selectedObstacle.obstacleType === "building" ? "Bangunan" : (selectedObstacle.obstacleType === "road" ? "Jalan Raya" : selectedObstacle.obstacleType === "fence" ? "Pagar" : selectedObstacle.obstacleType === "note" ? "Catatan" : "Gang")}:
                 </span>
 
-                {/* Nama / Label */}
+                {selectedObstacle.obstacleType === "note" ? (
+                  <div className="flex items-start gap-1.5">
+                    <span className="text-slate-500 font-bold mt-1">Isi Catatan:</span>
+                    <textarea
+                      value={selectedObstacle.text || ""}
+                      onChange={(e) => updateSelectedObstacle({ text: e.target.value })}
+                      placeholder="Tulis catatan..."
+                      rows={3}
+                      className="px-2 py-1 border border-slate-300 rounded font-semibold text-xs w-56 outline-none focus:border-amber-500"
+                    />
+                    <div className="flex items-center gap-1 mt-1">
+                      {["#fde047", "#fca5a5", "#93c5fd", "#86efac"].map((c) => (
+                        <button
+                          key={c}
+                          onClick={() => updateSelectedObstacle({ color: c })}
+                          className={`w-4 h-4 rounded-full border-2 cursor-pointer ${(selectedObstacle.color || "#fde047") === c ? "border-slate-900" : "border-white"}`}
+                          style={{ backgroundColor: c }}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                ) : (
                 <div className="flex items-center gap-1.5">
                   <span className="text-slate-500 font-bold">Nama/Label:</span>
                   <input
@@ -4412,6 +4593,7 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
                     className="px-2 py-1 border border-slate-300 rounded font-semibold text-xs w-40 outline-none focus:border-amber-500"
                   />
                 </div>
+                )}
 
                 {/* Bangunan (Warna Atap, Ukuran P x L, Rotasi) */}
                 {selectedObstacle.obstacleType === "building" && (
@@ -4504,7 +4686,7 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
                 )}
 
                 {/* Jalan Raya & Gang (Lebar Jalur) */}
-                {(selectedObstacle.obstacleType === "road" || selectedObstacle.obstacleType === "alley") && (
+                {(selectedObstacle.obstacleType === "road" || selectedObstacle.obstacleType === "alley" || selectedObstacle.obstacleType === "fence") && (
                   <div className="flex items-center gap-1.5">
                     <span className="text-slate-500 font-bold">Lebar Jalur:</span>
                     <input

@@ -2173,7 +2173,12 @@ export function buildSceneFromSchematicData(
   surveyData?: SurveyFormData,
   kopOverrides?: Partial<VectorKopMeta>
 ): VectorSchematicScene {
-  const { nodes: rawNodes = [], edges: rawEdges = [], obstacles: rawObstacles = [], kop } = schematic;
+  const { nodes: rawNodes = [], edges: rawEdges = [], obstacles: allObstacles = [], kop } = schematic;
+  // Pagar & catatan hanya tampil di kanvas editor (belum diekspor ke PDF)
+  const rawObstacles = allObstacles.filter(
+    (o): o is typeof o & { obstacleType: "building" | "road" | "alley" } =>
+      o.obstacleType === "building" || o.obstacleType === "road" || o.obstacleType === "alley"
+  );
   const effectiveSurvey = surveyData || schematic.surveyData || schematic.surveyForm;
   const sKop = effectiveSurvey?.kop;
   const pers = sKop?.persetujuan || [];
