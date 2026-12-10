@@ -17,6 +17,25 @@ export function getUpperTwoThirdsTrianglePoints(
   ];
 }
 
+type Pt = [number, number];
+
+/**
+ * Simbol Uprating Trafo: segitiga trafo putih bergaris hitam di depan, dan segitiga hitam
+ * penuh di belakangnya yang bergeser ke kanan (sejajar alas) ±25% lebar alas.
+ * `apex/right/left` = segitiga trafo normal; hasil `front` = segitiga tsb, `back` = bayangan hitam.
+ */
+export function getUpratingTrafoTriangles(
+  apex: Pt,
+  right: Pt,
+  left: Pt,
+  shiftRatio = 0.25
+): { back: [Pt, Pt, Pt]; front: [Pt, Pt, Pt] } {
+  const sx = (right[0] - left[0]) * shiftRatio;
+  const sy = (right[1] - left[1]) * shiftRatio;
+  const move = (p: Pt): Pt => [p[0] + sx, p[1] + sy];
+  return { back: [move(apex), move(right), move(left)], front: [apex, right, left] };
+}
+
 export function formatSvgTriPoints(pts: readonly [number, number][]): string {
   return pts.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join(" ");
 }
@@ -589,28 +608,27 @@ export function renderGarduSvg({
               <circle cx="0" cy="0" r={r} fill={poleFill} stroke="#000000" strokeWidth={2} />
             )}
             {uprating ? (
-              <>
-                <polygon
-                  points={`0,-${r + 14} ${r},-${r - 1} -${r},-${r - 1}`}
-                  fill="#111827"
-                  stroke="#000000"
-                  strokeWidth={2}
-                  strokeLinejoin="round"
-                />
-                <polygon
-                  points={formatSvgTriPoints(
-                    getUpperTwoThirdsTrianglePoints(
-                      [0, -(r + 14)],
-                      [r, -(r - 1)],
-                      [-r, -(r - 1)]
-                    )
-                  )}
-                  fill="#ffffff"
-                  stroke="#000000"
-                  strokeWidth={1.5}
-                  strokeLinejoin="round"
-                />
-              </>
+              (() => {
+                const tri = getUpratingTrafoTriangles([0, -(r + 14)], [r, -(r - 1)], [-r, -(r - 1)]);
+                return (
+                  <>
+                    <polygon
+                      points={formatSvgTriPoints(tri.back)}
+                      fill="#000000"
+                      stroke="#000000"
+                      strokeWidth={1.5}
+                      strokeLinejoin="round"
+                    />
+                    <polygon
+                      points={formatSvgTriPoints(tri.front)}
+                      fill="#ffffff"
+                      stroke="#000000"
+                      strokeWidth={1.8}
+                      strokeLinejoin="round"
+                    />
+                  </>
+                );
+              })()
             ) : (
               <polygon
                 points={`0,-${r + 14} ${r},-${r - 1} -${r},-${r - 1}`}
@@ -704,32 +722,31 @@ export function renderGarduSvg({
           )}
           {/* Balok / Segitiga trafo di atas kedua tiang */}
           {uprating ? (
-            <>
-              <polygon
-                points={formatSvgTriPoints([
-                  [offset / 2, -(r + 14)],
-                  [r * 0.8, -(r - 1)],
-                  [offset - r * 0.8, -(r - 1)],
-                ])}
-                fill="#111827"
-                stroke="#000000"
-                strokeWidth={2.2}
-                strokeLinejoin="round"
-              />
-              <polygon
-                points={formatSvgTriPoints(
-                  getUpperTwoThirdsTrianglePoints(
-                    [offset / 2, -(r + 14)],
-                    [r * 0.8, -(r - 1)],
-                    [offset - r * 0.8, -(r - 1)]
-                  )
-                )}
-                fill="#ffffff"
-                stroke="#000000"
-                strokeWidth={1.6}
-                strokeLinejoin="round"
-              />
-            </>
+            (() => {
+              const tri = getUpratingTrafoTriangles(
+                [offset / 2, -(r + 14)],
+                [r * 0.8, -(r - 1)],
+                [offset - r * 0.8, -(r - 1)]
+              );
+              return (
+                <>
+                  <polygon
+                    points={formatSvgTriPoints(tri.back)}
+                    fill="#000000"
+                    stroke="#000000"
+                    strokeWidth={1.6}
+                    strokeLinejoin="round"
+                  />
+                  <polygon
+                    points={formatSvgTriPoints(tri.front)}
+                    fill="#ffffff"
+                    stroke="#000000"
+                    strokeWidth={2}
+                    strokeLinejoin="round"
+                  />
+                </>
+              );
+            })()
           ) : (
             <polygon
               points={`

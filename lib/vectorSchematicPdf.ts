@@ -64,7 +64,7 @@ import {
   SPARK_ASSET_COLORS,
   getCableStyle,
   getNodeLabelConfig,
-  getUpperTwoThirdsTrianglePoints,
+  getUpratingTrafoTriangles,
 } from "./assetStyles";
 import type { RabSummary, RabItemResult } from "./rab/types";
 import {
@@ -168,6 +168,7 @@ export type VectorSymbolType =
   | "grounding"
   | "gardu-portal"
   | "gardu-cantol"
+  | "gardu-uprating"
   | "box-app"
   | "obstacle-building"
   | "obstacle-road"
@@ -1098,6 +1099,7 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
   let kontramastCount = 0;
   let garduPortalCount = 0;
   let garduCantolCount = 0;
+  let garduUpratingCount = 0;
   let arresterCount = 0;
   let groundingCount = 0;
 
@@ -1131,6 +1133,7 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
       if (grd) {
         if (grd.jenis === "Cantol") garduCantolCount++;
         else garduPortalCount++;
+        if (grd.uprating?.enabled) garduUpratingCount++;
       }
 
       const poleIsExist = isExist && !sisipCfg;
@@ -1181,6 +1184,7 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
   if (groundingCount > 0) legendRows.push({ simbolType: "grounding", uraian: "Grounding / Pembumian", vol: String(groundingCount), sat: "SET" });
   if (garduPortalCount > 0) legendRows.push({ simbolType: "gardu-portal", uraian: "Gardu Portal", vol: String(garduPortalCount), sat: "UNIT" });
   if (garduCantolCount > 0) legendRows.push({ simbolType: "gardu-cantol", uraian: "Gardu Cantol", vol: String(garduCantolCount), sat: "UNIT" });
+  if (garduUpratingCount > 0) legendRows.push({ simbolType: "gardu-uprating", uraian: "Uprating Trafo", vol: String(garduUpratingCount), sat: "UNIT" });
   if (boxAppTotalCount > 0) legendRows.push({ simbolType: "box-app", uraian: "Box APP (kWh Meter)", vol: String(boxAppTotalCount), sat: "SET" });
   const mapRoadCnt = combinedRoads.filter((r) => r.kind === "road").length;
   const mapAlleyCnt = combinedRoads.filter((r) => r.kind === "alley").length;
@@ -2501,6 +2505,8 @@ export function buildSceneFromSchematicData(
   const cantolCnt = rawNodes.filter((n) => n.type === "gardu" && n.garduJenis === "Cantol").length;
   if (portalCnt > 0) legendRows.push({ simbolType: "gardu-portal", uraian: "Gardu Portal", vol: String(portalCnt), sat: "UNIT" });
   if (cantolCnt > 0) legendRows.push({ simbolType: "gardu-cantol", uraian: "Gardu Cantol", vol: String(cantolCnt), sat: "UNIT" });
+  const upratingCnt = rawNodes.filter((n) => n.type === "gardu" && n.upratingTrafo).length;
+  if (upratingCnt > 0) legendRows.push({ simbolType: "gardu-uprating", uraian: "Uprating Trafo", vol: String(upratingCnt), sat: "UNIT" });
 
   let treckCnt = 0, druckCnt = 0, kmCnt = 0, arrCnt = 0, gndCnt = 0;
   rawNodes.forEach((n) => {
@@ -3481,6 +3487,17 @@ function drawLegendSymbolPdf(
       pdf.setLineWidth(0.35);
       drawPolygonPdf(pdf, [[cx, cy - 2.0], [cx + 1.8, cy - 0.1], [cx - 1.8, cy - 0.1]], "FD");
       break;
+    case "gardu-uprating": {
+      const tri = getUpratingTrafoTriangles([cx - 0.4, cy - 1.25], [cx + 1.2, cy + 1.05], [cx - 2.0, cy + 1.05]);
+      pdf.setFillColor(0, 0, 0);
+      pdf.setDrawColor(0, 0, 0);
+      pdf.setLineWidth(0.25);
+      drawPolygonPdf(pdf, tri.back, "FD");
+      pdf.setFillColor(255, 255, 255);
+      pdf.setLineWidth(0.35);
+      drawPolygonPdf(pdf, tri.front, "FD");
+      break;
+    }
     case "box-app":
       pdf.setFillColor(219, 234, 254);
       pdf.setDrawColor(37, 99, 235);
@@ -4257,15 +4274,17 @@ export async function renderVectorSchematicToPdf(
         const right = tPt(r, -(r - 0.2));
         const left = tPt(-r, -(r - 0.2));
         if (node.upratingTrafo) {
-          pdf.setFillColor(17, 24, 39);
+          // Uprating: segitiga hitam (belakang, geser kanan) + segitiga putih bergaris hitam (depan)
+          const tri = getUpratingTrafoTriangles(apex, right, left);
+          pdf.setFillColor(0, 0, 0);
           pdf.setDrawColor(0, 0, 0);
-          pdf.setLineWidth(0.45);
-          drawPolygonPdf(pdf, [apex, right, left], "FD");
+          pdf.setLineWidth(0.35);
+          drawPolygonPdf(pdf, tri.back, "FD");
 
           pdf.setFillColor(255, 255, 255);
           pdf.setDrawColor(0, 0, 0);
-          pdf.setLineWidth(0.35);
-          drawPolygonPdf(pdf, getUpperTwoThirdsTrianglePoints(apex, right, left), "FD");
+          pdf.setLineWidth(0.45);
+          drawPolygonPdf(pdf, tri.front, "FD");
         } else {
           setFillRgb(pdf, grdFill);
           setDrawRgb(pdf, grdStroke);
@@ -4284,15 +4303,17 @@ export async function renderVectorSchematicToPdf(
         const right = tPt(r * 0.8, -(r - 0.2));
         const left = tPt(secondOffset - r * 0.8, -(r - 0.2));
         if (node.upratingTrafo) {
-          pdf.setFillColor(17, 24, 39);
+          // Uprating: segitiga hitam (belakang, geser kanan) + segitiga putih bergaris hitam (depan)
+          const tri = getUpratingTrafoTriangles(apex, right, left);
+          pdf.setFillColor(0, 0, 0);
           pdf.setDrawColor(0, 0, 0);
-          pdf.setLineWidth(0.45);
-          drawPolygonPdf(pdf, [apex, right, left], "FD");
+          pdf.setLineWidth(0.35);
+          drawPolygonPdf(pdf, tri.back, "FD");
 
           pdf.setFillColor(255, 255, 255);
           pdf.setDrawColor(0, 0, 0);
-          pdf.setLineWidth(0.35);
-          drawPolygonPdf(pdf, getUpperTwoThirdsTrianglePoints(apex, right, left), "FD");
+          pdf.setLineWidth(0.45);
+          drawPolygonPdf(pdf, tri.front, "FD");
         } else {
           setFillRgb(pdf, grdFill);
           setDrawRgb(pdf, grdStroke);
@@ -4620,6 +4641,13 @@ function legendSymbolToSvg(
         `<circle cx="${x}" cy="${y + 0.9}" r="1.0" fill="#ffffff" stroke="#0f172a" stroke-width="0.3" />`,
         svgPoly([[x, y - 2.0], [x + 1.8, y - 0.1], [x - 1.8, y - 0.1]], `fill="#f3e8ff" stroke="#9333ea" stroke-width="0.35"`),
       ].join("");
+    case "gardu-uprating": {
+      const tri = getUpratingTrafoTriangles([x - 0.4, y - 1.25], [x + 1.2, y + 1.05], [x - 2.0, y + 1.05]);
+      return [
+        svgPoly(tri.back, `fill="#000000" stroke="#000000" stroke-width="0.25"`),
+        svgPoly(tri.front, `fill="#ffffff" stroke="#000000" stroke-width="0.35"`),
+      ].join("");
+    }
     case "box-app": {
       const fs = +(4.2 * 0.3528).toFixed(3);
       return [
@@ -4873,13 +4901,9 @@ export function renderVectorSceneToSvgString(scene: VectorSchematicScene): strin
         const right = tPt(r, -(r - 0.2));
         const left = tPt(-r, -(r - 0.2));
         if (node.upratingTrafo) {
-          parts.push(svgPoly([apex, right, left], `fill="#111827" stroke="#000000" stroke-width="0.45"`));
-          parts.push(
-            svgPoly(
-              getUpperTwoThirdsTrianglePoints(apex, right, left),
-              `fill="#ffffff" stroke="#000000" stroke-width="0.35"`
-            )
-          );
+          const tri = getUpratingTrafoTriangles(apex, right, left);
+          parts.push(svgPoly(tri.back, `fill="#000000" stroke="#000000" stroke-width="0.35"`));
+          parts.push(svgPoly(tri.front, `fill="#ffffff" stroke="#000000" stroke-width="0.45"`));
         } else {
           parts.push(
             svgPoly(
@@ -4898,13 +4922,9 @@ export function renderVectorSceneToSvgString(scene: VectorSchematicScene): strin
         const right = tPt(r * 0.8, -(r - 0.2));
         const left = tPt(secondOffset - r * 0.8, -(r - 0.2));
         if (node.upratingTrafo) {
-          parts.push(svgPoly([apex, right, left], `fill="#111827" stroke="#000000" stroke-width="0.45"`));
-          parts.push(
-            svgPoly(
-              getUpperTwoThirdsTrianglePoints(apex, right, left),
-              `fill="#ffffff" stroke="#000000" stroke-width="0.35"`
-            )
-          );
+          const tri = getUpratingTrafoTriangles(apex, right, left);
+          parts.push(svgPoly(tri.back, `fill="#000000" stroke="#000000" stroke-width="0.35"`));
+          parts.push(svgPoly(tri.front, `fill="#ffffff" stroke="#000000" stroke-width="0.45"`));
         } else {
           parts.push(
             svgPoly(

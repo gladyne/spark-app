@@ -96,6 +96,17 @@ export default function TabelLegenda({ schematic }: Props) {
           sat: "set",
         });
       });
+      // Keterangan simbol Uprating Trafo (segitiga putih + bayangan hitam)
+      const upratingCount = gardus.filter(g => g.upratingTrafo).length;
+      if (upratingCount > 0) {
+        list.push({
+          id: "gardu-uprating",
+          simbolType: "gardu-uprating",
+          uraian: "Uprating Trafo",
+          vol: upratingCount,
+          sat: "unit",
+        });
+      }
     }
 
     // 4. Penopang Tiang (Schoor): Treck, Druck, Kontramast
@@ -273,6 +284,14 @@ export default function TabelLegenda({ schematic }: Props) {
           <svg width="18" height="20" viewBox="-10 -20 20 28" className="flex-shrink-0">
             <circle cx="0" cy="0" r="4" fill="white" stroke="#000000" strokeWidth="1.5" />
             <polygon points="0,-16 7,-4 -7,-4" fill={SPARK_ASSET_COLORS.GARDU.fill} stroke={SPARK_ASSET_COLORS.GARDU.stroke} strokeWidth="2" strokeLinejoin="round" />
+          </svg>
+        );
+
+      case "gardu-uprating":
+        return (
+          <svg width="26" height="18" viewBox="-17 -16 30 20" className="flex-shrink-0">
+            <polygon points="-1,-14 11,2 -11,2" fill="#000000" stroke="#000000" strokeWidth="1.2" strokeLinejoin="round" />
+            <polygon points="-5,-14 7,2 -15,2" fill="#ffffff" stroke="#000000" strokeWidth="1.6" strokeLinejoin="round" />
           </svg>
         );
 

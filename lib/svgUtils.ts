@@ -2,7 +2,7 @@ import type { BoxAppConfig, GarduConfig, SchoorConfig } from "../types/spark";
 import {
   formatGarduUpratingText,
   formatSvgTriPoints,
-  getUpperTwoThirdsTrianglePoints,
+  getUpratingTrafoTriangles,
   SPARK_ASSET_COLORS,
 } from "./assetStyles";
 
@@ -108,13 +108,14 @@ export function buildGarduSvg(
     ? `<div style="position:absolute;top:-${poleSize + 9}px;right:-8px;background:#334155;color:#fff;font-size:7px;font-weight:800;line-height:1;padding:1.5px 3.5px;border-radius:4px;border:1px solid #fff;box-shadow:0 1px 2px rgba(0,0,0,0.4);z-index:12;pointer-events:none;">EX</div>`
     : "";
 
-  const upperWhitePts = formatSvgTriPoints(
-    getUpperTwoThirdsTrianglePoints([50, 0], [100, 100], [0, 100])
-  );
+  // Uprating: segitiga hitam (belakang, geser kanan) + segitiga putih bergaris hitam (depan)
+  const upTri = getUpratingTrafoTriangles([50, 0], [100, 100], [0, 100]);
+  const upBackPts = formatSvgTriPoints(upTri.back);
+  const upFrontPts = formatSvgTriPoints(upTri.front);
   const buildTrafoSvgInner = (strokeSize: number) =>
     isUprating
-      ? `<polygon points="50,0 100,100 0,100" fill="#111827" stroke="#000000" stroke-width="${strokeSize}" stroke-linejoin="round"/>
-         <polygon points="${upperWhitePts}" fill="#ffffff" stroke="#000000" stroke-width="${Math.max(3, strokeSize - 1)}" stroke-linejoin="round"/>`
+      ? `<polygon points="${upBackPts}" fill="#000000" stroke="#000000" stroke-width="${Math.max(3, strokeSize - 1)}" stroke-linejoin="round"/>
+         <polygon points="${upFrontPts}" fill="#ffffff" stroke="#000000" stroke-width="${strokeSize}" stroke-linejoin="round"/>`
       : `<polygon points="50,0 100,100 0,100" fill="${trafoBg}" stroke="${trafoColor}" stroke-width="${strokeSize}" stroke-linejoin="round"/>`;
 
   if (gardu.jenis === "Cantol") {
