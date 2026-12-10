@@ -3729,8 +3729,8 @@ function drawLegendSymbolPdf(
 }
 
 type DetailPageEntry =
-  | { kind: "section"; label: string; heightMm: number }
-  | { kind: "subsection"; label: string; heightMm: number }
+  | { kind: "section"; label: string; heightMm: number; tone?: "bongkar"; gapTopMm?: number }
+  | { kind: "subsection"; label: string; heightMm: number; tone?: "bongkar" }
   | {
       kind: "item";
       seqNo: number;
@@ -3738,6 +3738,7 @@ type DetailPageEntry =
       descLines: string[];
       detailLine: string | null;
       heightMm: number;
+      tone?: "bongkar";
     }
   | { kind: "totals"; heightMm: number; tiangBaja: number; tiangBeton: number; schoorTiang: number };
 
@@ -3770,6 +3771,14 @@ function formatListMaterialDesc(it: RabItemResult): string {
   return it.description;
 }
 
+/** Uraian material bongkaran: "Pasang/Mendirikan X" → "Bongkar X". */
+function formatBongkarDesc(it: RabItemResult): string {
+  const base = formatListMaterialDesc(it).replace(/\s+/g, " ").trim();
+  if (/^bongkar\b/i.test(base)) return base;
+  if (/^(pasang|mendirikan)\s+/i.test(base)) return base.replace(/^(pasang|mendirikan)\s+/i, "Bongkar ");
+  return `Bongkar ${base}`;
+}
+
 function parsePoleSpecFromText(desc: string): { mat: "Baja" | "Beton"; height: string | null; daN: string | null } {
   const mat: "Baja" | "Beton" = /baja|besi/i.test(desc) ? "Baja" : "Beton";
   const hMatch = desc.match(/\b(7|9|11|12|13|14)\s*(?:m|meter)?\b/i);
@@ -3778,10 +3787,12 @@ function parsePoleSpecFromText(desc: string): { mat: "Baja" | "Beton"; height: s
 }
 
 function buildDetailMaterialPages(rabSummary: RabSummary): DetailPageEntry[][] {
-  if (!rabSummary || rabSummary.items.length === 0) return [];
+  if (!rabSummary) return [];
 
   const rawMaterialItems = rabSummary.items.filter(isListMaterialItem);
-  if (rawMaterialItems.length === 0) return [];
+  // Material bongkaran (uprating, rehab PHB TR, dll.) — ditampilkan sebagai bagian tersendiri
+  const bongkarItems = (rabSummary.bongkarItems || []).filter((it) => isListMaterialItem(it) && it.totalVolume > 0);
+  if (rawMaterialItems.length === 0 && bongkarItems.length === 0) return [];
 
   // Kloning item agar bisa menggabungkan jumlah tiang Druck Schoor & Kontramast ke baris Tiang utama
   const materialItems: RabItemResult[] = rawMaterialItems.map((it) => ({
@@ -3898,13 +3909,57 @@ function buildDetailMaterialPages(rabSummary: RabSummary): DetailPageEntry[][] {
     });
   });
 
-  allEntries.push({
-    kind: "totals",
-    heightMm: 11.5,
-    tiangBaja,
-    tiangBeton,
-    schoorTiang,
-  });
+  if (rawMaterialItems.length > 0) {
+    allEntries.push({
+      kind: "totals",
+      heightMm: 11.5,
+      tiangBaja,
+      tiangBeton,
+      schoorTiang,
+    });
+  }
+
+  if (bongkarItems.length > 0) {
+    const gapTopMm = rawMaterialItems.length > 0 ? 2.5 : 0;
+    allEntries.push({
+      kind: "section",
+      label: "MATERIAL BONGKARAN (Pekerjaan Bongkar)",
+      heightMm: 5.4 + gapTopMm,
+      gapTopMm,
+      tone: "bongkar",
+    });
+    const bySub = new Map<string, RabItemResult[]>();
+    for (const it of bongkarItems) {
+      const sub = it.subsection || it.section || "Umum";
+      if (!bySub.has(sub)) bySub.set(sub, []);
+      bySub.get(sub)!.push(it);
+    }
+    let bSeq = 1;
+    bySub.forEach((items, sub) => {
+      if (bySub.size > 1 && sub && sub !== "Umum") {
+        allEntries.push({ kind: "subsection", label: sub, heightMm: 4.5, tone: "bongkar" });
+      }
+      for (const item of items) {
+        const descLines = wrapTextByWidthMm(formatBongkarDesc(item), 150, 6.1, false);
+        let detailLine: string | null = null;
+        if (item.details && item.details.length > 0) {
+          const uniq = Array.from(new Set(item.details));
+          const summaryText = uniq.slice(0, 2).join(" • ") + (uniq.length > 2 ? ` (+${uniq.length - 2} lainnya)` : "");
+          detailLine = clipTextByWidthMm(summaryText, 150, 4.8, false);
+        }
+        const descBlockH = descLines.length * 2.9 + (detailLine ? 2.4 : 0);
+        allEntries.push({
+          kind: "item",
+          seqNo: bSeq++,
+          item,
+          descLines,
+          detailLine,
+          heightMm: Math.max(4.8, descBlockH + 2.2),
+          tone: "bongkar",
+        });
+      }
+    });
+  }
 
   // Paginasi A4 Landscape (tabel muat antara tableTopY..196mm)
   const pages: DetailPageEntry[][] = [];
@@ -4018,15 +4073,32 @@ function renderDetailMaterialPage(
   // Baris isi tabel
   entries.forEach((entry, eIdx) => {
     if (entry.kind === "section") {
-      cv.rect(TABLE_X, curY, TABLE_W, entry.heightMm, { fill: "#e2e8f0", stroke: "#94a3b8", lineW: 0.2 });
-      cv.text(entry.label, TABLE_X + 2.2, curY + entry.heightMm / 2, { sizePt: 6.2, bold: true, color: INK, align: "left" });
-      curY += entry.heightMm;
+      const isB = entry.tone === "bongkar";
+      const gap = eIdx === 0 ? 0 : entry.gapTopMm || 0;
+      const h = entry.heightMm - (entry.gapTopMm || 0);
+      const y0 = curY + gap;
+      cv.rect(TABLE_X, y0, TABLE_W, h, {
+        fill: isB ? "#fee2e2" : "#e2e8f0",
+        stroke: isB ? "#dc2626" : "#94a3b8",
+        lineW: isB ? 0.3 : 0.2,
+      });
+      if (isB) cv.rect(TABLE_X, y0, 1.6, h, { fill: "#dc2626" });
+      cv.text(entry.label, TABLE_X + (isB ? 3.6 : 2.2), y0 + h / 2, { sizePt: 6.2, bold: true, color: isB ? "#991b1b" : INK, align: "left" });
+      if (isB) {
+        cv.text("Volume = material lama yang dibongkar (RAB Bongkar)", TABLE_X + TABLE_W - 2.2, y0 + h / 2, {
+          sizePt: 5.2,
+          color: "#b91c1c",
+          align: "right",
+        });
+      }
+      curY += gap + h;
       return;
     }
 
     if (entry.kind === "subsection") {
-      cv.rect(TABLE_X, curY, TABLE_W, entry.heightMm, { fill: "#f1f5f9", stroke: "#cbd5e1", lineW: 0.18 });
-      cv.text(entry.label, TABLE_X + 4.0, curY + entry.heightMm / 2, { sizePt: 5.5, bold: true, color: "#334155", align: "left" });
+      const isB = entry.tone === "bongkar";
+      cv.rect(TABLE_X, curY, TABLE_W, entry.heightMm, { fill: isB ? "#fef2f2" : "#f1f5f9", stroke: isB ? "#fecaca" : "#cbd5e1", lineW: 0.18 });
+      cv.text(entry.label, TABLE_X + 4.0, curY + entry.heightMm / 2, { sizePt: 5.5, bold: true, color: isB ? "#991b1b" : "#334155", align: "left" });
       curY += entry.heightMm;
       return;
     }
@@ -4050,8 +4122,13 @@ function renderDetailMaterialPage(
 
     // Item row
     const { seqNo, item, descLines, detailLine, heightMm } = entry;
+    const isBongkarRow = entry.tone === "bongkar";
     const isZebra = eIdx % 2 === 1;
-    cv.rect(TABLE_X, curY, TABLE_W, heightMm, { fill: isZebra ? "#f8fafc" : "#ffffff", stroke: "#cbd5e1", lineW: 0.16 });
+    cv.rect(TABLE_X, curY, TABLE_W, heightMm, {
+      fill: isBongkarRow ? (isZebra ? "#fff5f5" : "#ffffff") : isZebra ? "#f8fafc" : "#ffffff",
+      stroke: isBongkarRow ? "#fecaca" : "#cbd5e1",
+      lineW: 0.16,
+    });
 
     let x = TABLE_X;
     cols.forEach((col, ci) => {
@@ -4080,7 +4157,12 @@ function renderDetailMaterialPage(
           align: "right",
         });
       } else if (col.key === "vol") {
-        cv.text(formatRabQty(item.totalVolume), x + col.w - 1.5, midY, { sizePt: 6.0, bold: true, color: "#047857", align: "right" });
+        cv.text(formatRabQty(item.totalVolume), x + col.w - 1.5, midY, {
+          sizePt: 6.0,
+          bold: true,
+          color: isBongkarRow ? "#b91c1c" : "#047857",
+          align: "right",
+        });
       }
 
       x += col.w;
@@ -4112,7 +4194,7 @@ function renderDetailMaterialPages(
 
 /** Jumlah halaman lampiran List Material (di luar halaman 1 gambar skematik). */
 export function countDetailMaterialPages(rabSummary?: RabSummary): number {
-  if (!rabSummary || rabSummary.items.length === 0) return 0;
+  if (!rabSummary) return 0;
   return buildDetailMaterialPages(rabSummary).length;
 }
 
@@ -4134,7 +4216,7 @@ function withTotalPages(scene: VectorSchematicScene, totalPages: number): Vector
  * sebagai string SVG.
  */
 export function renderVectorA4PagesToSvgStrings(scene: VectorSchematicScene, rabSummary?: RabSummary): string[] {
-  const detailPages = rabSummary && rabSummary.items.length > 0 ? buildDetailMaterialPages(rabSummary) : [];
+  const detailPages = rabSummary ? buildDetailMaterialPages(rabSummary) : [];
   const totalPages = 1 + detailPages.length;
   const page1Scene = withTotalPages(scene, totalPages);
   const out: string[] = [renderVectorSceneToSvgString(page1Scene)];
@@ -4168,7 +4250,7 @@ export async function renderVectorSchematicToPdf(
   });
 
   const detailPages =
-    rabSummary && rabSummary.items.length > 0 ? buildDetailMaterialPages(rabSummary) : [];
+    rabSummary ? buildDetailMaterialPages(rabSummary) : [];
   const totalPages = 1 + detailPages.length;
   const page1Scene = withTotalPages(scene, totalPages);
 

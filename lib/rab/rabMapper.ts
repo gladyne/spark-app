@@ -84,11 +84,13 @@ export interface LayerInputData {
   /** (internal) Sheet tujuan seluruh volume layer ini — dipakai layer virtual uprating. */
   rabSheet?: "pasang" | "bongkar";
   /** (internal) Bila terisi, hanya bagian ini yang dihitung (layer virtual uprating). */
-  rabOnly?: { tiang?: boolean; konduktor?: boolean; konstruksi?: boolean };
+  rabOnly?: { tiang?: boolean; konduktor?: boolean; konstruksi?: boolean; fitting?: boolean };
   /** (internal) Tidak ikut total panjang/tiang untuk pekerjaan umum. */
   excludeFromTotals?: boolean;
   /** (internal) Indeks tiang ber-arde (arrester) dari layer asli untuk layer virtual uprating. */
   groundedIdxsOverride?: number[];
+  /** (internal) Tiang yang fitting kabelnya sudah ikut bongkar/pasang konstruksi uprating tiang. */
+  fittingSkipIdxs?: number[];
 }
 
 /**
@@ -131,6 +133,15 @@ function buildUpratingVirtualLayers(host: LayerInputData): LayerInputData[] {
           host.poles,
           computePoleTypes(host.poles, host.jenisJaringan, host.konstruksiOverrides ?? {}, suppressed, hostIdxs)
         );
+
+  // Tiang yang ikut uprating tiang: fittingnya sudah dihitung bersama konstruksi tiang baru
+  const tiangUpratingIdxs = new Set<number>();
+  spans.forEach((sp) => {
+    if (!sp.tiang) return;
+    const a = Math.max(0, Math.min(sp.startPoleIdx, sp.endPoleIdx));
+    const b = Math.min(n - 1, Math.max(sp.startPoleIdx, sp.endPoleIdx));
+    for (let i = a; i <= b; i++) tiangUpratingIdxs.add(i);
+  });
 
   const out: LayerInputData[] = [];
   spans.forEach((span, sIdx) => {
@@ -176,27 +187,42 @@ function buildUpratingVirtualLayers(host: LayerInputData): LayerInputData[] {
 
     if (span.konduktor && geom.poles.length >= 2) {
       const sideJenis = dual ? (span.konduktor.side === "TR" ? "SKUTR" : "SUTM") : host.jenisJaringan;
+      // Kode konstruksi sisi yang di-uprating saja (fitting penjepit kabel ikut diganti)
+      const sideOv: Record<number, string> = {};
+      const sideCodes = dual ? (sideJenis === "SKUTR" ? trCodes : tmCodes) : singleCodes;
+      // Bila tiang ikut di-uprating, fitting sudah ikut bongkar/pasang bersama konstruksi tiang
+      const withFitting = !span.tiang;
+      const fittingSkipIdxs: number[] = [];
+      for (let i = lo; i <= hi; i++) if (tiangUpratingIdxs.has(i)) fittingSkipIdxs.push(i - lo);
+      for (let i = lo; i <= hi; i++) {
+        const c = sideCodes?.[i]?.short;
+        if (c) sideOv[i - lo] = c;
+      }
       out.push({
         ...base,
         id: baseId,
         jenisJaringan: sideJenis,
+        konstruksiOverrides: sideOv,
+        fittingSkipIdxs,
         // Sisi TR jaringan ganda: konduktor lama = ukuran kabel TR
         kondukturUkuran:
           dual && sideJenis === "SKUTR" ? host.kondukturUkuranTr ?? host.kondukturUkuran : host.kondukturUkuran,
         label: `Uprating ${host.label} ${range} · bongkar konduktor lama`,
         rabSheet: "bongkar",
-        rabOnly: { konduktor: true },
+        rabOnly: { konduktor: true, fitting: withFitting },
       });
       out.push({
         ...base,
         id: baseId - 1,
         jenisJaringan: sideJenis,
+        konstruksiOverrides: sideOv,
+        fittingSkipIdxs,
         label: `Uprating ${host.label} ${range} · pasang konduktor baru`,
         konduktorJenis: span.konduktor.konduktorJenis ?? host.konduktorJenis,
         kondukturUkuran: span.konduktor.kondukturUkuran,
         kabelTipe: sideJenis === "SKUTR" || sideJenis.includes("SKUTR") ? undefined : host.kabelTipe,
         rabSheet: "pasang",
-        rabOnly: { konduktor: true },
+        rabOnly: { konduktor: true, fitting: withFitting },
       });
     }
 
@@ -391,6 +417,8 @@ export function calculateRabVolumes(
     const doTiang = !layer.rabOnly || Boolean(layer.rabOnly.tiang);
     const doKonduktor = !layer.rabOnly || Boolean(layer.rabOnly.konduktor);
     const doKonstruksi = !layer.rabOnly || Boolean(layer.rabOnly.konstruksi);
+    // Fitting penjepit kabel (assembly SKUTR/SKUTM + kumisan) — diganti saat uprating konduktor
+    const doFitting = doKonstruksi || Boolean(layer.rabOnly?.fitting);
     const isExistingLayer = isStatusExisting(layer.statusJaringan);
     const isUnderbuildOverlay = Boolean(layer.underbuildHost);
     const sisipMap = layer.sisipPoles ?? {};
@@ -863,7 +891,7 @@ export function calculateRabVolumes(
     // ─── 5. CROSS ARM, ISOLATOR & AKSESORIS KONSTRUKSI TIANG ───────────────────
     const jtmTapArmedPoles = new Set<number>();
     const jtrKumisanArmedPoles = new Set<number>();
-    if (doKonstruksi && layer.poles && layer.poles.length > 0) {
+    if (doFitting && layer.poles && layer.poles.length > 0) {
       const isolatorType = options.defaultIsolator || "Porcelin";
       const isoTumpuRow = isolatorType === "Polimer" ? 34 : 32;
       const isoTarikRow = isolatorType === "Polimer" ? 35 : 33;
@@ -949,9 +977,11 @@ export function calculateRabVolumes(
         }
       };
 
+      const fittingSkip = new Set(layer.fittingSkipIdxs || []);
       for (let i = 0; i < layer.poles.length; i++) {
         // Lewati tiang cabang pada titik sambung junction karena fisiknya milik host layer
         if (suppressedSet.has(i)) continue;
+        if (!doKonstruksi && fittingSkip.has(i)) continue;
         if (appEndpointIdxs.has(i)) {
           if (isJtrBase && isOverhead && !isSrLayer && !isExistingLayer) {
             addVolume(887, jtrCircuitMult, "JTR", `Fixed Dead End Terminasi Box APP "${layer.label}"`);
@@ -992,6 +1022,8 @@ export function calculateRabVolumes(
         const tmCircuitMult = layer.underbuildHost?.circuits ?? 1;
 
         if (layer.jenisJaringan.includes("SUTM") && spec.supportsJtm) {
+          // Uprating konduktor SUTM: cross arm & isolator tetap (tidak diganti)
+          if (doKonstruksi) {
           const jtmCode =
             jtmOverrides[i] ||
             jtmPoleTypes[i]?.short ||
@@ -1023,6 +1055,7 @@ export function calculateRabVolumes(
               : (pHeight >= 14 ? 939 : pHeight === 13 ? 940 : 941);
             addVolume(ardeJtmRow, 1, "JTM", `Arde Arrester JTM Tiang #${i + 1}`);
           }
+          }
         } else if (layer.jenisJaringan === "SKUTM" && spec.supportsJtm) {
           const skutCode = kCode || "S";
           if (skutCode === "2xTrm") {
@@ -1037,12 +1070,12 @@ export function calculateRabVolumes(
             addVolume(getSkutmAssemblyRow("suspension", konduktorSize, pMat, pHeight, pDaN), tmCircuitMult, "JTM", `Suspension Assembly MVTIC Tiang #${i + 1}`);
           }
 
-          if (!hasGardu && isGrounded) {
+          if (doKonstruksi && !hasGardu && isGrounded) {
             addVolume(37, 3, "JTM", `Lightning Arrester 24 kV SKUTM Tiang #${i + 1}`);
             addVolume(pMat === "Beton" ? 600 : 603, 1, "JTM", `Cross Arm Arrester SKUTM Tiang #${i + 1}`);
             addVolume(pMat === "Beton" ? 937 : 941, 1, "JTM", `Arde Arrester SKUTM Tiang #${i + 1}`);
           }
-        } else if (layer.jenisJaringan === "SKTM" && !isExistingLayer) {
+        } else if (layer.jenisJaringan === "SKTM" && !isExistingLayer && doKonstruksi) {
           if (kCode === "TRM" || i === 0 || i === layer.poles.length - 1) {
             addVolume(konduktorSize <= 120 ? 992 : 993, 1, "JTM", `Terminating Outdoor 3 Core SKTM Titik #${i + 1}`);
             addVolume(767, 1, "JTM", `Patok Beton Tanda Kabel SKTM Titik #${i + 1}`);
@@ -1050,7 +1083,7 @@ export function calculateRabVolumes(
             const jntRow = konduktorSize <= 95 ? 997 : konduktorSize <= 185 ? 998 : 999;
             addVolume(jntRow, 1, "JTM", `Jointing Cold Shrink 3 Core SKTM Titik #${i + 1}`);
           }
-        } else if (layer.jenisJaringan === "SKTR" && !isExistingLayer) {
+        } else if (layer.jenisJaringan === "SKTR" && !isExistingLayer && doKonstruksi) {
           if (i === 0 || i === layer.poles.length - 1) {
             addVolume(904, 1, "JTR", `Pelindung Kabel Tanah TR Titik #${i + 1}`);
             addVolume(905, 1, "JTR", `Patok Beton Tanda Kabel SKTR Titik #${i + 1}`);
@@ -1103,7 +1136,7 @@ export function calculateRabVolumes(
             jtrKumisanArmedPoles.add(i);
           }
 
-          if ((!isJtmBase || !spec.supportsJtm) && isGrounded && !isSrLayer) {
+          if (doKonstruksi && (!isJtmBase || !spec.supportsJtm) && isGrounded && !isSrLayer) {
             const ardeJtrRow = pMat === "Beton"
               ? 973
               : (pHeight <= 7 ? 977 : pDaN <= 100 ? 975 : pHeight >= 11 ? 976 : 974);
@@ -1112,7 +1145,7 @@ export function calculateRabVolumes(
         }
       }
 
-      if (!isExistingLayer && isJtrBase && isOverhead && !isSrLayer && (layer.standaloneBoxAppEndpointCount || 0) > 0) {
+      if (doKonstruksi && !isExistingLayer && isJtrBase && isOverhead && !isSrLayer && (layer.standaloneBoxAppEndpointCount || 0) > 0) {
         addVolume(
           887,
           (layer.standaloneBoxAppEndpointCount || 0) * jtrCircuitMult,
