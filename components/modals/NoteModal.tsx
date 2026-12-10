@@ -6,13 +6,18 @@ import type {
   MapNoteWorkType,
   OutletBaruRabConfig,
   RehabInletRabConfig,
+  RehabPhbtrRabConfig,
 } from "../../types/spark";
 import { getMapNoteWorkMeta, MAP_NOTE_COLOR_LIST } from "../../lib/mapNoteStyles";
 import {
   buildOutletBaruRabEntries,
   buildRehabInletRabEntries,
+  buildRehabPhbtrRabEntries,
   createDefaultOutletBaruConfig,
   createDefaultRehabInletConfig,
+  createDefaultRehabPhbtrConfig,
+  getRehabPhbtrDefaultText,
+  REHAB_PHBTR_ALASAN_OPTIONS,
   OUTLET_JOINT_ALCU_PER_JURUSAN,
   OUTLET_NYY_M_PER_JURUSAN,
   getOutletJointAlCuQty,
@@ -31,6 +36,7 @@ export interface NoteDraftState {
   workType?: MapNoteWorkType;
   outletBaru?: OutletBaruRabConfig;
   rehabInlet?: RehabInletRabConfig;
+  rehabPhbtr?: RehabPhbtrRabConfig;
   offsetX: number;
   offsetY: number;
 }
@@ -47,6 +53,7 @@ interface Props {
     workType: MapNoteWorkType;
     outletBaru?: OutletBaruRabConfig;
     rehabInlet?: RehabInletRabConfig;
+    rehabPhbtr?: RehabPhbtrRabConfig;
     offsetX: number;
     offsetY: number;
   }) => void;
@@ -64,6 +71,7 @@ export default function NoteModal({ draft, onSave, onDelete, onClose }: Props) {
     if (draft.text) return draft.text;
     if (initialWorkType === "outlet-baru") return "Penambahan Outlet / Jurusan Baru";
     if (initialWorkType === "rehab-inlet") return "Rehab Inlet Gardu";
+    if (initialWorkType === "rehab-phbtr") return getRehabPhbtrDefaultText(draft.rehabPhbtr || createDefaultRehabPhbtrConfig());
     return "";
   });
   const [color, setColor] = useState<MapNoteColor>(
@@ -75,7 +83,19 @@ export default function NoteModal({ draft, onSave, onDelete, onClose }: Props) {
   const [rehabInlet, setRehabInlet] = useState<RehabInletRabConfig>(
     () => draft.rehabInlet || createDefaultRehabInletConfig()
   );
+  const [rehabPhbtr, setRehabPhbtr] = useState<RehabPhbtrRabConfig>(
+    () => draft.rehabPhbtr || createDefaultRehabPhbtrConfig()
+  );
   const [useSnapped, setUseSnapped] = useState(true);
+
+  // Ubah konfigurasi Rehab PHB TR; label otomatis ikut alasan selama belum diketik manual
+  const updateRehabPhbtr = (next: RehabPhbtrRabConfig) => {
+    const prevAuto = getRehabPhbtrDefaultText(rehabPhbtr);
+    if (!text.trim() || text.trim() === prevAuto) {
+      setText(getRehabPhbtrDefaultText(next));
+    }
+    setRehabPhbtr(next);
+  };
 
   const activeLat =
     !useSnapped && draft.rawClickLatLng ? draft.rawClickLatLng[0] : draft.lat;
@@ -89,12 +109,16 @@ export default function NoteModal({ draft, onSave, onDelete, onClose }: Props) {
   const handleSelectWorkType = (next: MapNoteWorkType) => {
     setWorkType(next);
     setColor(getMapNoteWorkMeta(next).defaultColor);
-    if (!text.trim() || text.startsWith("Penambahan Outlet") || text.startsWith("Rehab Inlet")) {
+    const isAutoText =
+      text.startsWith("Penambahan Outlet") || text.startsWith("Rehab Inlet") || text.startsWith("Rehab PHB TR");
+    if (!text.trim() || isAutoText) {
       if (next === "outlet-baru") {
         setText(`Penambahan ${outletBaru.jumlahJurusan || 1} Outlet / Jurusan Baru`);
       } else if (next === "rehab-inlet") {
         setText("Rehab Inlet Gardu (Pipa In/Outlet & Kabel NYY)");
-      } else if (next === "note" && (text.startsWith("Penambahan Outlet") || text.startsWith("Rehab Inlet"))) {
+      } else if (next === "rehab-phbtr") {
+        setText(getRehabPhbtrDefaultText(rehabPhbtr));
+      } else if (next === "note" && isAutoText) {
         setText("");
       }
     }
@@ -105,6 +129,8 @@ export default function NoteModal({ draft, onSave, onDelete, onClose }: Props) {
       ? buildOutletBaruRabEntries(outletBaru)
       : workType === "rehab-inlet"
       ? buildRehabInletRabEntries(rehabInlet)
+      : workType === "rehab-phbtr"
+      ? buildRehabPhbtrRabEntries(rehabPhbtr)
       : [];
 
   const previewTotal = previewEntries.reduce((acc, ent) => {
@@ -126,6 +152,8 @@ export default function NoteModal({ draft, onSave, onDelete, onClose }: Props) {
         ? `Penambahan ${outletBaru.jumlahJurusan || 1} Outlet / Jurusan Baru`
         : workType === "rehab-inlet"
         ? "Rehab Inlet Gardu"
+        : workType === "rehab-phbtr"
+        ? getRehabPhbtrDefaultText(rehabPhbtr)
         : "";
     const trimmed = (text.trim() || fallbackText).trim();
     if (!trimmed) return;
@@ -139,6 +167,7 @@ export default function NoteModal({ draft, onSave, onDelete, onClose }: Props) {
       workType,
       outletBaru: workType === "outlet-baru" ? outletBaru : undefined,
       rehabInlet: workType === "rehab-inlet" ? rehabInlet : undefined,
+      rehabPhbtr: workType === "rehab-phbtr" ? rehabPhbtr : undefined,
       offsetX: draft.offsetX,
       offsetY: draft.offsetY,
     });
@@ -149,6 +178,8 @@ export default function NoteModal({ draft, onSave, onDelete, onClose }: Props) {
       ? "from-emerald-600 to-teal-700"
       : workType === "rehab-inlet"
       ? "from-sky-600 to-blue-700"
+      : workType === "rehab-phbtr"
+      ? "from-rose-600 to-red-700"
       : "from-amber-500 to-orange-500";
 
   return (
@@ -164,7 +195,7 @@ export default function NoteModal({ draft, onSave, onDelete, onClose }: Props) {
         <div className={`bg-gradient-to-r ${headerTheme} px-5 py-3.5 flex items-center justify-between text-white shrink-0`}>
           <div className="flex items-center gap-2">
             <span className="text-lg">
-              {workType === "outlet-baru" ? "⚡" : workType === "rehab-inlet" ? "🔧" : "📝"}
+              {workType === "outlet-baru" ? "⚡" : workType === "rehab-inlet" ? "🔧" : workType === "rehab-phbtr" ? "🔩" : "📝"}
             </span>
             <div>
               <h3 className="font-extrabold text-sm tracking-wide">
@@ -172,6 +203,8 @@ export default function NoteModal({ draft, onSave, onDelete, onClose }: Props) {
                   ? "Tambah Outlet / Jurusan Baru + RAB"
                   : workType === "rehab-inlet"
                   ? "Rehab Inlet Gardu + RAB"
+                  : workType === "rehab-phbtr"
+                  ? "Rehab PHB TR + RAB (Bongkar Pasang)"
                   : draft.id
                   ? "Edit Catatan Gambar"
                   : "Tambah Box Catatan / Pekerjaan Titik"}
@@ -195,12 +228,13 @@ export default function NoteModal({ draft, onSave, onDelete, onClose }: Props) {
             <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1.5">
               Jenis Penanda Titik
             </label>
-            <div className="grid grid-cols-3 gap-1.5">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
               {(
                 [
                   { id: "note", label: "📝 Catatan Biasa", cls: "border-amber-500 bg-amber-50 text-amber-800" },
                   { id: "outlet-baru", label: "⚡ +Outlet Baru", cls: "border-emerald-600 bg-emerald-50 text-emerald-800" },
                   { id: "rehab-inlet", label: "🔧 Rehab Inlet", cls: "border-sky-600 bg-sky-50 text-sky-800" },
+                  { id: "rehab-phbtr", label: "🔩 Rehab PHBTR", cls: "border-rose-600 bg-rose-50 text-rose-800" },
                 ] as const
               ).map((tab) => (
                 <button
@@ -550,6 +584,82 @@ export default function NoteModal({ draft, onSave, onDelete, onClose }: Props) {
             </div>
           )}
 
+          {workType === "rehab-phbtr" && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50/60 p-3 space-y-2.5">
+              <span className="text-[11px] font-extrabold text-rose-900 block">
+                Konfigurasi RAB Rehab PHB TR (Bongkar PHB Lama + Pasang PHB Baru)
+              </span>
+              <div>
+                <label className="text-[10px] font-bold text-slate-600 block mb-0.5">Alasan Rehab</label>
+                <select
+                  value={rehabPhbtr.alasan}
+                  onChange={(e) => {
+                    const alasan = e.target.value as RehabPhbtrRabConfig["alasan"];
+                    updateRehabPhbtr({
+                      ...rehabPhbtr,
+                      alasan,
+                      // Uprating untuk tambah jurusan → PHB baru otomatis 4 Jurusan
+                      phbBaru: alasan === "uprating-jurusan" ? "4 Jurusan" : rehabPhbtr.phbBaru,
+                    });
+                  }}
+                  className="w-full rounded-lg border border-rose-200 bg-white px-2.5 py-1.5 text-xs font-bold text-rose-950"
+                >
+                  {REHAB_PHBTR_ALASAN_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>{o.label}</option>
+                  ))}
+                </select>
+                {rehabPhbtr.alasan === "lainnya" && (
+                  <input
+                    type="text"
+                    value={rehabPhbtr.alasanLainnya || ""}
+                    onChange={(e) => updateRehabPhbtr({ ...rehabPhbtr, alasanLainnya: e.target.value })}
+                    placeholder="Tulis alasan, mis. terbakar, pintu rusak..."
+                    className="mt-1.5 w-full rounded-lg border border-rose-200 bg-white px-2.5 py-1.5 text-xs font-semibold"
+                  />
+                )}
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <label className="text-[10px] font-bold text-slate-600 block mb-0.5">PHB Lama (Bongkar)</label>
+                  <select
+                    value={rehabPhbtr.phbLama}
+                    onChange={(e) => updateRehabPhbtr({ ...rehabPhbtr, phbLama: e.target.value as RehabPhbtrRabConfig["phbLama"] })}
+                    className="w-full rounded-lg border border-rose-200 bg-white px-1.5 py-1 text-xs font-bold"
+                  >
+                    <option value="2 Jurusan">2 Jurusan</option>
+                    <option value="4 Jurusan">4 Jurusan</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold text-slate-600 block mb-0.5">PHB Baru (Pasang)</label>
+                  <select
+                    value={rehabPhbtr.phbBaru}
+                    onChange={(e) => updateRehabPhbtr({ ...rehabPhbtr, phbBaru: e.target.value as RehabPhbtrRabConfig["phbBaru"] })}
+                    className="w-full rounded-lg border border-rose-200 bg-white px-1.5 py-1 text-xs font-bold"
+                  >
+                    <option value="2 Jurusan">2 Jurusan</option>
+                    <option value="4 Jurusan">4 Jurusan</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold text-slate-600 block mb-0.5">Jumlah (bh)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={rehabPhbtr.qty}
+                    onChange={(e) => updateRehabPhbtr({ ...rehabPhbtr, qty: Math.max(1, parseInt(e.target.value, 10) || 1) })}
+                    className="w-full rounded-lg border border-rose-200 bg-white px-2 py-1 text-xs font-bold"
+                  />
+                </div>
+              </div>
+              {rehabPhbtr.alasan === "uprating-jurusan" && rehabPhbtr.phbBaru === rehabPhbtr.phbLama && (
+                <p className="text-[10.5px] font-semibold text-amber-700">
+                  ⚠️ Uprating tambah jurusan biasanya PHB baru lebih besar dari PHB lama.
+                </p>
+              )}
+            </div>
+          )}
+
           {workType !== "note" && previewEntries.length > 0 && (
             <div className="rounded-xl bg-slate-50 border border-slate-200 p-2.5 space-y-1">
               <div className="flex items-center justify-between text-[10.5px] font-extrabold text-slate-700">
@@ -631,6 +741,8 @@ export default function NoteModal({ draft, onSave, onDelete, onClose }: Props) {
                   ? "Contoh: Tambah 1 Outlet Jurusan baru arah utara pada GD. KOLHUA"
                   : workType === "rehab-inlet"
                   ? "Contoh: Rehab pipa & kabel inlet NYY 70mm² GD. KPG-012"
+                  : workType === "rehab-phbtr"
+                  ? "Contoh: Rehab PHB TR (Keropos) GD. KPG-012"
                   : "Contoh: Ganti tiang eksisting 9m ke 12m, pasang schoor arah utara..."
               }
               className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-800 outline-none focus:ring-2 focus:ring-amber-400 focus:border-amber-400 resize-y min-h-[68px]"

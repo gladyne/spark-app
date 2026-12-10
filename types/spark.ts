@@ -194,7 +194,22 @@ export interface DragTarget {
 
 export type MapNoteColor = "amber" | "red" | "blue" | "emerald";
 
-export type MapNoteWorkType = "note" | "outlet-baru" | "rehab-inlet";
+export type MapNoteWorkType = "note" | "outlet-baru" | "rehab-inlet" | "rehab-phbtr";
+
+/** Alasan Rehab PHB TR (LV Board): keropos/rusak, uprating tambah jurusan, atau lainnya. */
+export type RehabPhbtrAlasan = "keropos" | "uprating-jurusan" | "lainnya";
+export type PhbtrJenis = "2 Jurusan" | "4 Jurusan";
+
+export interface RehabPhbtrRabConfig {
+  alasan: RehabPhbtrAlasan;
+  alasanLainnya?: string;
+  /** PHB TR lama yang dibongkar */
+  phbLama: PhbtrJenis;
+  /** PHB TR baru yang dipasang */
+  phbBaru: PhbtrJenis;
+  qty: number;
+  garduName?: string;
+}
 
 export interface OutletBaruRabConfig {
   jumlahJurusan: number;
@@ -256,6 +271,7 @@ export interface MapNote {
   workType?: MapNoteWorkType;
   outletBaru?: OutletBaruRabConfig;
   rehabInlet?: RehabInletRabConfig;
+  rehabPhbtr?: RehabPhbtrRabConfig;
   offsetX?: number;
   offsetY?: number;
   targetLabel?: string;

@@ -44,14 +44,14 @@ interface Props {
   didDragRef: React.MutableRefObject<boolean>;
   /** Layer IDs yang di-highlight saat mode group-edit aktif */
   highlightedLayerIds: Set<number>;
-  editMode?: "insert" | "delete" | "gardu" | "schoor" | "konstruksi" | "note" | "underbuild" | "box-app" | "outlet-baru" | "rehab-inlet" | null;
+  editMode?: "insert" | "delete" | "gardu" | "schoor" | "konstruksi" | "note" | "underbuild" | "box-app" | "outlet-baru" | "rehab-inlet" | "rehab-phbtr" | null;
   onPoleEdit?: (layerId: number, poleIdx: number, mode: string) => void;
   onEditKonstruksi?: (layerId: number, poleIdx: number) => void;
   onUpdateGarduConfig?: (layerId: number, poleIdx: number, updates: Partial<GarduConfig>) => void;
   onEditSavedGardu?: (layerId: number, poleIdx: number) => void;
   onOpenBoxAppForPole?: (layerId: number, poleIdx: number) => void;
   onAddNoteAt?: (lat: number, lng: number, targetLabel: string) => void;
-  onAddSpecialWorkAt?: (workType: "outlet-baru" | "rehab-inlet", lat: number, lng: number, targetLabel: string) => void;
+  onAddSpecialWorkAt?: (workType: "outlet-baru" | "rehab-inlet" | "rehab-phbtr", lat: number, lng: number, targetLabel: string) => void;
   underbuildStartPole?: { layerId: number; poleIdx: number } | null;
   onSelectUnderbuildPole?: (layerId: number, poleIdx: number) => void;
   onPoleDragEndWithSnap?: (
@@ -1000,7 +1000,7 @@ export default function SavedLayersRenderer({
                         onSelectUnderbuildPole(layer.id, idx);
                       } else if (editMode === "note" && onAddNoteAt) {
                         onAddNoteAt(pos[0], pos[1], gardu?.namaGardu || "");
-                      } else if ((editMode === "outlet-baru" || editMode === "rehab-inlet") && onAddSpecialWorkAt) {
+                      } else if ((editMode === "outlet-baru" || editMode === "rehab-inlet" || editMode === "rehab-phbtr") && onAddSpecialWorkAt) {
                         onAddSpecialWorkAt(editMode, pos[0], pos[1], gardu?.namaGardu || "");
                       } else if (editMode === "box-app" && onOpenBoxAppForPole) {
                         onOpenBoxAppForPole(layer.id, idx);
@@ -1014,7 +1014,7 @@ export default function SavedLayersRenderer({
                     },
                   }}
                 >
-                  {!drawMode && !connectMode && editMode !== "note" && editMode !== "underbuild" && editMode !== "box-app" && editMode !== "outlet-baru" && editMode !== "rehab-inlet" && (
+                  {!drawMode && !connectMode && editMode !== "note" && editMode !== "underbuild" && editMode !== "box-app" && editMode !== "outlet-baru" && editMode !== "rehab-inlet" && editMode !== "rehab-phbtr" && (
                     <Popup>
                       <div className="text-xs w-52">
                         {/* Header */}
@@ -1215,6 +1215,15 @@ export default function SavedLayersRenderer({
                                 className="text-[11px] bg-cyan-600 text-white px-2.5 py-1 rounded-full font-bold hover:bg-cyan-700 cursor-pointer"
                               >
                                 🔧 +Inlet
+                              </button>
+                              <button
+                                onClick={() => {
+                                  map.closePopup();
+                                  onAddSpecialWorkAt("rehab-phbtr", pos[0], pos[1], gardu?.namaGardu || "");
+                                }}
+                                className="text-[11px] bg-rose-600 text-white px-2.5 py-1 rounded-full font-bold hover:bg-rose-700 cursor-pointer"
+                              >
+                                🔩 +PHBTR
                               </button>
                             </>
                           )}

@@ -254,7 +254,7 @@ export default function MapNotesRenderer({
                     border-radius:9999px;
                     line-height:1.4;
                   ">
-                    ${note.workType === "outlet-baru" ? "⚡ OUTLET BARU" : note.workType === "rehab-inlet" ? "🔧 REHAB INLET" : `📝 ${style.shortLabel}`}
+                    ${note.workType === "outlet-baru" ? "⚡ OUTLET BARU" : note.workType === "rehab-inlet" ? "🔧 REHAB INLET" : note.workType === "rehab-phbtr" ? "🔩 REHAB PHB TR" : `📝 ${style.shortLabel}`}
                   </span>
                   <button
                     type="button"
@@ -305,8 +305,10 @@ export default function MapNotesRenderer({
         });
 
         const workMeta = getMapNoteWorkMeta(note.workType);
-        const isSpecialWork = note.workType === "outlet-baru" || note.workType === "rehab-inlet";
-        const symbolIcon = note.workType === "outlet-baru" ? "⚡" : note.workType === "rehab-inlet" ? "🔧" : "";
+        const isSpecialWork =
+          note.workType === "outlet-baru" || note.workType === "rehab-inlet" || note.workType === "rehab-phbtr";
+        const symbolIcon =
+          note.workType === "outlet-baru" ? "⚡" : note.workType === "rehab-inlet" ? "🔧" : note.workType === "rehab-phbtr" ? "🔩" : "";
         const anchorIcon = L.divIcon({
           className: "spark-note-interactive bg-transparent border-0",
           html: isSpecialWork

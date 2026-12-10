@@ -1,4 +1,4 @@
-import type { MapNoteColor } from "../types/spark";
+import type { MapNoteColor, MapNoteWorkType } from "../types/spark";
 
 export interface MapNoteStyleSpec {
   key: MapNoteColor;
@@ -60,13 +60,13 @@ export const MAP_NOTE_STYLES: Record<MapNoteColor, MapNoteStyleSpec> = {
 };
 
 export interface MapNoteWorkMeta {
-  workType: "note" | "outlet-baru" | "rehab-inlet";
+  workType: MapNoteWorkType;
   badge: string;
   shortTag: string;
   defaultColor: MapNoteColor;
 }
 
-export const MAP_NOTE_WORK_META: Record<"note" | "outlet-baru" | "rehab-inlet", MapNoteWorkMeta> = {
+export const MAP_NOTE_WORK_META: Record<MapNoteWorkType, MapNoteWorkMeta> = {
   note: {
     workType: "note",
     badge: "CATATAN",
@@ -85,9 +85,15 @@ export const MAP_NOTE_WORK_META: Record<"note" | "outlet-baru" | "rehab-inlet", 
     shortTag: "INLET",
     defaultColor: "blue",
   },
+  "rehab-phbtr": {
+    workType: "rehab-phbtr",
+    badge: "REHAB PHB TR",
+    shortTag: "PHBTR",
+    defaultColor: "red",
+  },
 };
 
-export function getMapNoteWorkMeta(workType?: "note" | "outlet-baru" | "rehab-inlet"): MapNoteWorkMeta {
+export function getMapNoteWorkMeta(workType?: MapNoteWorkType): MapNoteWorkMeta {
   return MAP_NOTE_WORK_META[workType || "note"] || MAP_NOTE_WORK_META.note;
 }
 

@@ -24,6 +24,7 @@ import type {
   NetworkLayer,
   OutletBaruRabConfig,
   RehabInletRabConfig,
+  RehabPhbtrRabConfig,
   SchoorConfig,
   SisipPoleConfig,
   SnapInfo,
@@ -53,6 +54,7 @@ import SisipModal, { type NearbyBranchCandidate } from "./modals/SisipModal";
 import {
   createDefaultOutletBaruConfig,
   createDefaultRehabInletConfig,
+  createDefaultRehabPhbtrConfig,
   inferBoxAppJenisFromKva,
   sanitizeNoteTargetLabel,
 } from "../lib/rab/specialWorkRab";
@@ -584,7 +586,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
   const [isEdited, setIsEdited] = useState(false);
 
   // ─── Edit modes ───────────────────────────────────────────────────────────
-  const [editMode, setEditMode] = useState<"insert" | "delete" | "gardu" | "schoor" | "konstruksi" | "note" | "underbuild" | "box-app" | "outlet-baru" | "rehab-inlet" | null>(null);
+  const [editMode, setEditMode] = useState<"insert" | "delete" | "gardu" | "schoor" | "konstruksi" | "note" | "underbuild" | "box-app" | "outlet-baru" | "rehab-inlet" | "rehab-phbtr" | null>(null);
   const [isUnderbuildMode, setIsUnderbuildMode] = useState(false);
   const [underbuildStartPole, setUnderbuildStartPole] = useState<{ layerId: number; poleIdx: number; label: string } | null>(null);
   const [underbuildModalReq, setUnderbuildModalReq] = useState<UnderbuildModalRequest | null>(null);
@@ -2871,7 +2873,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const toggleEditMode = (selectedMode: "insert" | "delete" | "gardu" | "schoor" | "konstruksi" | "note" | "underbuild" | "box-app" | "outlet-baru" | "rehab-inlet") => {
+  const toggleEditMode = (selectedMode: "insert" | "delete" | "gardu" | "schoor" | "konstruksi" | "note" | "underbuild" | "box-app" | "outlet-baru" | "rehab-inlet" | "rehab-phbtr") => {
     setMode(null);
     setConnectMode(false);
     setConnectFirst(null);
@@ -3148,6 +3150,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
       workType: initialWorkType,
       outletBaru: initialWorkType === "outlet-baru" ? createDefaultOutletBaruConfig(garduName) : undefined,
       rehabInlet: initialWorkType === "rehab-inlet" ? createDefaultRehabInletConfig(garduName) : undefined,
+      rehabPhbtr: initialWorkType === "rehab-phbtr" ? createDefaultRehabPhbtrConfig(garduName) : undefined,
       offsetX: DEFAULT_NOTE_OFFSET.offsetX,
       offsetY: DEFAULT_NOTE_OFFSET.offsetY,
     });
@@ -3189,7 +3192,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     }
   };
 
-  const handleMapClickForSpecialWork = (workType: "outlet-baru" | "rehab-inlet", latlng: { lat: number; lng: number }) => {
+  const handleMapClickForSpecialWork = (workType: "outlet-baru" | "rehab-inlet" | "rehab-phbtr", latlng: { lat: number; lng: number }) => {
     const nearestHit = findNearestPoleOrGardu(latlng, 15);
     if (nearestHit) {
       openNewNoteAt(nearestHit.lat, nearestHit.lng, nearestHit.label, [latlng.lat, latlng.lng], workType, nearestHit.garduName);
@@ -3360,6 +3363,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
       workType: found.workType || "note",
       outletBaru: found.outletBaru,
       rehabInlet: found.rehabInlet,
+      rehabPhbtr: found.rehabPhbtr,
       offsetX: found.offsetX ?? DEFAULT_NOTE_OFFSET.offsetX,
       offsetY: found.offsetY ?? DEFAULT_NOTE_OFFSET.offsetY,
     });
@@ -3375,6 +3379,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     workType: MapNoteWorkType;
     outletBaru?: OutletBaruRabConfig;
     rehabInlet?: RehabInletRabConfig;
+    rehabPhbtr?: RehabPhbtrRabConfig;
     offsetX: number;
     offsetY: number;
   }) => {
@@ -3392,12 +3397,21 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
         workType: payload.workType,
         outletBaru: payload.outletBaru,
         rehabInlet: payload.rehabInlet,
+        rehabPhbtr: payload.rehabPhbtr,
         offsetX: payload.offsetX,
         offsetY: payload.offsetY,
         updatedAt: now,
       } : n));
     } else {
-      commitHistory(payload.workType === "outlet-baru" ? "Tambah Outlet Baru" : payload.workType === "rehab-inlet" ? "Tambah Rehab Inlet" : "Tambah catatan gambar");
+      commitHistory(
+        payload.workType === "outlet-baru"
+          ? "Tambah Outlet Baru"
+          : payload.workType === "rehab-inlet"
+          ? "Tambah Rehab Inlet"
+          : payload.workType === "rehab-phbtr"
+          ? "Tambah Rehab PHB TR"
+          : "Tambah catatan gambar"
+      );
       const newNote: MapNote = {
         id: `note_${now}_${Math.random().toString(36).slice(2, 7)}`,
         lat: payload.lat,
@@ -3408,6 +3422,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
         workType: payload.workType,
         outletBaru: payload.outletBaru,
         rehabInlet: payload.rehabInlet,
+        rehabPhbtr: payload.rehabPhbtr,
         offsetX: payload.offsetX,
         offsetY: payload.offsetY,
         author: session?.user?.name || undefined,
@@ -4014,7 +4029,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     <div className="flex h-screen w-full font-sans text-gray-800 overflow-hidden">
 
       {/* MAP AREA */}
-      <div className={`flex-1 min-w-0 relative z-0 ${editMode === "insert" || editMode === "note" || editMode === "underbuild" || editMode === "box-app" || editMode === "outlet-baru" || editMode === "rehab-inlet" ? "cursor-crosshair" : ""}`}>
+      <div className={`flex-1 min-w-0 relative z-0 ${editMode === "insert" || editMode === "note" || editMode === "underbuild" || editMode === "box-app" || editMode === "outlet-baru" || editMode === "rehab-inlet" || editMode === "rehab-phbtr" ? "cursor-crosshair" : ""}`}>
 
         {/* ─── Indikator mode sambung aktif (Tugas 1) ─────────────────────── */}
         {/* Banner mengambang di bawah search bar saat user sedang memilih titik koneksi */}
@@ -4195,13 +4210,15 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
           </div>
         )}
 
-        {(editMode === "box-app" || editMode === "outlet-baru" || editMode === "rehab-inlet") && !connectMode && (
+        {(editMode === "box-app" || editMode === "outlet-baru" || editMode === "rehab-inlet" || editMode === "rehab-phbtr") && !connectMode && (
           <div
             className={`absolute top-20 left-1/2 -translate-x-1/2 z-[1001] text-white pl-4 pr-2 py-1.5 rounded-full shadow-lg border font-bold text-xs flex items-center gap-2.5 ${
               editMode === "outlet-baru"
                 ? "bg-emerald-600 border-emerald-400"
                 : editMode === "rehab-inlet"
                 ? "bg-sky-600 border-sky-400"
+                : editMode === "rehab-phbtr"
+                ? "bg-rose-600 border-rose-400"
                 : "bg-blue-600 border-blue-400"
             }`}
           >
@@ -4210,6 +4227,8 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                 ? "📦 Mode Box APP Aktif — Klik tiang untuk APP Tiang, atau klik peta/bangunan untuk APP Tembok"
                 : editMode === "outlet-baru"
                 ? "⚡ Mode Outlet Baru — Klik gardu atau tiang untuk menambah Outlet/Jurusan Baru (+RAB)"
+                : editMode === "rehab-phbtr"
+                ? "🔩 Mode Rehab PHB TR — Klik gardu untuk bongkar pasang PHB TR (+RAB)"
                 : "🔧 Mode Rehab Inlet — Klik gardu atau tiang untuk menambah Rehab Inlet (+RAB)"}
             </span>
             <button
@@ -4946,7 +4965,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                         }
                       } else if (editMode === "box-app") {
                         openBoxAppForPole(activeEditLayerId ?? ACTIVE_LAYER_ID, idx);
-                      } else if (editMode === "outlet-baru" || editMode === "rehab-inlet") {
+                      } else if (editMode === "outlet-baru" || editMode === "rehab-inlet" || editMode === "rehab-phbtr") {
                         openNewNoteAt(pos[0], pos[1], gardu?.namaGardu, undefined, editMode, gardu?.namaGardu);
                       } else if (editMode === "schoor") {
                         if (schoors[idx] || effectiveSchoors[idx]) setSelectedSchoorIdx(idx);
@@ -5106,6 +5125,12 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                             className="text-[11px] bg-cyan-600 text-white px-2.5 py-1 rounded-full font-bold hover:bg-cyan-700 cursor-pointer"
                           >
                             🔧 +Inlet
+                          </button>
+                          <button
+                            onClick={() => openNewNoteAt(pos[0], pos[1], gardu?.namaGardu, undefined, "rehab-phbtr", gardu?.namaGardu)}
+                            className="text-[11px] bg-rose-600 text-white px-2.5 py-1 rounded-full font-bold hover:bg-rose-700 cursor-pointer"
+                          >
+                            🔩 +PHBTR
                           </button>
                           <button
                             onClick={() => openNewNoteAt(pos[0], pos[1], gardu?.namaGardu)}
@@ -5288,10 +5313,12 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
           isNoteMode={editMode === "note"}
           isOutletBaruMode={editMode === "outlet-baru"}
           isRehabInletMode={editMode === "rehab-inlet"}
+          isRehabPhbtrMode={editMode === "rehab-phbtr"}
           showNotes={showMapNotes}
           onToggleNoteMode={() => toggleEditMode("note")}
           onToggleOutletBaruMode={() => toggleEditMode("outlet-baru")}
           onToggleRehabInletMode={() => toggleEditMode("rehab-inlet")}
+          onToggleRehabPhbtrMode={() => toggleEditMode("rehab-phbtr")}
           onToggleShowNotes={() => setShowMapNotes(v => !v)}
           onFocusNote={handleFocusNote}
           onEditNote={(note) => openEditNote(note.id)}
@@ -5617,7 +5644,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
           selectedGarduIdx !== null
             ? poles[gIdx]
             : savedLayers.find(l => l.id === savedGarduTarget!.layerId)?.poles[gIdx];
-        const launchQuickWork = (wt: "outlet-baru" | "rehab-inlet", gName: string) => {
+        const launchQuickWork = (wt: "outlet-baru" | "rehab-inlet" | "rehab-phbtr", gName: string) => {
           saveGardu();
           if (gCoord) {
             openNewNoteAt(gCoord[0], gCoord[1], gName, undefined, wt, gName);
@@ -5635,6 +5662,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
             onClose={() => { setSelectedGarduIdx(null); setSavedGarduTarget(null); }}
             onQuickAddOutletBaru={(gName) => launchQuickWork("outlet-baru", gName)}
             onQuickAddRehabInlet={(gName) => launchQuickWork("rehab-inlet", gName)}
+            onQuickAddRehabPhbtr={(gName) => launchQuickWork("rehab-phbtr", gName)}
           />
         );
       })()}

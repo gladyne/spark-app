@@ -19,6 +19,7 @@ interface Props {
   onClose: () => void;
   onQuickAddOutletBaru?: (garduName: string) => void;
   onQuickAddRehabInlet?: (garduName: string) => void;
+  onQuickAddRehabPhbtr?: (garduName: string) => void;
 }
 
 export default function GarduModal({
@@ -32,6 +33,7 @@ export default function GarduModal({
   onClose,
   onQuickAddOutletBaru,
   onQuickAddRehabInlet,
+  onQuickAddRehabPhbtr,
 }: Props) {
   const isExisting = tempGardu.status === "Existing";
   const isUprating = Boolean(isExisting && tempGardu.uprating?.enabled);
@@ -415,7 +417,7 @@ export default function GarduModal({
       )}
 
       {/* Shortcut Tambah Outlet / Rehab Inlet pada Gardu ini */}
-      {(onQuickAddOutletBaru || onQuickAddRehabInlet) && (
+      {(onQuickAddOutletBaru || onQuickAddRehabInlet || onQuickAddRehabPhbtr) && (
         <div className="mb-3 flex gap-2">
           {onQuickAddOutletBaru && (
             <button
@@ -433,6 +435,15 @@ export default function GarduModal({
               className="flex-1 py-1.5 px-2 rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-800 text-[10.5px] font-bold cursor-pointer transition"
             >
               🔧 + Rehab Inlet
+            </button>
+          )}
+          {onQuickAddRehabPhbtr && (
+            <button
+              type="button"
+              onClick={() => onQuickAddRehabPhbtr(tempGardu.namaGardu || `Gardu #${selectedGarduIdx + 1}`)}
+              className="flex-1 py-1.5 px-2 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-800 text-[10.5px] font-bold cursor-pointer transition"
+            >
+              🔩 + Rehab PHB TR
             </button>
           )}
         </div>

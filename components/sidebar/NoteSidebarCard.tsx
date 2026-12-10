@@ -9,10 +9,12 @@ interface Props {
   isNoteMode: boolean;
   isOutletBaruMode?: boolean;
   isRehabInletMode?: boolean;
+  isRehabPhbtrMode?: boolean;
   showNotes: boolean;
   onToggleNoteMode: () => void;
   onToggleOutletBaruMode?: () => void;
   onToggleRehabInletMode?: () => void;
+  onToggleRehabPhbtrMode?: () => void;
   onToggleShowNotes: () => void;
   onFocusNote: (note: MapNote) => void;
   onEditNote: (note: MapNote) => void;
@@ -24,10 +26,12 @@ export default function NoteSidebarCard({
   isNoteMode,
   isOutletBaruMode = false,
   isRehabInletMode = false,
+  isRehabPhbtrMode = false,
   showNotes,
   onToggleNoteMode,
   onToggleOutletBaruMode,
   onToggleRehabInletMode,
+  onToggleRehabPhbtrMode,
   onToggleShowNotes,
   onFocusNote,
   onEditNote,
@@ -122,6 +126,19 @@ export default function NoteSidebarCard({
                 }`}
               >
                 🔧 +Rehab Inlet (RAB)
+              </button>
+            )}
+            {onToggleRehabPhbtrMode && (
+              <button
+                type="button"
+                onClick={onToggleRehabPhbtrMode}
+                className={`col-span-2 py-2 px-2 rounded-xl text-[11px] font-bold border transition-all cursor-pointer ${
+                  isRehabPhbtrMode
+                    ? "bg-rose-600 text-white border-rose-600 shadow-sm ring-2 ring-rose-300"
+                    : "bg-rose-50 border-rose-200 text-rose-800 hover:bg-rose-100"
+                }`}
+              >
+                🔩 +Rehab PHB TR (Bongkar Pasang, RAB)
               </button>
             )}
           </div>

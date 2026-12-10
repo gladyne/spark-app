@@ -25,7 +25,7 @@ interface Props {
   setConnectMode: (v: boolean) => void;
   setConnectFirst: (v: ConnectFirstState) => void;
   activatePalette: (type: "schoor" | "gardu", subtype: string) => void;
-  toggleEditMode: (mode: "insert" | "delete" | "gardu" | "schoor" | "konstruksi" | "note" | "box-app" | "outlet-baru" | "rehab-inlet") => void;
+  toggleEditMode: (mode: "insert" | "delete" | "gardu" | "schoor" | "konstruksi" | "note" | "box-app" | "outlet-baru" | "rehab-inlet" | "rehab-phbtr") => void;
   highlightedLayerIds: Set<number>;
 }
 
@@ -140,7 +140,7 @@ export default function ComponentPalette({
         {/* Box APP, Tambah Outlet Baru & Rehab Inlet */}
         <div>
           <p className={labelCls}>APP &amp; Pekerjaan Khusus (RAB)</p>
-          <div className="grid grid-cols-3 gap-1.5">
+          <div className="grid grid-cols-2 gap-1.5">
             <button
               type="button"
               onClick={() => toggleEditMode("box-app")}
@@ -177,14 +177,28 @@ export default function ComponentPalette({
             >
               🔧 +Inlet
             </button>
+            <button
+              type="button"
+              onClick={() => toggleEditMode("rehab-phbtr")}
+              className={`py-2 px-1.5 text-[10.5px] rounded-xl font-bold border transition-all cursor-pointer ${
+                editMode === "rehab-phbtr"
+                  ? "bg-gradient-to-r from-rose-600 to-red-600 text-white border-transparent shadow-md ring-2 ring-rose-300"
+                  : "bg-slate-50 border-slate-200 text-slate-700 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700"
+              }`}
+              title="Rehab PHB TR: bongkar PHB lama + pasang PHB baru, hitung RAB"
+            >
+              🔩 +PHBTR
+            </button>
           </div>
-          {(editMode === "box-app" || editMode === "outlet-baru" || editMode === "rehab-inlet") && (
+          {(editMode === "box-app" || editMode === "outlet-baru" || editMode === "rehab-inlet" || editMode === "rehab-phbtr") && (
             <div className="mt-2 rounded-xl bg-blue-50 border border-blue-200 px-3 py-2">
               <p className="text-[10px] text-blue-800 font-semibold leading-snug">
                 {editMode === "box-app"
                   ? "👆 Klik tiang untuk Box APP Tiang, atau klik bangunan/peta bebas untuk Box APP Tembok."
                   : editMode === "outlet-baru"
                   ? "⚡ Klik gardu atau tiang di peta untuk menaruh simbol Penambahan Outlet / Jurusan Baru + RAB."
+                  : editMode === "rehab-phbtr"
+                  ? "🔩 Klik gardu di peta untuk menaruh simbol Rehab PHB TR (bongkar pasang) + RAB."
                   : "🔧 Klik gardu atau tiang di peta untuk menaruh simbol Rehab Inlet + RAB."}
               </p>
             </div>

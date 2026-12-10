@@ -8,7 +8,7 @@ interface Props {
   handleMapClickForInsert: (latlng: { lat: number; lng: number }) => void;
   handleMapClickForNote?: (latlng: { lat: number; lng: number }) => void;
   handleMapClickForBoxApp?: (latlng: { lat: number; lng: number }) => void;
-  handleMapClickForSpecialWork?: (workType: "outlet-baru" | "rehab-inlet", latlng: { lat: number; lng: number }) => void;
+  handleMapClickForSpecialWork?: (workType: "outlet-baru" | "rehab-inlet" | "rehab-phbtr", latlng: { lat: number; lng: number }) => void;
   onSnapClick: (lat: number, lng: number, which: "start" | "end") => void;
 }
 
@@ -31,7 +31,7 @@ export default function MapClickHandler({
       else if (editMode === "insert") { handleMapClickForInsert(e.latlng); }
       else if (editMode === "note" && handleMapClickForNote) { handleMapClickForNote(e.latlng); }
       else if (editMode === "box-app" && handleMapClickForBoxApp) { handleMapClickForBoxApp(e.latlng); }
-      else if ((editMode === "outlet-baru" || editMode === "rehab-inlet") && handleMapClickForSpecialWork) {
+      else if ((editMode === "outlet-baru" || editMode === "rehab-inlet" || editMode === "rehab-phbtr") && handleMapClickForSpecialWork) {
         handleMapClickForSpecialWork(editMode, e.latlng);
       }
     },

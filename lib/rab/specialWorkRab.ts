@@ -4,7 +4,10 @@ import type {
   GarduConfig,
   MapNote,
   OutletBaruRabConfig,
+  PhbtrJenis,
   RehabInletRabConfig,
+  RehabPhbtrAlasan,
+  RehabPhbtrRabConfig,
 } from "../../types/spark";
 
 export type RabTargetSheet = "pasang" | "bongkar" | "perbaikan";
@@ -648,12 +651,74 @@ export function buildGarduUpratingRabEntries(
   return entries;
 }
 
+// ─── Rehab PHB TR (LV Board): Bongkar PHB lama + Pasang PHB baru ─────────────
+
+/** Katalog PHB TR gardu tiang (LV Board 3P): 2 Jurusan 1 Tiang = Row 116, 4 Jurusan 2 Tiang = Row 117. */
+export const PHBTR_ROW_BY_JENIS: Record<PhbtrJenis, number> = {
+  "2 Jurusan": 116,
+  "4 Jurusan": 117,
+};
+
+export const REHAB_PHBTR_ALASAN_OPTIONS: { value: RehabPhbtrAlasan; label: string }[] = [
+  { value: "keropos", label: "PHB TR keropos / rusak" },
+  { value: "uprating-jurusan", label: "Uprating untuk tambah jurusan" },
+  { value: "lainnya", label: "Alasan lainnya" },
+];
+
+export function createDefaultRehabPhbtrConfig(garduName?: string): RehabPhbtrRabConfig {
+  return {
+    alasan: "keropos",
+    phbLama: "2 Jurusan",
+    phbBaru: "2 Jurusan",
+    qty: 1,
+    garduName,
+  };
+}
+
+/** Teks alasan singkat untuk label gambar, mis. "Keropos" / "Uprating tambah jurusan". */
+export function getRehabPhbtrAlasanText(c: RehabPhbtrRabConfig): string {
+  if (c.alasan === "uprating-jurusan") return "Uprating tambah jurusan";
+  if (c.alasan === "lainnya") return c.alasanLainnya?.trim() || "Lainnya";
+  return "Keropos";
+}
+
+/** Keterangan default box catatan Rehab PHB TR (ditampilkan sebagai label gambar). */
+export function getRehabPhbtrDefaultText(c: RehabPhbtrRabConfig): string {
+  return `Rehab PHB TR (${getRehabPhbtrAlasanText(c)})`;
+}
+
+export function buildRehabPhbtrRabEntries(config?: RehabPhbtrRabConfig): SpecialWorkRabEntry[] {
+  const c = config || createDefaultRehabPhbtrConfig();
+  const qty = Math.max(1, c.qty || 1);
+  const prefix = c.garduName ? `[Rehab PHB TR · ${c.garduName}]` : "[Rehab PHB TR]";
+  const alasan = getRehabPhbtrAlasanText(c);
+  return [
+    {
+      sheet: "bongkar",
+      row: PHBTR_ROW_BY_JENIS[c.phbLama] || 116,
+      qty,
+      category: "GARDU",
+      note: `${prefix} Bongkar PHB TR ${c.phbLama} lama (${alasan})`,
+    },
+    {
+      sheet: "pasang",
+      row: PHBTR_ROW_BY_JENIS[c.phbBaru] || 116,
+      qty,
+      category: "GARDU",
+      note: `${prefix} Pasang PHB TR ${c.phbBaru} baru (${alasan})`,
+    },
+  ];
+}
+
 export function buildSpecialWorkRabEntriesFromNote(note: MapNote): SpecialWorkRabEntry[] {
   if (note.workType === "outlet-baru") {
     return buildOutletBaruRabEntries(note.outletBaru);
   }
   if (note.workType === "rehab-inlet") {
     return buildRehabInletRabEntries(note.rehabInlet);
+  }
+  if (note.workType === "rehab-phbtr") {
+    return buildRehabPhbtrRabEntries(note.rehabPhbtr);
   }
   return [];
 }
@@ -670,6 +735,11 @@ export function formatMapNoteSummaryLine(note: MapNote): string | null {
       return `${pipaLabel} (Perbaikan 40%)`;
     }
     return `${pipaLabel} · NYY ${c.kabelUkuranMm}mm² ${c.panjangKabelM}m`;
+  }
+  if (note.workType === "rehab-phbtr") {
+    const c = note.rehabPhbtr || createDefaultRehabPhbtrConfig();
+    const qtyTxt = (c.qty || 1) > 1 ? `${c.qty}x ` : "";
+    return `${qtyTxt}Bongkar PHB TR ${c.phbLama} -> Pasang ${c.phbBaru} · Alasan: ${getRehabPhbtrAlasanText(c)}`;
   }
   return null;
 }
