@@ -1381,6 +1381,7 @@ export function buildMapSyncPlan(
       posisiTiang: l.posisiTiang,
       konduktorJenis: l.konduktorJenis,
       kondukturUkuran: l.kondukturUkuran,
+      kondukturUkuranTr: l.kondukturUkuranTr,
       kabelTipe: l.kabelTipe,
       gardus: normalizedGardus,
       schoors: l.schoors,

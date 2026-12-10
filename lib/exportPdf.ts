@@ -32,6 +32,7 @@ export interface LayerDrawData {
   tinggiTiang?: number;
   kondukturJenis?: "AAAC" | "AAAC/S";
   kondukturUkuran?: number;
+  kondukturUkuranTr?: number;
   kabelTipe?: string;
   offsetSide?: number;
   gardus?: Record<number, GarduConfig>;
@@ -123,6 +124,7 @@ export async function exportToPdf(opts: ExportPdfOptions): Promise<void> {
             tinggiTiang: l.tinggiTiang,
             kondukturJenis: l.kondukturJenis,
             kondukturUkuran: l.kondukturUkuran,
+            kondukturUkuranTr: l.kondukturUkuranTr,
             kabelTipe: l.kabelTipe,
             offsetSide: l.offsetSide,
             gardus: l.gardus,

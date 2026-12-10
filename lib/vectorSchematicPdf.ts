@@ -335,6 +335,8 @@ export interface MapLayerInput {
   tinggiTiang?: number;
   kondukturJenis?: "AAAC" | "AAAC/S";
   kondukturUkuran?: number;
+  /** Ukuran kabel sisi TR pada jaringan ganda SUTM + SKUTR / SUTM + TR Underbuild */
+  kondukturUkuranTr?: number;
   kabelTipe?: string;
   offsetSide?: number;
   gardus?: Record<number, GarduConfig>;
@@ -893,7 +895,11 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
     ? `${jtmLayer.poleTypes?.[0]?.short || "A3 Pole"} - TIANG ${(jtmLayer.materialTiang || input.materialTiang || "BETON").toUpperCase()} ${jtmLayer.tinggiTiang || input.tinggiTiang || 12}M`
     : "-";
   const jtrCond = jtrLayer ? CONDUCTOR_NAME_MAP[jtrLayer.jenisJaringan] || "LVTC" : "";
-  const jtrSize = jtrLayer?.kondukturUkuran || input.kondukturUkuran || 70;
+  const jtrSize =
+    (jtrLayer && isDualSutmSkutr(jtrLayer.jenisJaringan) ? jtrLayer.kondukturUkuranTr : undefined) ||
+    jtrLayer?.kondukturUkuran ||
+    input.kondukturUkuran ||
+    70;
   const jtrKonstr0 = jtrLayer
     ? `${jtrLayer.poleTypes?.[0]?.short || "FDE"} - TIANG ${(jtrLayer.materialTiang || input.materialTiang || "BETON").toUpperCase()} ${jtrLayer.tinggiTiang || 9}M`
     : "-";
@@ -1087,8 +1093,11 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
     else if ((jj.includes("SKUTR") || jj === "SR") && !isExist) simbolType = "kabel-skutr-perluasan";
     else if (jj.includes("SKUTR") || jj.includes("SUTR") || jj === "SR") simbolType = "kabel-rencana-tr";
 
+    const trSizeDual = isDualSutmSkutr(jj) ? l.kondukturUkuranTr ?? size : undefined;
     const sizeTag = l.kabelTipe
       ? condName
+      : trSizeDual !== undefined
+      ? `AAACS ${size}MM + LVTC ${trSizeDual}MM`
       : `${condName} ${size}MM`;
     const desc = l.underbuildHost
       ? isExist
@@ -1097,7 +1106,7 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
       : isExist
       ? `Konduktor Existing ${sizeTag}`
       : `Renc. ${jj} ${sizeTag}`;
-    const key = `${l.underbuildHost ? "UB_" : ""}${isExist ? "EX" : "RN"}_${jj}_${condName}_${size}_${ubCircuits}`;
+    const key = `${l.underbuildHost ? "UB_" : ""}${isExist ? "EX" : "RN"}_${jj}_${condName}_${size}_${trSizeDual ?? ""}_${ubCircuits}`;
     const prev = cableGroups.get(key);
     const totalSegM = lenM * ubCircuits;
     if (prev) prev.totalLenM += totalSegM;

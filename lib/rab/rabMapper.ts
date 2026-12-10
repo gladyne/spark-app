@@ -65,6 +65,8 @@ export interface LayerInputData {
   sisipPoles?: Record<number, SisipPoleConfig>;
   branchTapSpecs?: BranchTapSpec[];
   kondukturUkuran?: number;
+  /** Ukuran kabel sisi TR pada jaringan ganda SUTM + SKUTR / SUTM + TR Underbuild */
+  kondukturUkuranTr?: number;
   poleData?: PoleData[];
   manualLengthM?: number;
   boxAppCount?: number;
@@ -171,6 +173,9 @@ function buildUpratingVirtualLayers(host: LayerInputData): LayerInputData[] {
         ...base,
         id: baseId,
         jenisJaringan: sideJenis,
+        // Sisi TR jaringan ganda: konduktor lama = ukuran kabel TR
+        kondukturUkuran:
+          dual && sideJenis === "SKUTR" ? host.kondukturUkuranTr ?? host.kondukturUkuran : host.kondukturUkuran,
         label: `Uprating ${host.label} ${range} · bongkar konduktor lama`,
         rabSheet: "bongkar",
         rabOnly: { konduktor: true },
@@ -552,7 +557,10 @@ export function calculateRabVolumes(
         const cableSpec = resolveJtrOrSrCableSpec({
           jenisJaringan: layer.jenisJaringan,
           kabelTipe: layer.kabelTipe,
-          kondukturUkuran: layer.kondukturUkuran,
+          // Jaringan ganda TM + TR: ukuran kabel TR tersendiri (data lama ikut ukuran TM)
+          kondukturUkuran: isDualSutmSkutr(layer.jenisJaringan)
+            ? layer.kondukturUkuranTr ?? layer.kondukturUkuran
+            : layer.kondukturUkuran,
         });
         const cableQty = roundedMeters * jtrCircuitMult * cableSpec.multiplier;
         addVolume(cableSpec.row, cableQty, "JTR", `${cableSpec.label} "${layer.label}"`);
@@ -1079,7 +1087,11 @@ export function calculateRabVolumes(
             }
 
             // Sistim Kumisan dihitung sesuai jumlah tiang terpasang JTR/SKUTR (di luar Druck Schoor & Treck Schoor)
-            const kumisanRow = konduktorSize <= 35 ? 890 : konduktorSize <= 50 ? 891 : 892;
+            // Jaringan ganda TM + TR: kumisan mengikuti ukuran kabel TR
+            const trKabelSize = isDualSutmSkutr(layer.jenisJaringan)
+              ? layer.kondukturUkuranTr ?? konduktorSize
+              : konduktorSize;
+            const kumisanRow = trKabelSize <= 35 ? 890 : trKabelSize <= 50 ? 891 : 892;
             addVolume(kumisanRow, jtrCircuitMult, "JTR", `Sistim Kumisan JTR Tiang #${i + 1}`);
             jtrKumisanArmedPoles.add(i);
           }

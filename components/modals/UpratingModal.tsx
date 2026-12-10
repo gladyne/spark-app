@@ -5,7 +5,7 @@ import type { NetworkLayer, UpratingSpan } from "../../types/spark";
 import { calculateRabVolumes, type LayerInputData } from "../../lib/rab/rabMapper";
 import { isDualSutmSkutr } from "../../lib/computePoleData";
 import { getValidKekuatanTiang, getValidTiangCombo, getValidTinggiTiang } from "../../lib/assetStyles";
-import { describeUpratingKonduktorLama, getUpratingKonduktorSizes, resolveUpratingSideJenis } from "../../lib/uprating";
+import { describeUpratingKonduktorLama, getTrKabelUkuran, getUpratingKonduktorSizes, resolveUpratingSideJenis } from "../../lib/uprating";
 
 interface Props {
   host: NetworkLayer;
@@ -36,7 +36,7 @@ export default function UpratingModal({ host, initialStartIdx, initialEndIdx, sp
   );
   const [ukuran, setUkuran] = useState<number>(() => {
     if (span?.konduktor?.kondukturUkuran) return span.konduktor.kondukturUkuran;
-    const cur = host.kondukturUkuran || 70;
+    const cur = dual && (span?.konduktor?.side || "TM") === "TR" ? getTrKabelUkuran(host) : host.kondukturUkuran || 70;
     const bigger = sizes.find((s) => s > cur);
     return bigger ?? sizes[sizes.length - 1] ?? cur;
   });
@@ -164,7 +164,13 @@ export default function UpratingModal({ host, initialStartIdx, initialEndIdx, sp
                       <button
                         key={s}
                         type="button"
-                        onClick={() => setSide(s)}
+                        onClick={() => {
+                          setSide(s);
+                          // Ukuran baru default: satu tingkat di atas ukuran lama sisi tersebut
+                          const cur = s === "TR" ? getTrKabelUkuran(host) : host.kondukturUkuran || 70;
+                          const sz = getUpratingKonduktorSizes(resolveUpratingSideJenis(host.jenisJaringan, s));
+                          setUkuran(sz.find((x) => x > cur) ?? sz[sz.length - 1] ?? cur);
+                        }}
                         className={`flex-1 py-1 rounded-lg border font-bold cursor-pointer ${
                           side === s ? "bg-orange-600 text-white border-orange-600" : "bg-white text-orange-800 border-orange-200"
                         }`}

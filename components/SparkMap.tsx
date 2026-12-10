@@ -827,6 +827,8 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
   const [rabCategory, setRabCategory] = useState<"JTM" | "GARDU" | "JTR" | "AUTO">("AUTO");
   const [rabModalOpen, setRabModalOpen] = useState(false);
   const [kondukturUkuran, setKondukturUkuran] = useState(70);
+  // Ukuran kabel sisi TR (SKUTR) pada jaringan ganda SUTM + SKUTR / SUTM + TR Underbuild
+  const [kondukturUkuranTr, setKondukturUkuranTr] = useState(70);
   const [kabelTipe, setKabelTipe] = useState<string | undefined>(undefined);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const sidebarToggleMountedRef = useRef(false);
@@ -2520,6 +2522,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
       kekuatanTiang, posisiTiang, konduktorJenis, kabelTipe,
       rabCategory: (rabCategory === "AUTO" ? undefined : rabCategory) as any,
       kondukturUkuran,
+      kondukturUkuranTr: isDualSutmSkutr(jenisJaringan) ? kondukturUkuranTr : undefined,
       gardus: { ...gardus },
       boxApps: Object.keys(boxApps).length > 0 ? { ...boxApps } : undefined,
       schoors: { ...effectiveSchoors },
@@ -2730,6 +2733,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     if (layer.rabCategory) setRabCategory(layer.rabCategory as any);
     else setRabCategory("AUTO");
     setKondukturUkuran(layer.kondukturUkuran ?? 70);
+    setKondukturUkuranTr(layer.kondukturUkuranTr ?? (isDualSutmSkutr(layer.jenisJaringan) ? layer.kondukturUkuran ?? 70 : 70));
     setGardus(layer.gardus); setBoxApps(layer.boxApps || {}); setSchoors(layer.schoors);
     setKonstruksiOverrides(layer.konstruksiOverrides ?? {});
     setSisipPoles(layer.sisipPoles ?? {});
@@ -3096,7 +3100,8 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     setMode(null);
     setConnectMode(false);
     setEditMode("uprating");
-    setUpratingStartPole({ layerId, poleIdx, label: host.label });
+    // poleIdx < 0 (dari popup garis): pengguna memilih tiang awal & akhir sendiri
+    setUpratingStartPole(poleIdx >= 0 ? { layerId, poleIdx, label: host.label } : null);
   };
 
   const handleEditUprating = (layerId: number, spanId: string) => {
@@ -4169,6 +4174,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
       konstruksiOverrides,
       sisipPoles,
       kondukturUkuran,
+      kondukturUkuranTr: isDualSutmSkutr(jenisJaringan) ? kondukturUkuranTr : undefined,
       poleData,
     } : null;
 
@@ -4242,6 +4248,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
           upratingSpans: l.upratingSpans,
           branchTapSpecs: buildBranchTapSpecsForLayer(l.id, allLayersForRab, rabJunctions),
           kondukturUkuran: l.kondukturUkuran,
+          kondukturUkuranTr: l.kondukturUkuranTr,
           suppressedBranchIdxs: branchIdxs,
           junctionHostIdxs: hostIdxs,
         };
@@ -5617,6 +5624,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                     materialTiang,
                     tinggiTiang,
                     kondukturUkuran,
+                    kondukturUkuranTr: isDualSutmSkutr(jenisJaringan) ? kondukturUkuranTr : undefined,
                     kabelTipe,
                     offsetSide,
                     gardus,
@@ -5643,6 +5651,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                     materialTiang,
                     tinggiTiang,
                     kondukturUkuran,
+                    kondukturUkuranTr: isDualSutmSkutr(jenisJaringan) ? kondukturUkuranTr : undefined,
                     kabelTipe,
                     offsetSide,
                     gardus,
@@ -5665,6 +5674,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                       materialTiang: l.materialTiang,
                       tinggiTiang: l.tinggiTiang,
                       kondukturUkuran: l.kondukturUkuran,
+                      kondukturUkuranTr: l.kondukturUkuranTr,
                       kabelTipe: l.kabelTipe,
                       offsetSide: l.offsetSide,
                       gardus: l.gardus,
@@ -5759,6 +5769,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
           offsetSide={offsetSide} setOffsetSide={setOffsetSide}
           isKabelTanah={isKabelTanah}
           kondukturUkuran={kondukturUkuran} setKondukturUkuran={setKondukturUkuran}
+          kondukturUkuranTr={kondukturUkuranTr} setKondukturUkuranTr={setKondukturUkuranTr}
           kabelTipe={kabelTipe} setKabelTipe={setKabelTipe}
           isUnderbuildMode={isUnderbuildMode}
           onStatusSelectionChange={handleStatusSelectionChange}

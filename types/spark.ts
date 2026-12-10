@@ -144,6 +144,11 @@ export type NetworkLayer = {
   autoSchoorJenis?: SchoorConfig["jenis"];
   kondukturUkuran?: number;
   /**
+   * Ukuran kabel sisi TR (SKUTR / LVTC NFA2X-T) pada jaringan ganda
+   * SUTM + SKUTR / SUTM + TR Underbuild. Kosong = mengikuti kondukturUkuran (data lama).
+   */
+  kondukturUkuranTr?: number;
+  /**
    * Ujung jaringan ini tersambung di Tiang 2 Gardu Portal (bukan tiang induk).
    * Hanya untuk tampilan gambar; koordinat & RAB tetap di tiang induk gardu.
    */

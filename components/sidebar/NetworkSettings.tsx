@@ -56,6 +56,9 @@ interface Props {
   isKabelTanah: boolean;
   kondukturUkuran: number;
   setKondukturUkuran: (v: number) => void;
+  /** Ukuran kabel SKUTR pada jaringan ganda SUTM + SKUTR / SUTM + TR Underbuild */
+  kondukturUkuranTr?: number;
+  setKondukturUkuranTr?: (v: number) => void;
   kabelTipe?: string;
   setKabelTipe?: (v: string | undefined) => void;
   isUnderbuildMode?: boolean;
@@ -74,6 +77,7 @@ export default function NetworkSettings({
   rabCategory = "AUTO", setRabCategory,
   offsetSide, setOffsetSide, isKabelTanah,
   kondukturUkuran, setKondukturUkuran,
+  kondukturUkuranTr = 70, setKondukturUkuranTr,
   kabelTipe, setKabelTipe,
   isUnderbuildMode = false,
   onStatusSelectionChange,
@@ -254,6 +258,23 @@ export default function NetworkSettings({
             </Field>
           </FieldRow>
         </div>
+
+        {/* Jaringan ganda TM + TR: spesifikasi kabel sisi TR (SKUTR) tersendiri */}
+        {(jenisJaringan === "SUTM + SKUTR" || jenisJaringan.startsWith("SUTM Underbuild")) && setKondukturUkuranTr && (
+          <div>
+            <p className={labelCls}>Kabel Sisi TR (SKUTR)</p>
+            <select
+              className={selectCls}
+              value={[35, 50, 70, 95].includes(kondukturUkuranTr) ? kondukturUkuranTr : 70}
+              onChange={e => setKondukturUkuranTr(Number(e.target.value))}
+            >
+              <option value={35}>LVTC NFA2X-T 3x35+35 mm²</option>
+              <option value={50}>LVTC NFA2X-T 3x50+50 mm²</option>
+              <option value={70}>LVTC NFA2X-T 3x70+70 mm²</option>
+              <option value={95}>LVTC NFA2X-T 3x95+95 mm²</option>
+            </select>
+          </div>
+        )}
 
         {/* Panel panduan & trigger Underbuild di Pengaturan Jaringan */}
         {isUnderbuildOverlayMode && (

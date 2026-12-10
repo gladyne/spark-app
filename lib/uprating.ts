@@ -33,18 +33,23 @@ function konduktorText(jenis: string, konduktorJenis: string | undefined, ukuran
   return `NFA2X-T ${sz} mm²`;
 }
 
-export function describeUpratingKonduktorLama(host: Pick<NetworkLayer, "konduktorJenis" | "kondukturUkuran">, sideJenis: string): string {
-  return konduktorText(sideJenis, host.konduktorJenis, host.kondukturUkuran);
+export function describeUpratingKonduktorLama(
+  host: Pick<NetworkLayer, "jenisJaringan" | "konduktorJenis" | "kondukturUkuran" | "kondukturUkuranTr">,
+  sideJenis: string
+): string {
+  const isTrSideOfDual = isDualSutmSkutr(host.jenisJaringan) && !sideJenis.includes("SUTM");
+  return konduktorText(sideJenis, host.konduktorJenis, isTrSideOfDual ? getTrKabelUkuran(host) : host.kondukturUkuran);
 }
 
 /** Label singkat pekerjaan uprating untuk gambar, mis. "Uprating AAAC/S 70 → 150 mm²". */
 export function describeUpratingKonduktor(
-  host: Pick<NetworkLayer, "jenisJaringan" | "konduktorJenis" | "kondukturUkuran">,
+  host: Pick<NetworkLayer, "jenisJaringan" | "konduktorJenis" | "kondukturUkuran" | "kondukturUkuranTr">,
   span: UpratingSpan
 ): string {
   if (!span.konduktor) return "";
   const sideJenis = resolveUpratingSideJenis(host.jenisJaringan, span.konduktor.side);
-  const oldSz = host.kondukturUkuran || 70;
+  const isTrSideOfDual = isDualSutmSkutr(host.jenisJaringan) && !sideJenis.includes("SUTM");
+  const oldSz = isTrSideOfDual ? getTrKabelUkuran(host) : host.kondukturUkuran || 70;
   const newSz = span.konduktor.kondukturUkuran;
   if (sideJenis.includes("SUTM")) {
     const oldJ = host.konduktorJenis || "AAAC/S";
@@ -67,4 +72,36 @@ export function findTiangUpratingAt(layer: Pick<NetworkLayer, "upratingSpans">, 
   return (layer.upratingSpans || []).find(
     (s) => s.tiang && idx >= Math.min(s.startPoleIdx, s.endPoleIdx) && idx <= Math.max(s.startPoleIdx, s.endPoleIdx)
   );
+}
+
+/** Ukuran kabel sisi TR pada jaringan ganda TM + TR (data lama: ikut ukuran TM). */
+export function getTrKabelUkuran(layer: Pick<NetworkLayer, "jenisJaringan" | "kondukturUkuran" | "kondukturUkuranTr">): number {
+  if (isDualSutmSkutr(layer.jenisJaringan)) {
+    const tr = layer.kondukturUkuranTr ?? layer.kondukturUkuran ?? 70;
+    return [35, 50, 70, 95].includes(tr) ? tr : 70;
+  }
+  return layer.kondukturUkuran ?? 70;
+}
+
+/** Spesifikasi konduktor per sisi untuk popup / label (mis. TM "AAAC/S 70 mm²", TR "NFA2X-T 3x70+70 mm²"). */
+export function describeLayerKonduktor(
+  layer: Pick<NetworkLayer, "jenisJaringan" | "konduktorJenis" | "kondukturUkuran" | "kondukturUkuranTr" | "kabelTipe">
+): { tm?: string; tr?: string } {
+  const jj = layer.jenisJaringan;
+  const sz = layer.kondukturUkuran ?? 70;
+  if (isDualSutmSkutr(jj)) {
+    const tr = getTrKabelUkuran(layer);
+    const circuits = jj.includes("3 Jaringan") ? " (2 jalur)" : "";
+    return { tm: `${layer.konduktorJenis || "AAAC/S"} ${sz} mm²`, tr: `LVTC NFA2X-T 3x${tr}+${tr} mm²${circuits}` };
+  }
+  if (jj.includes("SUTM")) return { tm: `${layer.konduktorJenis || "AAAC/S"} ${sz} mm²` };
+  if (jj === "SKUTM") return { tm: `MVTIC NFA2XSY-T ${sz} mm²` };
+  if (jj === "SKTM") return { tm: `NA2XSEYBY ${sz} mm²` };
+  if (jj === "SKTR") return { tr: `NYFGbY ${sz} mm²` };
+  if (jj === "SR") return { tr: layer.kabelTipe ? `SR ${layer.kabelTipe}` : `SR NFA2X ${sz} mm²` };
+  if (jj.includes("SKUTR")) {
+    if (layer.kabelTipe === "NFA2X 4x10" || layer.kabelTipe === "NFA2X 4x16") return { tr: layer.kabelTipe };
+    return { tr: `LVTC NFA2X-T 3x${sz}+${sz} mm²` };
+  }
+  return { tm: `${sz} mm²` };
 }

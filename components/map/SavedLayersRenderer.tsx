@@ -2,7 +2,7 @@
 import { Fragment, useState, useEffect, useRef, useCallback } from "react";
 import { Marker, Popup, Polyline, Tooltip, useMap } from "react-leaflet";
 import { sliceHostSpanGeometry } from "../../lib/underbuildUtils";
-import { describeUpratingKonduktor, describeUpratingTiang, findTiangUpratingAt } from "../../lib/uprating";
+import { describeLayerKonduktor, describeUpratingKonduktor, describeUpratingTiang, findTiangUpratingAt } from "../../lib/uprating";
 import L from "leaflet";
 import * as turf from "@turf/turf";
 import type { NetworkLayer, Connection, ConnectFirstState, JunctionInfo, DragSource, DragTarget, GarduConfig, StandaloneBoxApp } from "../../types/spark";
@@ -531,6 +531,84 @@ export default function SavedLayersRenderer({
               })()
             ) : (
               <Polyline positions={drawLine} pathOptions={{ color: lc, weight: 4, opacity: 0.75, dashArray: isDash ? "8,8" : undefined }} />
+            )}
+
+            {/* Klik garis jaringan → popup info spesifikasi (hanya saat tidak ada mode lain aktif) */}
+            {!drawMode && !connectMode && !editMode && !isUbOverlay && drawBase.length >= 2 && (
+              <Polyline
+                positions={drawBase}
+                pathOptions={{ color: "#000000", opacity: 0, weight: 16 }}
+              >
+                <Popup maxWidth={300}>
+                  {(() => {
+                    const spec = describeLayerKonduktor(layer);
+                    let lenM = 0;
+                    for (let i = 1; i < drawBase.length; i++) {
+                      lenM += turf.distance(
+                        turf.point([drawBase[i - 1][1], drawBase[i - 1][0]]),
+                        turf.point([drawBase[i][1], drawBase[i][0]]),
+                        { units: "meters" }
+                      );
+                    }
+                    const isExist = isStatusExisting(layer.statusJaringan);
+                    return (
+                      <div className="min-w-[230px] text-xs text-slate-700">
+                        <div className="font-extrabold text-sm text-slate-900 mb-1 leading-tight">{layer.label}</div>
+                        <div className="rounded border border-slate-200 bg-slate-50 px-2 py-1.5 space-y-0.5">
+                          <div className="flex justify-between gap-2"><span className="text-slate-500">Jenis</span><b className="text-blue-700 text-right">{layer.jenisJaringan}</b></div>
+                          <div className="flex justify-between gap-2"><span className="text-slate-500">Status</span><b>{layer.statusJaringan}</b></div>
+                          {spec.tm && (
+                            <div className="flex justify-between gap-2"><span className="text-slate-500">Konduktor TM</span><b className="text-right">{spec.tm}</b></div>
+                          )}
+                          {spec.tr && (
+                            <div className="flex justify-between gap-2"><span className="text-slate-500">Kabel TR</span><b className="text-right">{spec.tr}</b></div>
+                          )}
+                          <div className="flex justify-between gap-2"><span className="text-slate-500">Tiang</span><b>{layer.poles.length} · {layer.materialTiang} {layer.tinggiTiang}m</b></div>
+                          <div className="flex justify-between gap-2"><span className="text-slate-500">Panjang</span><b className="text-purple-700">{Math.round(lenM)} m</b></div>
+                        </div>
+                        {(layer.upratingSpans || []).length > 0 && (
+                          <div className="mt-1.5 rounded border border-orange-200 bg-orange-50 px-2 py-1 text-[10.5px] space-y-0.5">
+                            {(layer.upratingSpans || []).map((sp) => (
+                              <div key={sp.id} className="flex items-center justify-between gap-1.5">
+                                <span className="font-semibold text-orange-900 truncate">
+                                  ⬆ T{Math.min(sp.startPoleIdx, sp.endPoleIdx) + 1}–T{Math.max(sp.startPoleIdx, sp.endPoleIdx) + 1}
+                                  {sp.konduktor ? ` · ${describeUpratingKonduktor(layer, sp).replace("Uprating ", "")}` : ""}
+                                  {sp.tiang ? ` · Tiang ${sp.tiang.tinggi}m` : ""}
+                                </span>
+                                {onEditUprating && (
+                                  <button
+                                    onClick={() => { map.closePopup(); onEditUprating(layer.id, sp.id); }}
+                                    className="text-[10px] font-bold text-orange-700 hover:underline cursor-pointer flex-shrink-0"
+                                  >
+                                    Edit
+                                  </button>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        <div className="flex flex-wrap gap-1.5 justify-center mt-2">
+                          <button
+                            onClick={() => { map.closePopup(); onLoadLayerForEdit(layer); }}
+                            className="text-[11px] bg-blue-600 text-white px-3 py-1 rounded-full font-bold hover:bg-blue-700 cursor-pointer"
+                          >
+                            ✏️ Edit Layer
+                          </button>
+                          {onStartUprating && isExist && (
+                            <button
+                              onClick={() => { map.closePopup(); onStartUprating(layer.id, -1); }}
+                              className="text-[11px] bg-orange-500 text-white px-2.5 py-1 rounded-full font-bold hover:bg-orange-600 cursor-pointer"
+                              title="Uprating konduktor / tiang pada jaringan existing ini"
+                            >
+                              ⬆ Uprating
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })()}
+                </Popup>
+              </Polyline>
             )}
 
             {/* Uprating konduktor: ruas existing yang konduktornya diganti */}
