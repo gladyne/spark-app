@@ -106,6 +106,21 @@ export function resolveCcoRow(hostSizeMm2?: number, branchSizeMm2?: number): num
 }
 
 /**
+ * Kaki tiang beton: Pondasi type C (Campuran beton), Row 1020..1025, per batang tiang baru.
+ * Katalog membedakan ukuran 14/350, 13/350, 12/350, 12/200, 11/200, 9/200; tiang lain
+ * memakai ukuran terdekat.
+ */
+export function resolvePondasiBetonRow(heightM?: number, daN?: number): number {
+  const h = Number(heightM) || 9;
+  const k = Number(daN) || 200;
+  if (h >= 14) return 1020;
+  if (h >= 13) return 1021;
+  if (h >= 12) return k >= 350 ? 1022 : 1023;
+  if (h >= 11) return 1024;
+  return 1025;
+}
+
+/**
  * Memilih baris katalog Joint Sleeve Tension + Isolasi (Row 158..164)
  * sesuai ukuran kabel SKUTR / AL.
  */

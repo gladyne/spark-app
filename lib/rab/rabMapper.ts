@@ -26,6 +26,7 @@ import {
   inferBoxAppJenisFromKva,
   resolveCcoRow,
   resolveJointAlTensionRow,
+  resolvePondasiBetonRow,
   resolveJtrOrSrCableSpec,
   resolveSrPoleSetRow,
   type RabTargetSheet,
@@ -319,6 +320,7 @@ export function calculateRabVolumes(
         const tag = spec.isSisip ? `Tiang Sisipan #${i + 1} (${layer.label})` : `Layer "${layer.label}" (1 tiang ${spec.mat} ${spec.height}m)`;
 
         addVolume(tiangRow, 1, poleCat, tag);
+        addVolume(resolvePondasiBetonRow(spec.height, spec.daN), 1, poleCat, `Kaki tiang beton ${tag}`);
         addVolume(1042, 1, poleCat, `Penomoran tiang ${spec.isSisip ? `Sisipan #${i + 1}` : ""} "${layer.label}"`);
         addVolume(1054, 1, poleCat, `Penanda stiker ESDM tiang ${spec.isSisip ? `Sisipan #${i + 1}` : ""} "${layer.label}"`);
       }
@@ -531,6 +533,7 @@ export function calculateRabVolumes(
           const schTiangRow = resolveTiangKhsRow(pMat, pHeight, pDaN, warnings, warnKey, layer.label);
           const schLabel = sch.jenis === "Druck" ? "Druck Schoor" : "Kontramast";
           addVolume(schTiangRow, 1, schCat, `Tiang ${schLabel} pada Tiang #${poleIdx + 1} (${layer.label})`);
+          addVolume(resolvePondasiBetonRow(pHeight, pDaN), 1, schCat, `Kaki tiang beton ${schLabel} Tiang #${poleIdx + 1} (${layer.label})`);
         }
       }
     }
@@ -568,6 +571,12 @@ export function calculateRabVolumes(
                 layer.label
               );
               addVolume(portalPoleRow, 1, "GARDU", `Tambahan Tiang ke-2 Portal Uprating Tiang #${poleIdx + 1}`);
+              addVolume(
+                resolvePondasiBetonRow(Math.max(poleSpec.height, 12), 350),
+                1,
+                "GARDU",
+                `Kaki tiang beton Tiang ke-2 Portal Uprating Tiang #${poleIdx + 1}`
+              );
             }
           }
           continue;
