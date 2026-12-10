@@ -92,6 +92,30 @@ export interface UnderbuildHostRef {
   circuits?: 1 | 2 | 3;
 }
 
+/**
+ * Uprating pada rentang tiang jaringan EXISTING:
+ * - konduktor: bongkar konduktor lama + pasang konduktor baru sepanjang rentang
+ * - tiang: bongkar tiang & konstruksi lama + pasang tiang & konstruksi baru (+ kaki tiang beton)
+ */
+export interface UpratingSpan {
+  id: string;
+  startPoleIdx: number;
+  endPoleIdx: number;
+  konduktor?: {
+    /** Sisi yang di-uprating pada jaringan ganda (SUTM + SKUTR / SUTM + TR Underbuild) */
+    side?: "TM" | "TR";
+    konduktorJenis?: "AAAC" | "AAAC/S";
+    kondukturUkuran: number;
+  };
+  tiang?: {
+    material: "Beton" | "Baja";
+    tinggi: number;
+    kekuatan: number;
+  };
+  createdAt: number;
+  updatedAt: number;
+}
+
 export type NetworkLayer = {
   id: number;
   label: string;
@@ -124,6 +148,8 @@ export type NetworkLayer = {
    * Hanya untuk tampilan gambar; koordinat & RAB tetap di tiang induk gardu.
    */
   garduTiang2?: { start?: boolean; end?: boolean };
+  /** Pekerjaan uprating konduktor / tiang pada rentang tiang jaringan existing ini */
+  upratingSpans?: UpratingSpan[];
 };
 
 export type HistoryState = {

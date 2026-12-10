@@ -16,9 +16,18 @@ import type {
   SisipPoleConfig,
   StandaloneBoxApp,
   UnderbuildHostRef,
+  UpratingSpan,
 } from "../../types/spark";
 import { haversineMeters } from "../geo";
-import { computePoleTypes, computeGroundedIndices, isDualSutmSkutr, isStatusExisting, parseDualKonstruksiOverride } from "../computePoleData";
+import {
+  computePoleTypes,
+  computeGroundedIndices,
+  formatDualKonstruksiOverride,
+  isDualSutmSkutr,
+  isStatusExisting,
+  parseDualKonstruksiOverride,
+} from "../computePoleData";
+import { sliceHostSpanGeometry } from "../underbuildUtils";
 import type { BranchTapSpec } from "../networkGrouping";
 import {
   buildBoxAppRabEntries,
@@ -68,6 +77,139 @@ export interface LayerInputData {
   junctionHostIdxs?: Set<number> | number[];
   /** Jika terisi, layer ini menumpang pada rentang tiang host (tidak mendirikan tiang baru). */
   underbuildHost?: UnderbuildHostRef;
+  /** Pekerjaan uprating konduktor/tiang pada rentang tiang (jaringan existing). */
+  upratingSpans?: UpratingSpan[];
+  /** (internal) Sheet tujuan seluruh volume layer ini — dipakai layer virtual uprating. */
+  rabSheet?: "pasang" | "bongkar";
+  /** (internal) Bila terisi, hanya bagian ini yang dihitung (layer virtual uprating). */
+  rabOnly?: { tiang?: boolean; konduktor?: boolean; konstruksi?: boolean };
+  /** (internal) Tidak ikut total panjang/tiang untuk pekerjaan umum. */
+  excludeFromTotals?: boolean;
+  /** (internal) Indeks tiang ber-arde (arrester) dari layer asli untuk layer virtual uprating. */
+  groundedIdxsOverride?: number[];
+}
+
+/**
+ * Ubah setiap rentang uprating pada layer existing menjadi pasangan layer virtual:
+ * versi LAMA (spesifikasi existing) → sheet Bongkar, versi BARU → sheet Pasang.
+ * Kode konstruksi tiap tiang diambil dari layer asli (rentang penuh) agar tiang di
+ * tengah jaringan tidak dianggap ujung.
+ */
+function buildUpratingVirtualLayers(host: LayerInputData): LayerInputData[] {
+  const spans = host.upratingSpans || [];
+  if (spans.length === 0 || host.poles.length === 0) return [];
+  const n = host.poles.length;
+  const suppressed = toIdxSet(host.suppressedBranchIdxs);
+  const hostIdxs = toIdxSet(host.junctionHostIdxs);
+  const dual = isDualSutmSkutr(host.jenisJaringan);
+
+  const jtmOv: Record<number, string> = {};
+  const jtrOv: Record<number, string> = {};
+  for (const [k, v] of Object.entries(host.konstruksiOverrides || {})) {
+    const parsed = parseDualKonstruksiOverride(host.jenisJaringan, v);
+    if (parsed.jtmOverride) jtmOv[Number(k)] = parsed.jtmOverride;
+    if (parsed.jtrOverride) jtrOv[Number(k)] = parsed.jtrOverride;
+  }
+  const tmCodes = dual ? computePoleTypes(host.poles, "SUTM", jtmOv, suppressed, hostIdxs) : null;
+  const trCodes = dual ? computePoleTypes(host.poles, "SKUTR", jtrOv, suppressed, hostIdxs) : null;
+  const singleCodes = dual
+    ? null
+    : computePoleTypes(host.poles, host.jenisJaringan, host.konstruksiOverrides ?? {}, suppressed, hostIdxs);
+  // Tiang ber-arde mengikuti layer asli (bukan dihitung ulang dari potongan rentang)
+  const hostGrounded =
+    host.poleData && host.poleData.length === n
+      ? new Set(host.poleData.map((pd, i) => (pd.isGrounded ? i : -1)).filter((i) => i >= 0))
+      : computeGroundedIndices(
+          host.poles,
+          computePoleTypes(host.poles, host.jenisJaringan, host.konstruksiOverrides ?? {}, suppressed, hostIdxs)
+        );
+
+  const out: LayerInputData[] = [];
+  spans.forEach((span, sIdx) => {
+    const lo = Math.max(0, Math.min(n - 1, Math.min(span.startPoleIdx, span.endPoleIdx)));
+    const hi = Math.max(0, Math.min(n - 1, Math.max(span.startPoleIdx, span.endPoleIdx)));
+    const geom = sliceHostSpanGeometry(host.poles, host.line || host.poles, lo, hi);
+    const ovSlice: Record<number, string> = {};
+    const sisipSlice: Record<number, SisipPoleConfig> = {};
+    for (let i = lo; i <= hi; i++) {
+      const k = i - lo;
+      const code = dual
+        ? formatDualKonstruksiOverride(tmCodes?.[i]?.short, trCodes?.[i]?.short)
+        : singleCodes?.[i]?.short;
+      if (code) ovSlice[k] = code;
+      if (host.sisipPoles?.[i]) sisipSlice[k] = host.sisipPoles[i];
+    }
+    const range = `T${lo + 1}–T${hi + 1}`;
+    const baseId = -1_000_000 - host.id * 100 - sIdx * 4;
+    const base: LayerInputData = {
+      ...host,
+      upratingSpans: undefined,
+      poles: geom.poles,
+      line: geom.line,
+      statusJaringan: "Perluasan",
+      gardus: {},
+      schoors: {},
+      boxApps: undefined,
+      boxAppCount: 0,
+      branchTapSpecs: [],
+      suppressedBranchIdxs: [],
+      junctionHostIdxs: [],
+      poleData: undefined,
+      manualLengthM: undefined,
+      underbuildHost: undefined,
+      konstruksiOverrides: ovSlice,
+      sisipPoles: sisipSlice,
+      excludeFromTotals: true,
+      groundedIdxsOverride: Array.from(hostGrounded)
+        .filter((i) => i >= lo && i <= hi)
+        .map((i) => i - lo),
+    };
+
+    if (span.konduktor && geom.poles.length >= 2) {
+      const sideJenis = dual ? (span.konduktor.side === "TR" ? "SKUTR" : "SUTM") : host.jenisJaringan;
+      out.push({
+        ...base,
+        id: baseId,
+        jenisJaringan: sideJenis,
+        label: `Uprating ${host.label} ${range} · bongkar konduktor lama`,
+        rabSheet: "bongkar",
+        rabOnly: { konduktor: true },
+      });
+      out.push({
+        ...base,
+        id: baseId - 1,
+        jenisJaringan: sideJenis,
+        label: `Uprating ${host.label} ${range} · pasang konduktor baru`,
+        konduktorJenis: span.konduktor.konduktorJenis ?? host.konduktorJenis,
+        kondukturUkuran: span.konduktor.kondukturUkuran,
+        kabelTipe: sideJenis === "SKUTR" || sideJenis.includes("SKUTR") ? undefined : host.kabelTipe,
+        rabSheet: "pasang",
+        rabOnly: { konduktor: true },
+      });
+    }
+
+    if (span.tiang) {
+      out.push({
+        ...base,
+        id: baseId - 2,
+        label: `Uprating ${host.label} ${range} · bongkar tiang & konstruksi lama`,
+        rabSheet: "bongkar",
+        rabOnly: { tiang: true, konstruksi: true },
+      });
+      out.push({
+        ...base,
+        id: baseId - 3,
+        label: `Uprating ${host.label} ${range} · pasang tiang & konstruksi baru`,
+        materialTiang: span.tiang.material,
+        tinggiTiang: span.tiang.tinggi,
+        kekuatanTiang: span.tiang.kekuatan,
+        sisipPoles: {},
+        rabSheet: "pasang",
+        rabOnly: { tiang: true, konstruksi: true },
+      });
+    }
+  });
+  return out;
 }
 
 export interface RabMapperOptions {
@@ -166,9 +308,14 @@ function resolveTiangKhsRow(
 }
 
 export function calculateRabVolumes(
-  layers: LayerInputData[],
+  inputLayers: LayerInputData[],
   rawOptions: RabMapperOptions = {}
 ): RabSummary {
+  // Rentang uprating (konduktor/tiang) pada layer existing → layer virtual bongkar & pasang
+  const layers: LayerInputData[] = [
+    ...inputLayers,
+    ...inputLayers.flatMap((l) => (l.rabSheet ? [] : buildUpratingVirtualLayers(l))),
+  ];
   const options: RabMapperOptions = {
     ...rawOptions,
     includeCommissioning: rawOptions.includeCommissioning ?? true,
@@ -212,12 +359,14 @@ export function calculateRabVolumes(
     entry.details.push(`${detail} (+${qty} ${catItem.satuan})`);
   };
 
+  // Sheet aktif: layer virtual uprating "lama" diarahkan ke sheet Bongkar
+  let activeSheet: RabTargetSheet = "pasang";
   const addVolume = (
     row: number,
     qty: number,
     cat: RabCategory,
     detail: string
-  ) => addSheetVolume("pasang", row, qty, cat, detail);
+  ) => addSheetVolume(activeSheet, row, qty, cat, detail);
 
   let totalJtmLengthM = 0;
   let totalJtrLengthM = 0;
@@ -225,6 +374,11 @@ export function calculateRabVolumes(
   let totalGarduCount = 0;
 
   for (const layer of layers) {
+    activeSheet = layer.rabSheet ?? "pasang";
+    const isBongkarLayer = activeSheet === "bongkar";
+    const doTiang = !layer.rabOnly || Boolean(layer.rabOnly.tiang);
+    const doKonduktor = !layer.rabOnly || Boolean(layer.rabOnly.konduktor);
+    const doKonstruksi = !layer.rabOnly || Boolean(layer.rabOnly.konstruksi);
     const isExistingLayer = isStatusExisting(layer.statusJaringan);
     const isUnderbuildOverlay = Boolean(layer.underbuildHost);
     const sisipMap = layer.sisipPoles ?? {};
@@ -245,7 +399,7 @@ export function calculateRabVolumes(
     const lineLenM = (layer.manualLengthM !== undefined && layer.manualLengthM > 0)
       ? layer.manualLengthM
       : calculatePolylineLengthM(layer.line && layer.line.length > 1 ? layer.line : layer.poles);
-    if (!isExistingLayer) {
+    if (!isExistingLayer && !layer.excludeFromTotals) {
       if (isJtmBase) totalJtmLengthM += lineLenM;
       if (isJtrBase) totalJtrLengthM += lineLenM;
     }
@@ -305,7 +459,7 @@ export function calculateRabVolumes(
 
     // ─── 1. TIANG (Mendirikan Tiang) ──────────────────────────────────────────
     // Underbuild mengikuti tiang host yang sudah ada sehingga tidak mendirikan tiang baru
-    if (isOverhead && !isUnderbuildOverlay && layer.poles && physicalPoleCount > 0) {
+    if (doTiang && isOverhead && !isUnderbuildOverlay && layer.poles && physicalPoleCount > 0) {
       for (let i = 0; i < layer.poles.length; i++) {
         if (suppressedSet.has(i) || appEndpointIdxs.has(i)) continue;
         const spec = getPoleSpecAt(i);
@@ -321,6 +475,11 @@ export function calculateRabVolumes(
         const tag = spec.isSisip ? `Tiang Sisipan #${i + 1} (${layer.label})` : `Layer "${layer.label}" (1 tiang ${spec.mat} ${spec.height}m)`;
 
         addVolume(tiangRow, 1, poleCat, tag);
+        // Bongkar tiang lama (uprating): cukup tiangnya
+        if (isBongkarLayer) {
+          totalPolesCount--;
+          continue;
+        }
         addVolume(resolvePondasiBetonRow(spec.height, spec.daN), 1, poleCat, `Kaki tiang beton ${tag}`);
         addVolume(1042, 1, poleCat, `Penomoran tiang ${spec.isSisip ? `Sisipan #${i + 1}` : ""} "${layer.label}"`);
         addVolume(1054, 1, poleCat, `Penanda stiker ESDM tiang ${spec.isSisip ? `Sisipan #${i + 1}` : ""} "${layer.label}"`);
@@ -328,7 +487,7 @@ export function calculateRabVolumes(
     }
 
     // ─── 2. KONDUKTOR & KABEL ────────────────────────────────────────────────
-    const roundedMeters = isExistingLayer ? 0 : Math.round(lineLenM);
+    const roundedMeters = isExistingLayer || !doKonduktor ? 0 : Math.round(lineLenM);
     if (roundedMeters > 0) {
       const konduktorSize = layer.kondukturUkuran || (isJtmBase ? 70 : 70);
       const isAaacs = layer.konduktorJenis === "AAAC/S" || (!layer.konduktorJenis && layer.jenisJaringan.includes("SUTM"));
@@ -400,7 +559,7 @@ export function calculateRabVolumes(
 
         const isSkutrConductor =
           layer.jenisJaringan.includes("SKUTR") || layer.jenisJaringan.includes("Underbuild");
-        if (isSkutrConductor && roundedMeters > 0) {
+        if (isSkutrConductor && roundedMeters > 0 && !isBongkarLayer) {
           const skutrRunMeters = roundedMeters * jtrCircuitMult;
           const jointAlQty = Math.ceil(skutrRunMeters / 1000) * 4;
           const skutrMm2 =
@@ -438,7 +597,7 @@ export function calculateRabVolumes(
     }
 
     // ─── 3. PENOPANG TIANG (SCHOOR) ──────────────────────────────────────────
-    if (layer.schoors) {
+    if (layer.schoors && !layer.rabOnly) {
       for (const [poleIdxStr, sch] of Object.entries(layer.schoors)) {
         const poleIdx = Number(poleIdxStr);
         if (suppressedSet.has(poleIdx)) continue;
@@ -540,7 +699,7 @@ export function calculateRabVolumes(
     }
 
     // ─── 4. TRAFO & GARDU DISTRIBUSI ──────────────────────────────────────────
-    if (layer.gardus) {
+    if (layer.gardus && !layer.rabOnly) {
       for (const [poleIdxStr, grd] of Object.entries(layer.gardus)) {
         const poleIdx = Number(poleIdxStr);
         const poleSpec = getPoleSpecAt(poleIdx);
@@ -689,7 +848,7 @@ export function calculateRabVolumes(
     // ─── 5. CROSS ARM, ISOLATOR & AKSESORIS KONSTRUKSI TIANG ───────────────────
     const jtmTapArmedPoles = new Set<number>();
     const jtrKumisanArmedPoles = new Set<number>();
-    if (layer.poles && layer.poles.length > 0) {
+    if (doKonstruksi && layer.poles && layer.poles.length > 0) {
       const isolatorType = options.defaultIsolator || "Porcelin";
       const isoTumpuRow = isolatorType === "Polimer" ? 34 : 32;
       const isoTarikRow = isolatorType === "Polimer" ? 35 : 33;
@@ -726,6 +885,8 @@ export function calculateRabVolumes(
         : poleTypes;
       const groundedSet = layer.poleData && layer.poleData.length === layer.poles.length
         ? new Set(layer.poleData.map((pd, i) => (pd.isGrounded ? i : -1)).filter(i => i >= 0))
+        : layer.groundedIdxsOverride
+        ? new Set(layer.groundedIdxsOverride)
         : computeGroundedIndices(layer.poles, poleTypes);
       const konduktorSize = layer.kondukturUkuran || 70;
       const jtrCircuitMult =
@@ -1055,6 +1216,8 @@ export function calculateRabVolumes(
       }
     }
   }
+
+  activeSheet = "pasang";
 
   // ─── 5d. OUTLET / JURUSAN BARU & REHAB INLET (DARI CATATAN KHUSUS) ────────
   if (options.mapNotes && options.mapNotes.length > 0) {

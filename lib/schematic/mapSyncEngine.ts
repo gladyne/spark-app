@@ -26,6 +26,7 @@ import {
 import { buildBranchTapSpecsForLayer, getLayerJunctionSets, resolveJunctionSets } from "../networkGrouping";
 import { haversineMeters } from "../geo";
 import { parseKva } from "../assetStyles";
+import { findTiangUpratingAt, resolveUpratingSideJenis } from "../uprating";
 import { DEFAULT_NOTE_OFFSET, getMapNoteStyle, getWorksBadgeText } from "../mapNoteStyles";
 import { formatMapNoteSummaryLines, getNoteWorks, sanitizeNoteTargetLabel } from "../rab/specialWorkRab";
 import { calculateRabVolumes } from "../rab/rabMapper";
@@ -500,16 +501,18 @@ export function buildMapSyncPlan(
 
       if (!mapPolesMap.has(canonicalId)) {
         const sisipCfg = l.sisipPoles?.[idx];
-        const effStatus = sisipCfg
+        // Uprating tiang: tiang existing diganti tiang baru (tampil sebagai tiang baru di skematik)
+        const upTiang = findTiangUpratingAt(l, idx)?.tiang;
+        const effStatus = sisipCfg || upTiang
           ? "Perluasan"
           : garduCfg?.status === "Existing"
           ? "Existing"
           : l.statusJaringan || "Rencana";
         const isEffExist = isStatusExisting(effStatus);
         const isAutoGroundedPole = !isEffExist && !isUnderground && layerGrounded.has(idx);
-        const effMat = sisipCfg?.material ?? mat;
-        const effTinggi = sisipCfg?.tinggi ?? (l.tinggiTiang || (isTM ? 12 : 9));
-        const effKekuatan = sisipCfg?.kekuatan ?? (l.kekuatanTiang || 200);
+        const effMat = upTiang?.material ?? sisipCfg?.material ?? mat;
+        const effTinggi = upTiang?.tinggi ?? sisipCfg?.tinggi ?? (l.tinggiTiang || (isTM ? 12 : 9));
+        const effKekuatan = upTiang?.kekuatan ?? sisipCfg?.kekuatan ?? (l.kekuatanTiang || 200);
         mapPolesMap.set(canonicalId, {
           canonicalId,
           sourceId: `map_pole_${canonicalId}`,
@@ -945,16 +948,21 @@ export function buildMapSyncPlan(
       const dist = Math.max(1, Math.round(rawDist));
 
       const spanSourceId = `map_span_${fromCan}_${toCan}`;
+      // Uprating konduktor: ruas existing ini diganti konduktor baru
+      const upKond = (l.upratingSpans || []).find(
+        (sp) => sp.konduktor && i >= Math.min(sp.startPoleIdx, sp.endPoleIdx) && i + 1 <= Math.max(sp.startPoleIdx, sp.endPoleIdx)
+      )?.konduktor;
+      const upJenis = upKond ? resolveUpratingSideJenis(l.jenisJaringan, upKond.side) : undefined;
       mapSpans.push({
         sourceId: spanSourceId,
         fromSourceId,
         toSourceId,
         lengthM: dist,
         geoLengthM: rawDist,
-        jenisJaringan: l.jenisJaringan,
-        konduktorJenis: (l.konduktorJenis === "AAAC" ? "AAAC" : "AAAC/S") as "AAAC" | "AAAC/S",
-        kondukturUkuran: l.kondukturUkuran || (isTR ? 70 : 70),
-        statusJaringan: l.statusJaringan || "Rencana",
+        jenisJaringan: upJenis ?? l.jenisJaringan,
+        konduktorJenis: ((upKond?.konduktorJenis ?? l.konduktorJenis) === "AAAC" ? "AAAC" : "AAAC/S") as "AAAC" | "AAAC/S",
+        kondukturUkuran: upKond?.kondukturUkuran ?? (l.kondukturUkuran || (isTR ? 70 : 70)),
+        statusJaringan: upKond ? "Perluasan" : l.statusJaringan || "Rencana",
         // Pilihan titik sambung Tiang 2 Gardu Portal (tampilan saja)
         fromGarduTiang2: i === 0 && Boolean(l.garduTiang2?.start) ? true : undefined,
         toGarduTiang2: i + 1 === l.poles.length - 1 && Boolean(l.garduTiang2?.end) ? true : undefined,
@@ -1380,6 +1388,7 @@ export function buildMapSyncPlan(
       konstruksiOverrides: l.konstruksiOverrides,
       poleData: (l as any).poleData,
       sisipPoles: l.sisipPoles,
+      upratingSpans: l.upratingSpans,
       branchTapSpecs: buildBranchTapSpecsForLayer(l.id, activeLayers, junctions),
       suppressedBranchIdxs: branchIdxs,
       junctionHostIdxs: hostIdxs,

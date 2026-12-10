@@ -35,6 +35,8 @@ interface Props {
   setJenisJaringan: (v: string) => void;
   statusJaringan: string;
   setStatusJaringan: (v: string) => void;
+  /** Mode pilih rentang Uprating Konduktor / Tiang pada jaringan existing sedang aktif */
+  isUpratingMode?: boolean;
   jarakGawang: number;
   setJarakGawang: (v: number) => void;
   tinggiTiang: number;
@@ -63,7 +65,7 @@ interface Props {
 }
 
 export default function NetworkSettings({
-  jenisJaringan, setJenisJaringan, statusJaringan, setStatusJaringan,
+  jenisJaringan, setJenisJaringan, statusJaringan, setStatusJaringan, isUpratingMode = false,
   jarakGawang, setJarakGawang, tinggiTiang, setTinggiTiang,
   materialTiang, setMaterialTiang,
   kekuatanTiang = 350, setKekuatanTiang,
@@ -83,6 +85,8 @@ export default function NetworkSettings({
   const isUnderbuildOverlayMode = isUnderbuildMode && !isKabelTanah;
   const statusSelectValue = isUnderbuildOverlayMode
     ? (statusJaringan === "Existing" ? "UNDERBUILD_EXISTING" : "UNDERBUILD_BARU")
+    : isUpratingMode
+    ? "UPRATING"
     : statusJaringan;
 
   return (
@@ -142,6 +146,7 @@ export default function NetworkSettings({
               >
                 <option value="Perluasan">Perluasan (RAB)</option>
                 <option value="Existing">Existing</option>
+                <option value="UPRATING">⬆ Uprating Konduktor / Tiang (pada Existing)</option>
                 {!isKabelTanah && (
                   <optgroup label="Underbuild (Ikut Tiang)">
                     <option value="UNDERBUILD_BARU">Underbuild Baru (RAB)</option>

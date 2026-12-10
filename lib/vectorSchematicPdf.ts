@@ -40,6 +40,8 @@ import {
 } from "./computePoleData";
 import { resolveJunctionSets } from "./networkGrouping";
 import { collectPortalHosts, findPortalHostAt, getPortalTravesLabel, PORTAL_PDF_GAP_MM } from "./garduPortal";
+import { describeUpratingKonduktor, describeUpratingTiang, findTiangUpratingAt } from "./uprating";
+import { sliceHostSpanGeometry } from "./underbuildUtils";
 import {
   arrowHeadPolygon,
   ellipsePolygon,
@@ -173,7 +175,9 @@ export type VectorSymbolType =
   | "obstacle-building"
   | "obstacle-road"
   | "obstacle-alley"
-  | "obstacle-fence";
+  | "obstacle-fence"
+  | "uprating-konduktor"
+  | "uprating-tiang";
 
 export interface VectorLegendRow {
   simbolType: VectorSymbolType;
@@ -343,6 +347,8 @@ export interface MapLayerInput {
   branchTapSpecs?: import("./networkGrouping").BranchTapSpec[];
   /** Ujung tersambung di Tiang 2 Gardu Portal (tampilan saja). */
   garduTiang2?: { start?: boolean; end?: boolean };
+  /** Uprating konduktor/tiang pada rentang tiang (jaringan existing). */
+  upratingSpans?: import("../types/spark").UpratingSpan[];
 }
 
 export interface MapVectorExportInput {
@@ -988,6 +994,22 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
       const isEndpoint = l.poles.length === 1 || idx === 0 || idx === l.poles.length - 1;
       if (isEndpoint && !grd && !sisipCfg && isAtStandaloneBoxApp(pos)) return;
 
+      // Tiang yang di-uprating: tiang lama dibongkar → tampil sebagai tiang baru
+      const upTiangLegend = findTiangUpratingAt(l, idx)?.tiang;
+      if (upTiangLegend) {
+        const upKey = `UP_${upTiangLegend.material}_${upTiangLegend.tinggi}`;
+        const upPrev = poleGroups.get(upKey);
+        if (upPrev) upPrev.count += 1;
+        else
+          poleGroups.set(upKey, {
+            isExisting: false,
+            isBaja: upTiangLegend.material === "Baja",
+            count: 1,
+            desc: `Tiang Uprating ${upTiangLegend.material} ${upTiangLegend.tinggi}m`,
+          });
+        return;
+      }
+
       const poleIsExist = (isExist || grd?.status === "Existing") && !sisipCfg;
       const poleMat = sisipCfg ? sisipCfg.material : mat;
       const poleTinggi = sisipCfg ? sisipCfg.tinggi : tinggi;
@@ -1190,6 +1212,23 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
   const mapAlleyCnt = combinedRoads.filter((r) => r.kind === "alley").length;
   if (mapRoadCnt > 0) legendRows.push({ simbolType: "obstacle-road", uraian: "Jalan Raya", vol: String(mapRoadCnt), sat: "JLR" });
   if (mapAlleyCnt > 0) legendRows.push({ simbolType: "obstacle-alley", uraian: "Gang", vol: String(mapAlleyCnt), sat: "JLR" });
+  // Uprating konduktor / tiang pada jaringan existing
+  let upKondM = 0;
+  let upTiangCnt = 0;
+  input.layers.forEach((l) => {
+    (l.upratingSpans || []).forEach((sp) => {
+      const lo = Math.max(0, Math.min(sp.startPoleIdx, sp.endPoleIdx));
+      const hi = Math.min(l.poles.length - 1, Math.max(sp.startPoleIdx, sp.endPoleIdx));
+      if (sp.konduktor && hi > lo) {
+        for (let i = lo + 1; i <= hi; i++) {
+          upKondM += haversineMeters(l.poles[i - 1][0], l.poles[i - 1][1], l.poles[i][0], l.poles[i][1]);
+        }
+      }
+      if (sp.tiang) upTiangCnt += hi - lo + 1;
+    });
+  });
+  if (upKondM > 0) legendRows.push({ simbolType: "uprating-konduktor", uraian: "Uprating Konduktor", vol: String(Math.round(upKondM)), sat: "M" });
+  if (upTiangCnt > 0) legendRows.push({ simbolType: "uprating-tiang", uraian: "Uprating Tiang", vol: String(upTiangCnt), sat: "BTG" });
   const mapFenceCnt = (input.mapAnnotations || []).filter((a) => a.kind === "fence").length;
   if (mapFenceCnt > 0) legendRows.push({ simbolType: "obstacle-fence", uraian: "Pagar", vol: String(mapFenceCnt), sat: "JLR" });
 
@@ -1423,6 +1462,46 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
       if (l.garduTiang2.start) pts[0] = shiftToPole2(lineCoords[0], pts[0]);
       if (l.garduTiang2.end) pts[pts.length - 1] = shiftToPole2(lineCoords[lineCoords.length - 1], pts[pts.length - 1]);
     }
+
+    // Uprating konduktor: pita oranye di bawah garis existing + label pekerjaan
+    (l.upratingSpans || []).forEach((sp) => {
+      if (!sp.konduktor) return;
+      const lo = Math.max(0, Math.min(sp.startPoleIdx, sp.endPoleIdx));
+      const hi = Math.min(l.poles.length - 1, Math.max(sp.startPoleIdx, sp.endPoleIdx));
+      if (hi <= lo) return;
+      const seg = sliceHostSpanGeometry(l.poles, lineCoords, lo, hi).line.map((p) => project(p[0], p[1]));
+      if (seg.length < 2) return;
+      edges.push({ pts: seg, stroke: "#fdba74", strokeWidthMm: 1.7 });
+      const txt = describeUpratingKonduktor(
+        { jenisJaringan: l.jenisJaringan, konduktorJenis: l.kondukturJenis, kondukturUkuran: l.kondukturUkuran },
+        sp
+      ).replace("→", "->");
+      // Label di tengah gawang (bukan tepat di tiang), digeser tegak lurus garis ke sisi atas
+      const g = lo + Math.floor((hi - lo - 1) / 2);
+      const pa = project(l.poles[g][0], l.poles[g][1]);
+      const pb = project(l.poles[g + 1][0], l.poles[g + 1][1]);
+      const segLen = Math.hypot(pb.x - pa.x, pb.y - pa.y) || 1;
+      let nx = -(pb.y - pa.y) / segLen;
+      let ny = (pb.x - pa.x) / segLen;
+      if (ny > 0) { nx = -nx; ny = -ny; }
+      const tw = estimateTextWidthMm(txt, 5.0, true) + 3.4;
+      const lx = (pa.x + pb.x) / 2 + nx * 3.2;
+      const ly = (pa.y + pb.y) / 2 + ny * 3.2;
+      placedBoxes.push({ x1: lx - tw / 2, y1: ly - 1.6, x2: lx + tw / 2, y2: ly + 1.6 });
+      annotations.push({
+        kind: "note",
+        x: lx,
+        y: ly,
+        w: tw,
+        h: 3,
+        stroke: "#c2410c",
+        strokeWidthMm: 0.2,
+        fill: "none",
+        textLines: [txt],
+        fontSizePt: 5.0,
+        textColor: "#c2410c",
+      });
+    });
 
     // Check if this layer shares segments with an earlier layer (Underbuild overlay tidak menggeser host)
     let sharedOverlapIdx = 0;
@@ -1691,9 +1770,14 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
       const coLocatedExist =
         !sisipCfg &&
         existingPoleCoords.some((ep) => haversineMeters(pos[0], pos[1], ep[0], ep[1]) <= 2.5);
-      const poleIsExist = (isExist || grd?.status === "Existing" || coLocatedExist) && !sisipCfg;
+      const upTiangSpan = findTiangUpratingAt(l, idx);
+      const poleIsExist = (isExist || grd?.status === "Existing" || coLocatedExist) && !sisipCfg && !upTiangSpan;
       emittedPoleCoords.push(pos);
-      const poleIsBaja = sisipCfg ? sisipCfg.material.toLowerCase().includes("baja") : isBaja;
+      const poleIsBaja = upTiangSpan?.tiang
+        ? upTiangSpan.tiang.material === "Baja"
+        : sisipCfg
+        ? sisipCfg.material.toLowerCase().includes("baja")
+        : isBaja;
 
       const isSkutmTrm = isSkutm && allowJtm && (kShort === "Trm" || kShort === "2xTrm");
       const isTerminasi = isSkutmTrm || (isKT && (idx === 0 || isLast));
@@ -1829,6 +1913,14 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
       }
       // Label "Sisip" hanya untuk tiang baru yang disisipkan ke jalur EXISTING;
       // pada jalur baru tiang sisipan sama saja dengan tiang rencana
+      if (upTiangSpan) {
+        labelLines.push({
+          text: describeUpratingTiang(upTiangSpan),
+          color: "#c2410c",
+          fontSizePt: 5.2,
+          bold: true,
+        });
+      }
       if (sisipCfg && isExist) {
         labelLines.push({
           text: `Sisip ${sisipCfg.tinggi}m`,
@@ -3532,6 +3624,22 @@ function drawLegendSymbolPdf(
       pdf.setLineWidth(0.18);
       pdf.rect(cx - 4.2, cy - 0.55, 8.4, 1.1, "FD");
       break;
+    case "uprating-konduktor":
+      pdf.setDrawColor(253, 186, 116);
+      pdf.setLineWidth(1.6);
+      pdf.line(cx - 4.0, cy, cx + 4.0, cy);
+      pdf.setDrawColor(17, 24, 39);
+      pdf.setLineWidth(0.35);
+      pdf.line(cx - 4.0, cy, cx + 4.0, cy);
+      break;
+    case "uprating-tiang":
+      pdf.setFillColor(255, 255, 255);
+      pdf.setDrawColor(194, 65, 12);
+      pdf.setLineWidth(0.45);
+      pdf.circle(cx, cy, 1.2, "FD");
+      pdf.setFillColor(194, 65, 12);
+      drawPolygonPdf(pdf, [[cx + 2.0, cy - 1.6], [cx + 2.9, cy - 0.3], [cx + 1.1, cy - 0.3]], "F");
+      break;
     case "obstacle-fence":
       pdf.setDrawColor(120, 53, 15);
       pdf.setLineWidth(0.75);
@@ -4665,6 +4773,16 @@ function legendSymbolToSvg(
       ].join("");
     case "obstacle-alley":
       return `<rect x="${x - 4.2}" y="${y - 0.55}" width="8.4" height="1.1" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="0.18" />`;
+    case "uprating-konduktor":
+      return [
+        `<line x1="${x - 4.0}" y1="${y}" x2="${x + 4.0}" y2="${y}" stroke="#fdba74" stroke-width="1.6" />`,
+        `<line x1="${x - 4.0}" y1="${y}" x2="${x + 4.0}" y2="${y}" stroke="#111827" stroke-width="0.35" />`,
+      ].join("");
+    case "uprating-tiang":
+      return [
+        `<circle cx="${x}" cy="${y}" r="1.2" fill="#ffffff" stroke="#c2410c" stroke-width="0.45" />`,
+        svgPoly([[x + 2.0, y - 1.6], [x + 2.9, y - 0.3], [x + 1.1, y - 0.3]], `fill="#c2410c"`),
+      ].join("");
     case "obstacle-fence":
       return [
         `<line x1="${x - 4.0}" y1="${y}" x2="${x + 4.0}" y2="${y}" stroke="#78350f" stroke-width="0.75" />`,

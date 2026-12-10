@@ -26,6 +26,7 @@ import type {
   RehabInletRabConfig,
   RehabPhbtrRabConfig,
   SpecialWorkType,
+  UpratingSpan,
   SchoorConfig,
   SisipPoleConfig,
   SnapInfo,
@@ -33,7 +34,7 @@ import type {
 } from "../types/spark";
 import { haversineMeters } from "../lib/geo";
 import { DEFAULT_NOTE_OFFSET, getMapNoteWorkMeta } from "../lib/mapNoteStyles";
-import { countPoleTypes, computePoleTypes, computeGroundedIndices, filterJtmJunctionSets, isDualSutmSkutr, layerHasJtm, poleSupportsJtm, parseDualKonstruksiOverride, formatDualKonstruksiOverride, buildAffiliatedKonstruksiEntries, buildUpdatedOverridesPerLayer, extractGarduPole2UpdatesPerLayer } from "../lib/computePoleData";
+import { countPoleTypes, computePoleTypes, computeGroundedIndices, filterJtmJunctionSets, isDualSutmSkutr, isStatusExisting, layerHasJtm, poleSupportsJtm, parseDualKonstruksiOverride, formatDualKonstruksiOverride, buildAffiliatedKonstruksiEntries, buildUpdatedOverridesPerLayer, extractGarduPole2UpdatesPerLayer } from "../lib/computePoleData";
 import { buildBranchTapSpecsForLayer, buildUnifiedSavedLayerStats, getLayerJunctionSets, resolveJunctionSets, sanitizeJunctions } from "../lib/networkGrouping";
 import { buildBoxAppSvg, buildGarduSvg, buildSchoorSvg } from "../lib/svgUtils";
 import { formatGarduUpratingText, getValidTiangCombo, getPoleStyle, handleTiangMaterialChange, SPARK_ASSET_COLORS } from "../lib/assetStyles";
@@ -44,6 +45,7 @@ import MapCenterTracker from "./map/MapCenterTracker";
 import SavedLayersRenderer from "./map/SavedLayersRenderer";
 import MapNotesRenderer from "./map/MapNotesRenderer";
 import MapAnnotationsLayer from "./map/MapAnnotationsLayer";
+import UpratingModal from "./modals/UpratingModal";
 import { findBranchesAtGardu, getPortalTravesLabel } from "../lib/garduPortal";
 import { newAnnotationId, ANNOTATION_STROKE_COLORS } from "../lib/schematic/annotations";
 
@@ -593,9 +595,12 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
   const [isEdited, setIsEdited] = useState(false);
 
   // ─── Edit modes ───────────────────────────────────────────────────────────
-  const [editMode, setEditMode] = useState<"insert" | "delete" | "gardu" | "schoor" | "konstruksi" | "note" | "underbuild" | "box-app" | "outlet-baru" | "rehab-inlet" | "rehab-phbtr" | null>(null);
+  const [editMode, setEditMode] = useState<"insert" | "delete" | "gardu" | "schoor" | "konstruksi" | "note" | "underbuild" | "uprating" | "box-app" | "outlet-baru" | "rehab-inlet" | "rehab-phbtr" | null>(null);
   const [isUnderbuildMode, setIsUnderbuildMode] = useState(false);
   const [underbuildStartPole, setUnderbuildStartPole] = useState<{ layerId: number; poleIdx: number; label: string } | null>(null);
+  // ─── Uprating Konduktor / Tiang pada jaringan existing ───
+  const [upratingStartPole, setUpratingStartPole] = useState<{ layerId: number; poleIdx: number; label: string } | null>(null);
+  const [upratingModalReq, setUpratingModalReq] = useState<{ hostLayerId: number; startIdx: number; endIdx: number; spanId?: string } | null>(null);
   const [underbuildModalReq, setUnderbuildModalReq] = useState<UnderbuildModalRequest | null>(null);
   const [underbuildNotif, setUnderbuildNotif] = useState<string | null>(null);
   const underbuildNotifTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -2958,7 +2963,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const toggleEditMode = (selectedMode: "insert" | "delete" | "gardu" | "schoor" | "konstruksi" | "note" | "underbuild" | "box-app" | "outlet-baru" | "rehab-inlet" | "rehab-phbtr") => {
+  const toggleEditMode = (selectedMode: "insert" | "delete" | "gardu" | "schoor" | "konstruksi" | "note" | "underbuild" | "uprating" | "box-app" | "outlet-baru" | "rehab-inlet" | "rehab-phbtr") => {
     setMode(null);
     setConnectMode(false);
     setConnectFirst(null);
@@ -2998,6 +3003,28 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
   }, [savedLayers, poles.length, isKabelTanah, showUnderbuildToast]);
 
   const handleStatusSelectionChange = (val: string) => {
+    if (val === "UPRATING") {
+      // Simpan draft yang sedang digambar, lalu pilih rentang tiang pada jaringan existing
+      if (poles.length >= 2) {
+        commitHistory(`Simpan "${saveName || jenisJaringan}" sebelum Uprating`);
+        const snap = buildCommittedDraftSnapshot();
+        setSavedLayers(snap.nextLayers);
+        setJunctions(snap.nextJunctions);
+        if (activeEditLayerId === null) setLayerCounter(c => c + 1);
+        resetDraftWorkspace();
+      }
+      setIsUnderbuildMode(false);
+      setUnderbuildStartPole(null);
+      setUpratingStartPole(null);
+      setMode(null);
+      setConnectMode(false);
+      setEditMode("uprating");
+      return;
+    }
+    if (editMode === "uprating") {
+      setEditMode(null);
+      setUpratingStartPole(null);
+    }
     if (val === "UNDERBUILD_BARU" || val === "UNDERBUILD_EXISTING") {
       let layersForCheck = savedLayers;
       if (poles.length >= 2) {
@@ -3044,6 +3071,62 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
         setUnderbuildStartPole(null);
       }
     }
+  };
+
+  // ─── Handlers untuk Mode Uprating (rentang tiang jaringan existing) ──────
+  const handleSelectUpratingPole = (layerId: number, poleIdx: number) => {
+    const host = savedLayers.find(l => l.id === layerId);
+    if (!host) return;
+    if (!isStatusExisting(host.statusJaringan) || host.underbuildHost) {
+      alert("Uprating hanya untuk jaringan EXISTING yang sudah digambar. Gambar jaringan existing terlebih dahulu.");
+      return;
+    }
+    if (!upratingStartPole || upratingStartPole.layerId !== layerId) {
+      setUpratingStartPole({ layerId, poleIdx, label: host.label });
+      return;
+    }
+    // Klik tiang akhir (klik tiang yang sama = uprating 1 tiang saja)
+    setUpratingModalReq({ hostLayerId: layerId, startIdx: upratingStartPole.poleIdx, endIdx: poleIdx });
+    setUpratingStartPole(null);
+  };
+
+  const handleStartUpratingFromPole = (layerId: number, poleIdx: number) => {
+    const host = savedLayers.find(l => l.id === layerId);
+    if (!host) return;
+    setMode(null);
+    setConnectMode(false);
+    setEditMode("uprating");
+    setUpratingStartPole({ layerId, poleIdx, label: host.label });
+  };
+
+  const handleEditUprating = (layerId: number, spanId: string) => {
+    const host = savedLayers.find(l => l.id === layerId);
+    const sp = host?.upratingSpans?.find(s => s.id === spanId);
+    if (!host || !sp) return;
+    setUpratingModalReq({ hostLayerId: layerId, startIdx: sp.startPoleIdx, endIdx: sp.endPoleIdx, spanId });
+  };
+
+  const handleSaveUprating = (span: UpratingSpan) => {
+    if (!upratingModalReq) return;
+    const req = upratingModalReq;
+    commitHistory(req.spanId ? "Edit Uprating" : "Tambah Uprating");
+    setSavedLayers(prev => prev.map(l => {
+      if (l.id !== req.hostLayerId) return l;
+      const spans = (l.upratingSpans || []).filter(s => s.id !== span.id);
+      return { ...l, upratingSpans: [...spans, span] };
+    }));
+    setUpratingModalReq(null);
+    setEditMode(null);
+  };
+
+  const handleDeleteUprating = (spanId: string) => {
+    if (!upratingModalReq) return;
+    const req = upratingModalReq;
+    commitHistory("Hapus Uprating");
+    setSavedLayers(prev => prev.map(l =>
+      l.id !== req.hostLayerId ? l : { ...l, upratingSpans: (l.upratingSpans || []).filter(s => s.id !== spanId) }
+    ));
+    setUpratingModalReq(null);
   };
 
   // ─── Handlers untuk Mode Underbuild (rentang tiang sudah tergambar) ──────
@@ -4156,6 +4239,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
           konstruksiOverrides: l.konstruksiOverrides,
           sisipPoles: l.sisipPoles,
           underbuildHost: l.underbuildHost,
+          upratingSpans: l.upratingSpans,
           branchTapSpecs: buildBranchTapSpecsForLayer(l.id, allLayersForRab, rabJunctions),
           kondukturUkuran: l.kondukturUkuran,
           suppressedBranchIdxs: branchIdxs,
@@ -4339,6 +4423,26 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
               type="button"
               onClick={() => setEditMode(null)}
               className="px-2.5 py-0.5 rounded-full bg-white text-amber-800 hover:bg-amber-50 text-[11px] font-extrabold cursor-pointer"
+            >
+              Selesai
+            </button>
+          </div>
+        )}
+
+        {/* Banner mode Uprating aktif */}
+        {editMode === "uprating" && !connectMode && (
+          <div className="absolute top-20 left-1/2 -translate-x-1/2 z-[1001]
+                          bg-orange-600 text-white pl-4 pr-2 py-1.5 rounded-full shadow-lg border border-orange-300
+                          font-bold text-xs flex items-center gap-2.5 max-w-[94vw]">
+            <span>
+              {upratingStartPole
+                ? `⬆ Tiang #${upratingStartPole.poleIdx + 1} (${upratingStartPole.label}) dipilih — Klik TIANG AKHIR pada jaringan existing yang sama`
+                : "⬆ Mode Uprating — Klik TIANG AWAL pada jaringan EXISTING, lalu TIANG AKHIR"}
+            </span>
+            <button
+              type="button"
+              onClick={() => { setUpratingStartPole(null); setEditMode(null); }}
+              className="px-2.5 py-0.5 rounded-full bg-white text-orange-800 hover:bg-orange-50 text-[11px] font-extrabold cursor-pointer"
             >
               Selesai
             </button>
@@ -4697,6 +4801,9 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
             onDeleteSavedPole={handleDeleteSavedPole}
             underbuildStartPole={underbuildStartPole}
             onSelectUnderbuildPole={handleSelectUnderbuildPole}
+            onSelectUpratingPole={handleSelectUpratingPole}
+            onStartUprating={handleStartUpratingFromPole}
+            onEditUprating={handleEditUprating}
           />
 
           <MapNotesRenderer
@@ -5566,6 +5673,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                       konstruksiOverrides: l.konstruksiOverrides,
                       sisipPoles: l.sisipPoles,
                       underbuildHost: l.underbuildHost,
+                      upratingSpans: l.upratingSpans,
                       branchTapSpecs: buildBranchTapSpecsForLayer(l.id, allPdfLayers, pdfJunctions),
                       garduTiang2: l.garduTiang2,
                     };
@@ -5640,6 +5748,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
         <NetworkSettings
           jenisJaringan={jenisJaringan} setJenisJaringan={handleJenisJaringanChange}
           statusJaringan={statusJaringan} setStatusJaringan={setStatusJaringan}
+          isUpratingMode={editMode === "uprating"}
           jarakGawang={jarakGawang} setJarakGawang={setJarakGawang}
           tinggiTiang={tinggiTiang} setTinggiTiang={setTinggiTiang}
           materialTiang={materialTiang} setMaterialTiang={setMaterialTiang}
@@ -5839,6 +5948,24 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                 )
               );
             }}
+          />
+        );
+      })()}
+
+      {upratingModalReq && (() => {
+        const host = savedLayers.find(l => l.id === upratingModalReq.hostLayerId);
+        if (!host) return null;
+        const editSpan = upratingModalReq.spanId ? host.upratingSpans?.find(s => s.id === upratingModalReq.spanId) : undefined;
+        return (
+          <UpratingModal
+            key={`${upratingModalReq.hostLayerId}-${upratingModalReq.spanId || "new"}-${upratingModalReq.startIdx}-${upratingModalReq.endIdx}`}
+            host={host}
+            initialStartIdx={upratingModalReq.startIdx}
+            initialEndIdx={upratingModalReq.endIdx}
+            span={editSpan}
+            onSave={handleSaveUprating}
+            onDelete={handleDeleteUprating}
+            onClose={() => setUpratingModalReq(null)}
           />
         );
       })()}

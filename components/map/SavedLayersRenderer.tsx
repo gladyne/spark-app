@@ -1,6 +1,8 @@
 "use client";
 import { Fragment, useState, useEffect, useRef, useCallback } from "react";
-import { Marker, Popup, Polyline, useMap } from "react-leaflet";
+import { Marker, Popup, Polyline, Tooltip, useMap } from "react-leaflet";
+import { sliceHostSpanGeometry } from "../../lib/underbuildUtils";
+import { describeUpratingKonduktor, describeUpratingTiang, findTiangUpratingAt } from "../../lib/uprating";
 import L from "leaflet";
 import * as turf from "@turf/turf";
 import type { NetworkLayer, Connection, ConnectFirstState, JunctionInfo, DragSource, DragTarget, GarduConfig, StandaloneBoxApp } from "../../types/spark";
@@ -51,7 +53,7 @@ interface Props {
   didDragRef: React.MutableRefObject<boolean>;
   /** Layer IDs yang di-highlight saat mode group-edit aktif */
   highlightedLayerIds: Set<number>;
-  editMode?: "insert" | "delete" | "gardu" | "schoor" | "konstruksi" | "note" | "underbuild" | "box-app" | "outlet-baru" | "rehab-inlet" | "rehab-phbtr" | null;
+  editMode?: "insert" | "delete" | "gardu" | "schoor" | "konstruksi" | "note" | "underbuild" | "uprating" | "box-app" | "outlet-baru" | "rehab-inlet" | "rehab-phbtr" | null;
   onPoleEdit?: (layerId: number, poleIdx: number, mode: string) => void;
   onEditKonstruksi?: (layerId: number, poleIdx: number) => void;
   onUpdateGarduConfig?: (layerId: number, poleIdx: number, updates: Partial<GarduConfig>) => void;
@@ -61,6 +63,11 @@ interface Props {
   onAddSpecialWorkAt?: (workType: "outlet-baru" | "rehab-inlet" | "rehab-phbtr", lat: number, lng: number, targetLabel: string) => void;
   underbuildStartPole?: { layerId: number; poleIdx: number } | null;
   onSelectUnderbuildPole?: (layerId: number, poleIdx: number) => void;
+  /** Mode Uprating: klik tiang awal & akhir pada jaringan existing */
+  onSelectUpratingPole?: (layerId: number, poleIdx: number) => void;
+  /** Mulai uprating dari popup tiang (tiang ini sebagai tiang awal) */
+  onStartUprating?: (layerId: number, poleIdx: number) => void;
+  onEditUprating?: (layerId: number, spanId: string) => void;
   onPoleDragEndWithSnap?: (
     layerId: number,
     poleIdx: number,
@@ -120,7 +127,7 @@ export default function SavedLayersRenderer({
   dragSource, dragSnapTarget, startDragConn, didDragRef,
   highlightedLayerIds, editMode, onPoleEdit, onEditKonstruksi, onUpdateGarduConfig,
   onEditSavedGardu, onOpenBoxAppForPole, onAddNoteAt, onAddSpecialWorkAt,
-  underbuildStartPole, onSelectUnderbuildPole,
+  underbuildStartPole, onSelectUnderbuildPole, onSelectUpratingPole, onStartUprating, onEditUprating,
   onPoleDragEndWithSnap, onEditSisipPole, onDeleteSavedPole,
   standaloneBoxApps = [], drawMode = null, onSnapEndpointClick
 }: Props) {
@@ -526,6 +533,27 @@ export default function SavedLayersRenderer({
               <Polyline positions={drawLine} pathOptions={{ color: lc, weight: 4, opacity: 0.75, dashArray: isDash ? "8,8" : undefined }} />
             )}
 
+            {/* Uprating konduktor: ruas existing yang konduktornya diganti */}
+            {(layer.upratingSpans || []).filter((sp) => sp.konduktor).map((sp) => {
+              const lo = Math.max(0, Math.min(sp.startPoleIdx, sp.endPoleIdx));
+              const hi = Math.min(layer.poles.length - 1, Math.max(sp.startPoleIdx, sp.endPoleIdx));
+              if (hi <= lo) return null;
+              const geom = sliceHostSpanGeometry(layer.poles, layer.line.length >= 2 ? layer.line : layer.poles, lo, hi);
+              return (
+                <Polyline
+                  key={`upr-${layer.id}-${sp.id}`}
+                  positions={geom.line}
+                  pathOptions={{ color: "#f97316", weight: 9, opacity: 0.45, lineCap: "round" }}
+                >
+                  <Tooltip permanent direction="center" className="spark-upr-label" opacity={0.95}>
+                    <span style={{ fontWeight: 800, color: "#c2410c", fontSize: 10.5 }}>
+                      ⬆ {describeUpratingKonduktor(layer, sp)}
+                    </span>
+                  </Tooltip>
+                </Polyline>
+              );
+            })}
+
             {/* Segment labels (Distance) */}
             {!isUbOverlay && layer.poles.map((pos, idx) => {
               if (idx === layer.poles.length - 1) return null;
@@ -826,6 +854,11 @@ export default function SavedLayersRenderer({
                 const appClr = isExApp ? "#334155" : isPd ? "#0369a1" : "#1d4ed8";
                 mapLabelHtml += `<br/><span style="color:${appClr};font-size:9.5px;font-weight:800;">📦 ${appLbl}</span>`;
               }
+              const upTiang = findTiangUpratingAt(layer, idx);
+              if (upTiang) {
+                const upTag = `<span style="display:inline-block;margin-top:1px;background:#fff7ed;color:#c2410c;border:1px solid #fdba74;border-radius:3px;padding:0 3px;font-size:8px;font-weight:800;">⬆ ${describeUpratingTiang(upTiang).replace("Uprating ", "")}</span>`;
+                mapLabelHtml = mapLabelHtml ? `${mapLabelHtml}<br/>${upTag}` : upTag;
+              }
               // Label SISIP hanya untuk tiang baru yang disisipkan ke jalur EXISTING
               if (sisipCfg && isLayerExisting) {
                 const sisipTag = `<span style="display:inline-block;margin-top:1px;background:#eef2ff;color:#4338ca;border:1px solid #c7d2fe;border-radius:3px;padding:0 3px;font-size:8px;font-weight:800;">SISIP ${sisipCfg.tinggi}m</span>`;
@@ -1032,6 +1065,8 @@ export default function SavedLayersRenderer({
                         }
                       } else if (editMode === "underbuild" && onSelectUnderbuildPole) {
                         onSelectUnderbuildPole(layer.id, idx);
+                      } else if (editMode === "uprating" && onSelectUpratingPole) {
+                        onSelectUpratingPole(layer.id, idx);
                       } else if (editMode === "note" && onAddNoteAt) {
                         onAddNoteAt(pos[0], pos[1], gardu?.namaGardu || "");
                       } else if ((editMode === "outlet-baru" || editMode === "rehab-inlet" || editMode === "rehab-phbtr") && onAddSpecialWorkAt) {
@@ -1199,6 +1234,28 @@ export default function SavedLayersRenderer({
                         <div className="bg-blue-50 border border-blue-100 rounded px-2 py-1 text-[10px] text-blue-600 mb-1.5">
                           🖱️ Drag tiang untuk geser posisi
                         </div>
+                        {/* Daftar uprating konduktor/tiang pada jaringan existing ini */}
+                        {(layer.upratingSpans || []).length > 0 && (
+                          <div className="mb-1.5 rounded border border-orange-200 bg-orange-50 px-2 py-1 text-[10.5px] space-y-0.5">
+                            {(layer.upratingSpans || []).map((sp) => (
+                              <div key={sp.id} className="flex items-center justify-between gap-1.5">
+                                <span className="font-semibold text-orange-900 truncate">
+                                  ⬆ T{Math.min(sp.startPoleIdx, sp.endPoleIdx) + 1}–T{Math.max(sp.startPoleIdx, sp.endPoleIdx) + 1}
+                                  {sp.konduktor ? ` · Konduktor ${sp.konduktor.kondukturUkuran} mm²` : ""}
+                                  {sp.tiang ? ` · Tiang ${sp.tiang.tinggi}m` : ""}
+                                </span>
+                                {onEditUprating && (
+                                  <button
+                                    onClick={() => { map.closePopup(); onEditUprating(layer.id, sp.id); }}
+                                    className="text-[10px] font-bold text-orange-700 hover:underline cursor-pointer flex-shrink-0"
+                                  >
+                                    Edit
+                                  </button>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        )}
                         <div className="flex flex-wrap gap-1.5 justify-center">
                           <button
                             onClick={() => onLoadLayerForEdit(layer)}
@@ -1206,6 +1263,15 @@ export default function SavedLayersRenderer({
                           >
                             ✏️ Edit Layer
                           </button>
+                          {onStartUprating && isStatusExisting(layer.statusJaringan) && !layer.underbuildHost && (
+                            <button
+                              onClick={() => { map.closePopup(); onStartUprating(layer.id, idx); }}
+                              className="text-[11px] bg-orange-500 text-white px-2.5 py-1 rounded-full font-bold hover:bg-orange-600 cursor-pointer"
+                              title="Uprating konduktor / tiang mulai dari tiang ini"
+                            >
+                              ⬆ Uprating
+                            </button>
+                          )}
                           {onEditSavedGardu && (
                             <button
                               onClick={() => {

@@ -42,6 +42,8 @@ export interface LayerDrawData {
   sisipPoles?: Record<number, import("../types/spark").SisipPoleConfig>;
   underbuildHost?: import("../types/spark").UnderbuildHostRef;
   branchTapSpecs?: import("./networkGrouping").BranchTapSpec[];
+  garduTiang2?: { start?: boolean; end?: boolean };
+  upratingSpans?: import("../types/spark").UpratingSpan[];
 }
 
 export interface ExportPdfOptions {
@@ -129,6 +131,7 @@ export async function exportToPdf(opts: ExportPdfOptions): Promise<void> {
             konstruksiOverrides: l.konstruksiOverrides,
             sisipPoles: l.sisipPoles,
             underbuildHost: l.underbuildHost,
+            upratingSpans: l.upratingSpans,
             branchTapSpecs: l.branchTapSpecs,
           })),
           {
