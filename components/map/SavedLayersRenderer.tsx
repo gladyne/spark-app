@@ -9,6 +9,7 @@ import {
   describeUpratingKonduktorLama,
   describeUpratingTiang,
   findTiangUpratingAt,
+  getUpratingSymbolLayout,
   resolveUpratingSideJenis,
 } from "../../lib/uprating";
 import L from "leaflet";
@@ -645,9 +646,14 @@ export default function SavedLayersRenderer({
               if (hi <= lo) return null;
               const geom = sliceHostSpanGeometry(layer.poles, layer.line.length >= 2 ? layer.line : layer.poles, lo, hi);
               // Simbol uprating: merah putus-putus = bongkar konduktor lama, biru putus-putus = pasang konduktor baru
-              const OFF_PX = 4.5;
-              const redLine = offsetLatLngLineByPx(geom.line, -OFF_PX);
-              const blueLine = offsetLatLngLineByPx(geom.line, OFF_PX);
+              // Jaringan ganda (SUTM + SKUTR): hanya garis sisi yang di-uprating yang ditutup, sisi lain tetap tampil
+              const PX_PER_MM = 8;
+              const lay = getUpratingSymbolLayout(layer.jenisJaringan, sp.konduktor?.side);
+              const isDualLayer = isDualSutmSkutr(layer.jenisJaringan);
+              const maskLine = offsetLatLngLineByPx(geom.line, lay.maskOff * PX_PER_MM);
+              const redLine = offsetLatLngLineByPx(geom.line, lay.redOff * PX_PER_MM);
+              const blueLine = offsetLatLngLineByPx(geom.line, lay.blueOff * PX_PER_MM);
+              const symW = isDualLayer ? 3 : 3.5;
               let labelEls: React.ReactNode = null;
               if (upratingLabelSpanIds.has(sp.id)) {
                 // Label di tengah gawang tengah, diputar searah kabel, di sisi garisnya masing-masing
@@ -657,14 +663,17 @@ export default function SavedLayersRenderer({
                 let deg = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
                 if (deg > 90) deg -= 180;
                 if (deg <= -90) deg += 180;
-                const redSeg = offsetCartesianPolyline([{ x: a.x, y: a.y }, { x: b.x, y: b.y }], -OFF_PX);
-                const nx = (redSeg[0].x - a.x) / OFF_PX;
-                const ny = (redSeg[0].y - a.y) / OFF_PX;
+                // Normal satuan untuk offset positif
+                const plusSeg = offsetCartesianPolyline([{ x: a.x, y: a.y }, { x: b.x, y: b.y }], 1);
+                const nx = plusSeg[0].x - a.x;
+                const ny = plusSeg[0].y - a.y;
                 const mx = (a.x + b.x) / 2;
                 const my = (a.y + b.y) / 2;
-                const D = 16;
-                const redPos = map.unproject(L.point(mx + nx * D, my + ny * D), mapZoom);
-                const bluePos = map.unproject(L.point(mx - nx * D, my - ny * D), mapZoom);
+                const LABEL_GAP_PX = 11.5;
+                const redD = lay.redLabel.base * PX_PER_MM + lay.redLabel.dir * LABEL_GAP_PX;
+                const blueD = lay.blueLabel.base * PX_PER_MM + lay.blueLabel.dir * LABEL_GAP_PX;
+                const redPos = map.unproject(L.point(mx + nx * redD, my + ny * redD), mapZoom);
+                const bluePos = map.unproject(L.point(mx + nx * blueD, my + ny * blueD), mapZoom);
                 const sideJenis = resolveUpratingSideJenis(layer.jenisJaringan, sp.konduktor?.side);
                 const mkLabel = (text: string, color: string) =>
                   L.divIcon({
@@ -693,9 +702,9 @@ export default function SavedLayersRenderer({
               return (
                 <Fragment key={`upr-${layer.id}-${sp.id}`}>
                   {/* Tutup garis existing pada ruas uprating */}
-                  <Polyline positions={geom.line} pathOptions={{ color: "#ffffff", weight: 15, opacity: 0.85, lineCap: "butt", interactive: false }} />
-                  <Polyline positions={redLine} pathOptions={{ color: "#dc2626", weight: 3.5, dashArray: "10 7", lineCap: "round", interactive: false }} />
-                  <Polyline positions={blueLine} pathOptions={{ color: "#1d4ed8", weight: 3.5, dashArray: "10 7", lineCap: "round", interactive: false }} />
+                  <Polyline positions={maskLine} pathOptions={{ color: "#ffffff", weight: lay.maskW * PX_PER_MM, opacity: isDualLayer ? 0.95 : 0.85, lineCap: "butt", interactive: false }} />
+                  <Polyline positions={redLine} pathOptions={{ color: "#dc2626", weight: symW, dashArray: "10 7", lineCap: "round", interactive: false }} />
+                  <Polyline positions={blueLine} pathOptions={{ color: "#1d4ed8", weight: symW, dashArray: "10 7", lineCap: "round", interactive: false }} />
                   {labelEls}
                 </Fragment>
               );

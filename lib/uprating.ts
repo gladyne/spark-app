@@ -7,6 +7,69 @@ import { isDualSutmSkutr } from "./computePoleData";
  * pilihan form dan teks label gambar.
  */
 
+/**
+ * Tata letak simbol uprating (satuan mm gambar PDF; peta memakai skala piksel sendiri).
+ * Offset tegak lurus terhadap garis tengah layer, tanda sama dengan offsetCartesianPolyline.
+ * - Jaringan tunggal: garis ditutup penuh, merah di satu sisi, biru di sisi lain.
+ * - Jaringan ganda (SUTM + SKUTR / Underbuild): hanya garis sisi yang di-uprating yang ditutup;
+ *   garis sisi lainnya (mis. SUTM existing) tetap tampil di tempatnya.
+ */
+export interface UpratingSymbolLayout {
+  maskOff: number;
+  maskW: number;
+  redOff: number;
+  blueOff: number;
+  /** Tepi luar garis di sisi label + arah label (label = base + dir × jarak) */
+  redLabel: { base: number; dir: 1 | -1 };
+  blueLabel: { base: number; dir: 1 | -1 };
+}
+
+export function getUpratingSymbolLayout(hostJenis: string, side?: "TM" | "TR"): UpratingSymbolLayout {
+  if (!isDualSutmSkutr(hostJenis)) {
+    return {
+      maskOff: 0,
+      maskW: 2.0,
+      redOff: -0.55,
+      blueOff: 0.55,
+      redLabel: { base: -0.55, dir: -1 },
+      blueLabel: { base: 0.55, dir: 1 },
+    };
+  }
+  const isTr = side === "TR";
+  if (hostJenis === "SUTM + SKUTR") {
+    // Garis TM di +0.35, garis TR (putus-putus) di −0.35
+    const a: 1 | -1 = isTr ? -1 : 1;
+    const b: 1 | -1 = a === 1 ? -1 : 1;
+    return {
+      maskOff: a * 0.7,
+      maskW: 1.4,
+      redOff: a * 0.4,
+      blueOff: a * 1.05,
+      redLabel: { base: b * 0.625, dir: b },
+      blueLabel: { base: a * 1.05, dir: a },
+    };
+  }
+  // Underbuild lama: TM di 0, TR di +0.65 (jaringan ke-3 di −0.65)
+  if (isTr) {
+    return {
+      maskOff: 0.85,
+      maskW: 1.1,
+      redOff: 0.65,
+      blueOff: 1.25,
+      redLabel: { base: -0.3, dir: -1 },
+      blueLabel: { base: 1.25, dir: 1 },
+    };
+  }
+  return {
+    maskOff: 0,
+    maskW: 0.8,
+    redOff: -0.17,
+    blueOff: 0.17,
+    redLabel: { base: -0.9, dir: -1 },
+    blueLabel: { base: 0.9, dir: 1 },
+  };
+}
+
 /** Jenis jaringan sisi yang di-uprating (jaringan ganda TM+TR memilih sisi TM atau TR). */
 export function resolveUpratingSideJenis(hostJenis: string, side?: "TM" | "TR"): string {
   if (!isDualSutmSkutr(hostJenis)) return hostJenis;

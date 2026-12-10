@@ -45,6 +45,7 @@ import {
   describeUpratingKonduktorLama,
   describeUpratingTiang,
   findTiangUpratingAt,
+  getUpratingSymbolLayout,
   resolveUpratingSideJenis,
 } from "./uprating";
 import { sliceHostSpanGeometry } from "./underbuildUtils";
@@ -1517,10 +1518,13 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
       if (hi <= lo) return;
       const seg = sliceHostSpanGeometry(l.poles, lineCoords, lo, hi).line.map((p) => project(p[0], p[1]));
       if (seg.length < 2) return;
-      const OFF = 0.55;
-      pendingUpratingEdges.push({ pts: seg, stroke: "#ffffff", strokeWidthMm: 2.0 });
-      pendingUpratingEdges.push({ pts: offsetCartesianPolyline(seg, -OFF), stroke: "#dc2626", strokeWidthMm: 0.42, dashPatternMm: [1.6, 1.0] });
-      pendingUpratingEdges.push({ pts: offsetCartesianPolyline(seg, OFF), stroke: "#1d4ed8", strokeWidthMm: 0.42, dashPatternMm: [1.6, 1.0] });
+      // Jaringan ganda (SUTM + SKUTR): hanya garis sisi yang di-uprating yang ditutup, sisi lain tetap tampil
+      const lay = getUpratingSymbolLayout(l.jenisJaringan, sp.konduktor.side);
+      const offPts = (off: number) => (Math.abs(off) < 0.01 ? seg : offsetCartesianPolyline(seg, off));
+      const symW = isDualSutmSkutr(l.jenisJaringan) ? 0.36 : 0.42;
+      pendingUpratingEdges.push({ pts: offPts(lay.maskOff), stroke: "#ffffff", strokeWidthMm: lay.maskW });
+      pendingUpratingEdges.push({ pts: offPts(lay.redOff), stroke: "#dc2626", strokeWidthMm: symW, dashPatternMm: [1.6, 1.0] });
+      pendingUpratingEdges.push({ pts: offPts(lay.blueOff), stroke: "#1d4ed8", strokeWidthMm: symW, dashPatternMm: [1.6, 1.0] });
       if (!upratingLabelSpanIds.has(sp.id)) return;
 
       // Label sejajar kabel di tengah gawang tengah: "Bongkar …" di sisi merah, "Pasang …" di sisi biru
@@ -1532,16 +1536,18 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
       let angleDeg = (Math.atan2(pb.y - pa.y, pb.x - pa.x) * 180) / Math.PI;
       if (angleDeg > 90) angleDeg -= 180;
       else if (angleDeg <= -90) angleDeg += 180;
-      const redRef = offsetCartesianPolyline([pa, pb], -1);
-      const nx = redRef[0].x - pa.x;
-      const ny = redRef[0].y - pa.y;
+      // Normal satuan untuk offset positif
+      const plusRef = offsetCartesianPolyline([pa, pb], 1);
+      const nx = plusRef[0].x - pa.x;
+      const ny = plusRef[0].y - pa.y;
       const mx = (pa.x + pb.x) / 2;
       const my = (pa.y + pb.y) / 2;
-      const D = 2.5;
+      const LABEL_GAP = 1.95;
       const fontSizePt = 5.0;
-      const pushLabel = (text: string, color: string, sign: 1 | -1) => {
-        const cx = mx + nx * D * sign;
-        const cy = my + ny * D * sign;
+      const pushLabel = (text: string, color: string, pos: { base: number; dir: 1 | -1 }) => {
+        const d = pos.base + pos.dir * LABEL_GAP;
+        const cx = mx + nx * d;
+        const cy = my + ny * d;
         const w = estimateTextWidthMm(text, fontSizePt, true);
         const h = fontSizePt * 0.42;
         // kotak tabrakan sumbu-sejajar (cukup longgar untuk teks berotasi)
@@ -1554,8 +1560,8 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
         upratingLabelObbs.push({ cx, cy, cos: Math.cos(rad), sin: Math.sin(rad), hw: w / 2 + 0.4, hh: h / 2 + 0.25 });
         pendingUpratingLabels.push({ midX: cx, midY: cy, angleDeg, worldX: cx, worldY: cy, text, color, fontSizePt, box });
       };
-      pushLabel(`Bongkar ${describeUpratingKonduktorLama(hostSpec, sideJenis)}`, "#dc2626", 1);
-      pushLabel(`Pasang ${describeUpratingKonduktorBaru(hostSpec, sp)}`, "#1d4ed8", -1);
+      pushLabel(`Bongkar ${describeUpratingKonduktorLama(hostSpec, sideJenis)}`, "#dc2626", lay.redLabel);
+      pushLabel(`Pasang ${describeUpratingKonduktorBaru(hostSpec, sp)}`, "#1d4ed8", lay.blueLabel);
     });
 
     // Check if this layer shares segments with an earlier layer (Underbuild overlay tidak menggeser host)
