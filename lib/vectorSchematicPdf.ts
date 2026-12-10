@@ -986,12 +986,14 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
       const poleIsExist = (isExist || grd?.status === "Existing") && !sisipCfg;
       const poleMat = sisipCfg ? sisipCfg.material : mat;
       const poleTinggi = sisipCfg ? sisipCfg.tinggi : tinggi;
+      // "Tiang Sisipan" hanya untuk sisipan pada jalur existing; di jalur baru dihitung sebagai Tiang Rencana
+      const isSisipOnExisting = Boolean(sisipCfg) && isExist;
       const desc = poleIsExist
         ? `Tiang Existing (${poleMat})`
-        : sisipCfg
+        : isSisipOnExisting
           ? `Tiang Sisipan ${poleMat} ${poleTinggi}m`
           : `Tiang Rencana ${poleMat} ${poleTinggi}m`;
-      const key = `${poleIsExist ? "EX" : sisipCfg ? "SP" : "RN"}_${poleMat}_${poleTinggi}`;
+      const key = `${poleIsExist ? "EX" : isSisipOnExisting ? "SP" : "RN"}_${poleMat}_${poleTinggi}`;
       const prev = poleGroups.get(key);
       if (prev) prev.count += 1;
       else poleGroups.set(key, { isExisting: poleIsExist, isBaja: poleMat === "Baja", count: 1, desc });
@@ -999,8 +1001,8 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
       // Druck Schoor & Kontramast ikut menambah kebutuhan tiang baru pada legenda BOM
       const sch = l.schoors?.[idx] ?? (l.id === -1 ? input.effectiveSchoors?.[idx] : undefined);
       if (!poleIsExist && sch && (sch.jenis === "Druck" || sch.jenis === "Kontramast")) {
-        const schKey = `${sisipCfg ? "SP" : "RN"}_${poleMat}_${poleTinggi}`;
-        const schDesc = sisipCfg
+        const schKey = `${isSisipOnExisting ? "SP" : "RN"}_${poleMat}_${poleTinggi}`;
+        const schDesc = isSisipOnExisting
           ? `Tiang Sisipan ${poleMat} ${poleTinggi}m`
           : `Tiang Rencana ${poleMat} ${poleTinggi}m`;
         const schPrev = poleGroups.get(schKey);
@@ -1804,7 +1806,9 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
           bold: true,
         });
       }
-      if (sisipCfg) {
+      // Label "Sisip" hanya untuk tiang baru yang disisipkan ke jalur EXISTING;
+      // pada jalur baru tiang sisipan sama saja dengan tiang rencana
+      if (sisipCfg && isExist) {
         labelLines.push({
           text: `Sisip ${sisipCfg.tinggi}m`,
           color: "#4338ca",
