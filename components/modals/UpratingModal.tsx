@@ -5,26 +5,45 @@ import type { NetworkLayer, UpratingSpan } from "../../types/spark";
 import { calculateRabVolumes, type LayerInputData } from "../../lib/rab/rabMapper";
 import { isDualSutmSkutr } from "../../lib/computePoleData";
 import { getValidKekuatanTiang, getValidTiangCombo, getValidTinggiTiang } from "../../lib/assetStyles";
-import { describeUpratingKonduktorLama, getTrKabelUkuran, getUpratingKonduktorSizes, resolveUpratingSideJenis } from "../../lib/uprating";
+import {
+  describeUpratingKonduktorLama,
+  getTrKabelUkuran,
+  getUpratingKonduktorSizes,
+  resolveUpratingSideJenis,
+  type UpratingPathSegment,
+} from "../../lib/uprating";
+
+export interface UpratingModalSegment {
+  host: NetworkLayer;
+  startIdx: number;
+  endIdx: number;
+  /** Tiang titik sambung yang sama dengan ujung rentang sebelumnya */
+  sharedIdx?: number;
+}
 
 interface Props {
-  host: NetworkLayer;
-  initialStartIdx: number;
-  initialEndIdx: number;
+  /** Rentang yang di-uprating: 1 layer, atau beberapa layer tersambung (jalur lintas layer) */
+  segments: UpratingModalSegment[];
   /** Uprating yang sedang diedit (kosong = buat baru) */
   span?: UpratingSpan;
-  onSave: (span: UpratingSpan) => void;
+  onSave: (template: UpratingSpan, ranges: UpratingPathSegment[]) => void;
   onDelete?: (spanId: string) => void;
   onClose: () => void;
 }
 
 const formatRp = (n: number) => `Rp ${Math.round(n).toLocaleString("id-ID")}`;
 
-export default function UpratingModal({ host, initialStartIdx, initialEndIdx, span, onSave, onDelete, onClose }: Props) {
+export default function UpratingModal({ segments, span, onSave, onDelete, onClose }: Props) {
+  const host = segments[0].host;
+  const multi = segments.length > 1;
   const n = host.poles.length;
   const dual = isDualSutmSkutr(host.jenisJaringan);
-  const [startIdx, setStartIdx] = useState(Math.min(initialStartIdx, initialEndIdx));
-  const [endIdx, setEndIdx] = useState(Math.max(initialStartIdx, initialEndIdx));
+  const [startIdx, setStartIdx] = useState(Math.min(segments[0].startIdx, segments[0].endIdx));
+  const [endIdx, setEndIdx] = useState(Math.max(segments[0].startIdx, segments[0].endIdx));
+  // Rentang final per layer (1 layer: dari pilihan Tiang Awal/Akhir; lintas layer: hasil jalur tersambung)
+  const ranges: UpratingPathSegment[] = multi
+    ? segments.map((s) => ({ layerId: s.host.id, startIdx: s.startIdx, endIdx: s.endIdx, sharedIdx: s.sharedIdx }))
+    : [{ layerId: host.id, startIdx, endIdx }];
 
   const [doKonduktor, setDoKonduktor] = useState<boolean>(span ? Boolean(span.konduktor) : true);
   const [side, setSide] = useState<"TM" | "TR">(span?.konduktor?.side || "TM");
@@ -51,8 +70,10 @@ export default function UpratingModal({ host, initialStartIdx, initialEndIdx, sp
   const tinggiOptions = getValidTinggiTiang(material);
   const kekuatanOptions = getValidKekuatanTiang(material, tinggi);
 
-  const spanPoleCount = endIdx - startIdx + 1;
-  const canKonduktor = spanPoleCount >= 2;
+  // Jumlah tiang fisik (tiang titik sambung lintas layer dihitung sekali)
+  const spanPoleCount = ranges.reduce((acc, r) => acc + (r.endIdx - r.startIdx + 1), 0) - ranges.filter((r) => r.sharedIdx !== undefined).length;
+  const gawangCount = ranges.reduce((acc, r) => acc + (r.endIdx - r.startIdx), 0);
+  const canKonduktor = gawangCount >= 1;
 
   // id & waktu final dibuat saat Simpan (event handler), bukan saat render
   const draftSpan: UpratingSpan = {
@@ -73,13 +94,29 @@ export default function UpratingModal({ host, initialStartIdx, initialEndIdx, sp
   };
 
   // Pratinjau RAB khusus pekerjaan uprating ini (jaringan existing sendiri tidak menambah RAB)
-  const draftKey = JSON.stringify(draftSpan);
+  const draftKey = JSON.stringify({ draftSpan, ranges });
   const preview = useMemo(() => {
-    const sp = JSON.parse(draftKey) as UpratingSpan;
+    const { draftSpan: sp, ranges: rs } = JSON.parse(draftKey) as { draftSpan: UpratingSpan; ranges: UpratingPathSegment[] };
     if (!sp.konduktor && !sp.tiang) return null;
-    const layer = { ...host, upratingSpans: [sp] } as unknown as LayerInputData;
-    return calculateRabVolumes([layer], { includeCommissioning: false, includeTestingDocs: false });
-  }, [host, draftKey]);
+    const layers = rs
+      .map((r) => {
+        const h = segments.find((s) => s.host.id === r.layerId)?.host;
+        if (!h) return null;
+        return {
+          ...h,
+          upratingSpans: [
+            {
+              ...sp,
+              startPoleIdx: r.startIdx,
+              endPoleIdx: r.endIdx,
+              sharedPoleIdxs: r.sharedIdx !== undefined ? [r.sharedIdx] : undefined,
+            },
+          ],
+        } as unknown as LayerInputData;
+      })
+      .filter((l): l is LayerInputData => l !== null);
+    return calculateRabVolumes(layers, { includeCommissioning: false, includeTestingDocs: false });
+  }, [segments, draftKey]);
 
   const canSave = Boolean(draftSpan.konduktor || draftSpan.tiang);
 
@@ -92,7 +129,9 @@ export default function UpratingModal({ host, initialStartIdx, initialEndIdx, sp
         <div className="bg-gradient-to-r from-orange-500 to-amber-600 px-5 py-3.5 flex items-center justify-between text-white shrink-0">
           <div>
             <h3 className="font-extrabold text-sm tracking-wide">⬆ Uprating Jaringan Existing + RAB</h3>
-            <p className="text-[11px] text-white/85 truncate">{host.label} · {host.jenisJaringan}</p>
+            <p className="text-[11px] text-white/85 truncate">
+              {multi ? `Jalur ${segments.length} layer tersambung` : host.label} · {host.jenisJaringan}
+            </p>
           </div>
           <button
             type="button"
@@ -105,6 +144,19 @@ export default function UpratingModal({ host, initialStartIdx, initialEndIdx, sp
 
         <div className="p-4 flex flex-col gap-3 overflow-y-auto text-xs">
           {/* Rentang tiang */}
+          {multi ? (
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 space-y-1">
+              <p className="text-[10px] font-bold text-slate-600 uppercase tracking-wide">Jalur Uprating (lintas layer tersambung)</p>
+              {segments.map((s, i) => (
+                <div key={`${s.host.id}-${i}`} className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="font-semibold text-slate-700 truncate">{i + 1}. {s.host.label}</span>
+                  <span className="font-mono font-bold text-orange-700 flex-shrink-0">
+                    T{Math.min(s.startIdx, s.endIdx) + 1}–T{Math.max(s.startIdx, s.endIdx) + 1}
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : (
           <div className="grid grid-cols-2 gap-2">
             <div>
               <label className="text-[10px] font-bold text-slate-600 block mb-0.5">Tiang Awal</label>
@@ -139,8 +191,9 @@ export default function UpratingModal({ host, initialStartIdx, initialEndIdx, sp
               </select>
             </div>
           </div>
+          )}
           <p className="text-[10.5px] text-slate-500 -mt-1">
-            {spanPoleCount} tiang · {Math.max(0, spanPoleCount - 1)} gawang (T{startIdx + 1}–T{endIdx + 1})
+            {spanPoleCount} tiang · {gawangCount} gawang{multi ? "" : ` (T${startIdx + 1}–T${endIdx + 1})`}
           </p>
 
           {/* Uprating Konduktor */}
@@ -301,12 +354,15 @@ export default function UpratingModal({ host, initialStartIdx, initialEndIdx, sp
               disabled={!canSave}
               onClick={() => {
                 const now = Date.now();
-                onSave({
-                  ...draftSpan,
-                  id: span?.id || `upr_${now}_${Math.random().toString(36).slice(2, 7)}`,
-                  createdAt: span?.createdAt || now,
-                  updatedAt: now,
-                });
+                onSave(
+                  {
+                    ...draftSpan,
+                    id: span?.id || `upr_${now}_${Math.random().toString(36).slice(2, 7)}`,
+                    createdAt: span?.createdAt || now,
+                    updatedAt: now,
+                  },
+                  ranges
+                );
               }}
               className="flex-1 py-2.5 px-4 rounded-xl bg-gradient-to-r from-orange-500 to-amber-600 text-white font-bold text-xs shadow-md disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
             >

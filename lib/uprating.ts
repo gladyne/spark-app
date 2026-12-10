@@ -105,3 +105,111 @@ export function describeLayerKonduktor(
   }
   return { tm: `${sz} mm²` };
 }
+
+/** Konduktor baru hasil uprating untuk label, mis. "AAAC/S 150 mm²" / "NFA2X-T 95 mm²". */
+export function describeUpratingKonduktorBaru(
+  host: Pick<NetworkLayer, "jenisJaringan" | "konduktorJenis">,
+  span: UpratingSpan
+): string {
+  if (!span.konduktor) return "";
+  const sideJenis = resolveUpratingSideJenis(host.jenisJaringan, span.konduktor.side);
+  return konduktorText(sideJenis, span.konduktor.konduktorJenis || host.konduktorJenis, span.konduktor.kondukturUkuran);
+}
+
+export interface UpratingPathSegment {
+  layerId: number;
+  startIdx: number;
+  endIdx: number;
+  /** Tiang di ujung rentang ini yang sama dengan tiang ujung rentang sebelumnya (titik sambung) */
+  sharedIdx?: number;
+}
+
+/**
+ * Cari jalur tiang dari (layer A, tiang awal) ke (layer B, tiang akhir) melewati titik sambung
+ * antar-layer (junction / ujung yang berimpit). Hanya melewati jaringan EXISTING non-underbuild.
+ * Hasil: potongan rentang per layer, berurutan sesuai jalur.
+ */
+export function findUpratingPath(
+  layers: Pick<NetworkLayer, "id" | "poles" | "statusJaringan" | "underbuildHost">[],
+  junctions: { hostLayerId: number; hostPoleIdx: number; branchLayerId: number; branchPoleIdx: number }[],
+  start: { layerId: number; idx: number },
+  end: { layerId: number; idx: number },
+  isExisting: (status: string) => boolean
+): UpratingPathSegment[] | null {
+  const usable = layers.filter((l) => isExisting(l.statusJaringan) && !l.underbuildHost && l.poles.length > 0);
+  const byId = new Map(usable.map((l) => [l.id, l]));
+  if (!byId.has(start.layerId) || !byId.has(end.layerId)) return null;
+  const key = (layerId: number, idx: number) => `${layerId}:${idx}`;
+  const adj = new Map<string, { k: string; hop: boolean }[]>();
+  const link = (a: string, b: string, hop: boolean) => {
+    if (!adj.has(a)) adj.set(a, []);
+    if (!adj.has(b)) adj.set(b, []);
+    adj.get(a)!.push({ k: b, hop });
+    adj.get(b)!.push({ k: a, hop });
+  };
+  for (const l of usable) {
+    for (let i = 1; i < l.poles.length; i++) link(key(l.id, i - 1), key(l.id, i), false);
+  }
+  for (const j of junctions) {
+    if (byId.has(j.hostLayerId) && byId.has(j.branchLayerId)) {
+      link(key(j.hostLayerId, j.hostPoleIdx), key(j.branchLayerId, j.branchPoleIdx), true);
+    }
+  }
+  // Ujung layer yang berimpit (≤ 2 m) dianggap tersambung walau tanpa data junction
+  const ends = usable.flatMap((l) => [0, l.poles.length - 1].map((idx) => ({ l, idx })));
+  for (let a = 0; a < ends.length; a++) {
+    for (let b = a + 1; b < ends.length; b++) {
+      const A = ends[a];
+      const B = ends[b];
+      if (A.l.id === B.l.id) continue;
+      const pa = A.l.poles[A.idx];
+      const pb = B.l.poles[B.idx];
+      const dLat = (pa[0] - pb[0]) * 111320;
+      const dLng = (pa[1] - pb[1]) * 111320 * Math.cos((pa[0] * Math.PI) / 180);
+      if (Math.hypot(dLat, dLng) <= 2) link(key(A.l.id, A.idx), key(B.l.id, B.idx), true);
+    }
+  }
+
+  // BFS (jalur dengan jumlah langkah tiang paling sedikit)
+  const startK = key(start.layerId, start.idx);
+  const endK = key(end.layerId, end.idx);
+  const prev = new Map<string, string | null>([[startK, null]]);
+  const queue = [startK];
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    if (cur === endK) break;
+    for (const nb of adj.get(cur) || []) {
+      if (prev.has(nb.k)) continue;
+      prev.set(nb.k, cur);
+      queue.push(nb.k);
+    }
+  }
+  if (!prev.has(endK)) return null;
+  const path: { layerId: number; idx: number }[] = [];
+  for (let k: string | null = endK; k; k = prev.get(k) ?? null) {
+    const [lid, idx] = k.split(":").map(Number);
+    path.unshift({ layerId: lid, idx });
+  }
+
+  // Pecah menjadi rentang per layer
+  const segments: UpratingPathSegment[] = [];
+  for (const p of path) {
+    const last = segments[segments.length - 1];
+    if (last && last.layerId === p.layerId) {
+      last.endIdx = p.idx;
+    } else {
+      // Rentang baru setelah lompatan titik sambung: tiang pertamanya = tiang terakhir rentang sebelumnya
+      segments.push({ layerId: p.layerId, startIdx: p.idx, endIdx: p.idx, sharedIdx: last ? p.idx : undefined });
+    }
+  }
+  // Rentang 1 tiang hasil lompatan junction (tiang yang sama dengan layer sebelumnya) dibuang
+  const cleaned = segments
+    .map((s) => ({
+      layerId: s.layerId,
+      startIdx: Math.min(s.startIdx, s.endIdx),
+      endIdx: Math.max(s.startIdx, s.endIdx),
+      sharedIdx: s.sharedIdx,
+    }))
+    .filter((s, i, arr) => s.endIdx > s.startIdx || arr.length === 1);
+  return cleaned.length > 0 ? cleaned : null;
+}

@@ -112,6 +112,10 @@ export interface UpratingSpan {
     tinggi: number;
     kekuatan: number;
   };
+  /** Uprating lintas layer: rentang-rentang dari satu pekerjaan memakai groupId yang sama */
+  groupId?: string;
+  /** Tiang titik sambung yang sudah dihitung di rentang layer lain (tidak dihitung ganda) */
+  sharedPoleIdxs?: number[];
   createdAt: number;
   updatedAt: number;
 }

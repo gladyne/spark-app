@@ -47,6 +47,7 @@ import MapNotesRenderer from "./map/MapNotesRenderer";
 import MapAnnotationsLayer from "./map/MapAnnotationsLayer";
 import UpratingModal from "./modals/UpratingModal";
 import { findBranchesAtGardu, getPortalTravesLabel } from "../lib/garduPortal";
+import { findUpratingPath } from "../lib/uprating";
 import { newAnnotationId, ANNOTATION_STROKE_COLORS } from "../lib/schematic/annotations";
 
 import GarduModal from "./modals/GarduModal";
@@ -600,7 +601,12 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
   const [underbuildStartPole, setUnderbuildStartPole] = useState<{ layerId: number; poleIdx: number; label: string } | null>(null);
   // ─── Uprating Konduktor / Tiang pada jaringan existing ───
   const [upratingStartPole, setUpratingStartPole] = useState<{ layerId: number; poleIdx: number; label: string } | null>(null);
-  const [upratingModalReq, setUpratingModalReq] = useState<{ hostLayerId: number; startIdx: number; endIdx: number; spanId?: string } | null>(null);
+  const [upratingModalReq, setUpratingModalReq] = useState<{
+    segments: { hostLayerId: number; startIdx: number; endIdx: number; sharedIdx?: number }[];
+    /** Uprating yang diedit (span pertama kelompok) */
+    spanId?: string;
+    groupId?: string;
+  } | null>(null);
   const [underbuildModalReq, setUnderbuildModalReq] = useState<UnderbuildModalRequest | null>(null);
   const [underbuildNotif, setUnderbuildNotif] = useState<string | null>(null);
   const underbuildNotifTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -3085,12 +3091,34 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
       alert("Uprating hanya untuk jaringan EXISTING yang sudah digambar. Gambar jaringan existing terlebih dahulu.");
       return;
     }
-    if (!upratingStartPole || upratingStartPole.layerId !== layerId) {
+    if (!upratingStartPole) {
       setUpratingStartPole({ layerId, poleIdx, label: host.label });
       return;
     }
-    // Klik tiang akhir (klik tiang yang sama = uprating 1 tiang saja)
-    setUpratingModalReq({ hostLayerId: layerId, startIdx: upratingStartPole.poleIdx, endIdx: poleIdx });
+    if (upratingStartPole.layerId === layerId) {
+      // Klik tiang akhir di layer yang sama (klik tiang yang sama = uprating 1 tiang saja)
+      setUpratingModalReq({ segments: [{ hostLayerId: layerId, startIdx: upratingStartPole.poleIdx, endIdx: poleIdx }] });
+      setUpratingStartPole(null);
+      return;
+    }
+    // Tiang akhir di layer lain → cari jalur lewat titik sambung antar-layer existing
+    const path = findUpratingPath(
+      savedLayers,
+      junctions,
+      { layerId: upratingStartPole.layerId, idx: upratingStartPole.poleIdx },
+      { layerId, idx: poleIdx },
+      isStatusExisting
+    );
+    if (!path) {
+      alert(
+        "Tiang awal dan tiang akhir tidak tersambung melalui jaringan EXISTING.\n" +
+          "Pastikan layer-layer existing sudah tersambung (titik sambung), lalu pilih lagi."
+      );
+      return;
+    }
+    setUpratingModalReq({
+      segments: path.map(seg => ({ hostLayerId: seg.layerId, startIdx: seg.startIdx, endIdx: seg.endIdx, sharedIdx: seg.sharedIdx })),
+    });
     setUpratingStartPole(null);
   };
 
@@ -3108,17 +3136,50 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     const host = savedLayers.find(l => l.id === layerId);
     const sp = host?.upratingSpans?.find(s => s.id === spanId);
     if (!host || !sp) return;
-    setUpratingModalReq({ hostLayerId: layerId, startIdx: sp.startPoleIdx, endIdx: sp.endPoleIdx, spanId });
+    if (sp.groupId) {
+      // Uprating lintas layer: muat seluruh rentang dalam kelompok (urut sesuai jalur)
+      const groupSpans = savedLayers
+        .flatMap(l => (l.upratingSpans || []).filter(s => s.groupId === sp.groupId).map(s => ({ l, s })))
+        .sort((a, b) => Number(a.s.id.split("_").pop()) - Number(b.s.id.split("_").pop()));
+      setUpratingModalReq({
+        segments: groupSpans.map(({ l, s }) => ({
+          hostLayerId: l.id,
+          startIdx: s.startPoleIdx,
+          endIdx: s.endPoleIdx,
+          sharedIdx: s.sharedPoleIdxs?.[0],
+        })),
+        spanId: groupSpans[0]?.s.id ?? spanId,
+        groupId: sp.groupId,
+      });
+      return;
+    }
+    setUpratingModalReq({ segments: [{ hostLayerId: layerId, startIdx: sp.startPoleIdx, endIdx: sp.endPoleIdx }], spanId });
   };
 
-  const handleSaveUprating = (span: UpratingSpan) => {
+  const handleSaveUprating = (template: UpratingSpan, ranges: { layerId: number; startIdx: number; endIdx: number; sharedIdx?: number }[]) => {
     if (!upratingModalReq) return;
     const req = upratingModalReq;
     commitHistory(req.spanId ? "Edit Uprating" : "Tambah Uprating");
+    const groupId = ranges.length > 1 ? req.groupId || `uprg_${template.createdAt}_${template.id.slice(-5)}` : undefined;
+    const newSpans = ranges.map((r, i) => ({
+      layerId: r.layerId,
+      span: {
+        ...template,
+        id: groupId ? `${groupId}_${i}` : template.id,
+        groupId,
+        startPoleIdx: r.startIdx,
+        endPoleIdx: r.endIdx,
+        sharedPoleIdxs: r.sharedIdx !== undefined ? [r.sharedIdx] : undefined,
+      } as UpratingSpan,
+    }));
     setSavedLayers(prev => prev.map(l => {
-      if (l.id !== req.hostLayerId) return l;
-      const spans = (l.upratingSpans || []).filter(s => s.id !== span.id);
-      return { ...l, upratingSpans: [...spans, span] };
+      // Hapus versi lama (seluruh kelompok bila lintas layer)
+      const kept = (l.upratingSpans || []).filter(s =>
+        req.groupId ? s.groupId !== req.groupId : s.id !== req.spanId && s.id !== template.id
+      );
+      const added = newSpans.filter(ns => ns.layerId === l.id).map(ns => ns.span);
+      if (kept.length === (l.upratingSpans || []).length && added.length === 0) return l;
+      return { ...l, upratingSpans: [...kept, ...added] };
     }));
     setUpratingModalReq(null);
     setEditMode(null);
@@ -3128,9 +3189,11 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     if (!upratingModalReq) return;
     const req = upratingModalReq;
     commitHistory("Hapus Uprating");
-    setSavedLayers(prev => prev.map(l =>
-      l.id !== req.hostLayerId ? l : { ...l, upratingSpans: (l.upratingSpans || []).filter(s => s.id !== spanId) }
-    ));
+    setSavedLayers(prev => prev.map(l => {
+      const spans = l.upratingSpans || [];
+      const kept = spans.filter(s => (req.groupId ? s.groupId !== req.groupId : s.id !== spanId));
+      return kept.length === spans.length ? l : { ...l, upratingSpans: kept };
+    }));
     setUpratingModalReq(null);
   };
 
@@ -4443,7 +4506,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                           font-bold text-xs flex items-center gap-2.5 max-w-[94vw]">
             <span>
               {upratingStartPole
-                ? `⬆ Tiang #${upratingStartPole.poleIdx + 1} (${upratingStartPole.label}) dipilih — Klik TIANG AKHIR pada jaringan existing yang sama`
+                ? `⬆ Tiang #${upratingStartPole.poleIdx + 1} (${upratingStartPole.label}) dipilih — Klik TIANG AKHIR (boleh di layer existing lain yang tersambung)`
                 : "⬆ Mode Uprating — Klik TIANG AWAL pada jaringan EXISTING, lalu TIANG AKHIR"}
             </span>
             <button
@@ -5964,15 +6027,20 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
       })()}
 
       {upratingModalReq && (() => {
-        const host = savedLayers.find(l => l.id === upratingModalReq.hostLayerId);
-        if (!host) return null;
-        const editSpan = upratingModalReq.spanId ? host.upratingSpans?.find(s => s.id === upratingModalReq.spanId) : undefined;
+        const segs = upratingModalReq.segments
+          .map(s => {
+            const host = savedLayers.find(l => l.id === s.hostLayerId);
+            return host ? { host, startIdx: s.startIdx, endIdx: s.endIdx, sharedIdx: s.sharedIdx } : null;
+          })
+          .filter((s): s is NonNullable<typeof s> => s !== null);
+        if (segs.length === 0) return null;
+        const editSpan = upratingModalReq.spanId
+          ? savedLayers.flatMap(l => l.upratingSpans || []).find(s => s.id === upratingModalReq.spanId)
+          : undefined;
         return (
           <UpratingModal
-            key={`${upratingModalReq.hostLayerId}-${upratingModalReq.spanId || "new"}-${upratingModalReq.startIdx}-${upratingModalReq.endIdx}`}
-            host={host}
-            initialStartIdx={upratingModalReq.startIdx}
-            initialEndIdx={upratingModalReq.endIdx}
+            key={`${upratingModalReq.spanId || "new"}-${upratingModalReq.segments.map(s => `${s.hostLayerId}:${s.startIdx}-${s.endIdx}`).join("|")}`}
+            segments={segs}
             span={editSpan}
             onSave={handleSaveUprating}
             onDelete={handleDeleteUprating}

@@ -105,9 +105,15 @@ function buildUpratingVirtualLayers(host: LayerInputData): LayerInputData[] {
   const hostIdxs = toIdxSet(host.junctionHostIdxs);
   const dual = isDualSutmSkutr(host.jenisJaringan);
 
+  // Konstruksi tunggal hasil sambungan tipe sama (bukan cabang) ikut dipakai; override manual tetap prioritas
+  const baseOverrides: Record<number, string> = {};
+  (host.branchTapSpecs || []).forEach((t) => {
+    if (t.isMerged && t.mergedHostCode) baseOverrides[t.poleIdx] = t.mergedHostCode;
+  });
+  Object.assign(baseOverrides, host.konstruksiOverrides || {});
   const jtmOv: Record<number, string> = {};
   const jtrOv: Record<number, string> = {};
-  for (const [k, v] of Object.entries(host.konstruksiOverrides || {})) {
+  for (const [k, v] of Object.entries(baseOverrides)) {
     const parsed = parseDualKonstruksiOverride(host.jenisJaringan, v);
     if (parsed.jtmOverride) jtmOv[Number(k)] = parsed.jtmOverride;
     if (parsed.jtrOverride) jtrOv[Number(k)] = parsed.jtrOverride;
@@ -116,7 +122,7 @@ function buildUpratingVirtualLayers(host: LayerInputData): LayerInputData[] {
   const trCodes = dual ? computePoleTypes(host.poles, "SKUTR", jtrOv, suppressed, hostIdxs) : null;
   const singleCodes = dual
     ? null
-    : computePoleTypes(host.poles, host.jenisJaringan, host.konstruksiOverrides ?? {}, suppressed, hostIdxs);
+    : computePoleTypes(host.poles, host.jenisJaringan, baseOverrides, suppressed, hostIdxs);
   // Tiang ber-arde mengikuti layer asli (bukan dihitung ulang dari potongan rentang)
   const hostGrounded =
     host.poleData && host.poleData.length === n
@@ -154,7 +160,8 @@ function buildUpratingVirtualLayers(host: LayerInputData): LayerInputData[] {
       boxApps: undefined,
       boxAppCount: 0,
       branchTapSpecs: [],
-      suppressedBranchIdxs: [],
+      // Tiang titik sambung yang sudah dihitung di rentang layer lain tidak dihitung ganda
+      suppressedBranchIdxs: (span.sharedPoleIdxs || []).filter((i) => i >= lo && i <= hi).map((i) => i - lo),
       junctionHostIdxs: [],
       poleData: undefined,
       manualLengthM: undefined,

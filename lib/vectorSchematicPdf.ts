@@ -40,7 +40,13 @@ import {
 } from "./computePoleData";
 import { resolveJunctionSets } from "./networkGrouping";
 import { collectPortalHosts, findPortalHostAt, getPortalTravesLabel, PORTAL_PDF_GAP_MM } from "./garduPortal";
-import { describeUpratingKonduktor, describeUpratingTiang, findTiangUpratingAt } from "./uprating";
+import {
+  describeUpratingKonduktorBaru,
+  describeUpratingKonduktorLama,
+  describeUpratingTiang,
+  findTiangUpratingAt,
+  resolveUpratingSideJenis,
+} from "./uprating";
 import { sliceHostSpanGeometry } from "./underbuildUtils";
 import {
   arrowHeadPolygon,
@@ -176,6 +182,7 @@ export type VectorSymbolType =
   | "obstacle-road"
   | "obstacle-alley"
   | "obstacle-fence"
+  | "uprating-bongkar"
   | "uprating-konduktor"
   | "uprating-tiang";
 
@@ -1233,10 +1240,16 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
           upKondM += haversineMeters(l.poles[i - 1][0], l.poles[i - 1][1], l.poles[i][0], l.poles[i][1]);
         }
       }
-      if (sp.tiang) upTiangCnt += hi - lo + 1;
+      if (sp.tiang) {
+        const shared = (sp.sharedPoleIdxs || []).filter((i) => i >= lo && i <= hi).length;
+        upTiangCnt += hi - lo + 1 - shared;
+      }
     });
   });
-  if (upKondM > 0) legendRows.push({ simbolType: "uprating-konduktor", uraian: "Uprating Konduktor", vol: String(Math.round(upKondM)), sat: "M" });
+  if (upKondM > 0) {
+    legendRows.push({ simbolType: "uprating-bongkar", uraian: "Bongkar Konduktor Lama", vol: String(Math.round(upKondM)), sat: "M" });
+    legendRows.push({ simbolType: "uprating-konduktor", uraian: "Pasang Konduktor Baru (Uprating)", vol: String(Math.round(upKondM)), sat: "M" });
+  }
   if (upTiangCnt > 0) legendRows.push({ simbolType: "uprating-tiang", uraian: "Uprating Tiang", vol: String(upTiangCnt), sat: "BTG" });
   const mapFenceCnt = (input.mapAnnotations || []).filter((a) => a.kind === "fence").length;
   if (mapFenceCnt > 0) legendRows.push({ simbolType: "obstacle-fence", uraian: "Pagar", vol: String(mapFenceCnt), sat: "JLR" });
@@ -1446,6 +1459,29 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
   const layerIdSet = new Set(input.layers.map((ly) => ly.id));
   const pdfUbSideCursor = new Map<string, number>();
   const pdfPortalHosts = collectPortalHosts(input.layers);
+  // Simbol uprating konduktor (digambar setelah semua garis) + label sejajar kabel
+  const pendingUpratingEdges: VectorEdgeStroke[] = [];
+  const pendingUpratingLabels: VectorSpanLabel[] = [];
+  // Kotak berotasi (searah kabel) label uprating: dipakai label jarak agar tidak menumpuk
+  const upratingLabelObbs: { cx: number; cy: number; cos: number; sin: number; hw: number; hh: number }[] = [];
+  const upratingLabelAabbs = new Set<RectBox>();
+  const upratingLabelSpanIds = new Set<string>();
+  {
+    const bestByGroup = new Map<string, { id: string; len: number }>();
+    input.layers.forEach((ly) =>
+      (ly.upratingSpans || []).forEach((sp) => {
+        if (!sp.konduktor) return;
+        const len = Math.abs(sp.endPoleIdx - sp.startPoleIdx);
+        if (!sp.groupId) {
+          upratingLabelSpanIds.add(sp.id);
+          return;
+        }
+        const cur = bestByGroup.get(sp.groupId);
+        if (!cur || len > cur.len) bestByGroup.set(sp.groupId, { id: sp.id, len });
+      })
+    );
+    bestByGroup.forEach((v) => upratingLabelSpanIds.add(v.id));
+  }
 
   input.layers.forEach((l) => {
     const lineCoords = l.line && l.line.length >= 2 ? l.line : l.poles;
@@ -1472,7 +1508,8 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
       if (l.garduTiang2.end) pts[pts.length - 1] = shiftToPole2(lineCoords[lineCoords.length - 1], pts[pts.length - 1]);
     }
 
-    // Uprating konduktor: pita oranye di bawah garis existing + label pekerjaan
+    // Uprating konduktor: merah putus-putus = bongkar konduktor lama, biru putus-putus = pasang baru.
+    // Digambar setelah semua garis jaringan (menutup garis existing pada ruas tersebut).
     (l.upratingSpans || []).forEach((sp) => {
       if (!sp.konduktor) return;
       const lo = Math.max(0, Math.min(sp.startPoleIdx, sp.endPoleIdx));
@@ -1480,36 +1517,45 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
       if (hi <= lo) return;
       const seg = sliceHostSpanGeometry(l.poles, lineCoords, lo, hi).line.map((p) => project(p[0], p[1]));
       if (seg.length < 2) return;
-      edges.push({ pts: seg, stroke: "#fdba74", strokeWidthMm: 1.7 });
-      const txt = describeUpratingKonduktor(
-        { jenisJaringan: l.jenisJaringan, konduktorJenis: l.kondukturJenis, kondukturUkuran: l.kondukturUkuran },
-        sp
-      ).replace("→", "->");
-      // Label di tengah gawang (bukan tepat di tiang), digeser tegak lurus garis ke sisi atas
+      const OFF = 0.55;
+      pendingUpratingEdges.push({ pts: seg, stroke: "#ffffff", strokeWidthMm: 2.0 });
+      pendingUpratingEdges.push({ pts: offsetCartesianPolyline(seg, -OFF), stroke: "#dc2626", strokeWidthMm: 0.42, dashPatternMm: [1.6, 1.0] });
+      pendingUpratingEdges.push({ pts: offsetCartesianPolyline(seg, OFF), stroke: "#1d4ed8", strokeWidthMm: 0.42, dashPatternMm: [1.6, 1.0] });
+      if (!upratingLabelSpanIds.has(sp.id)) return;
+
+      // Label sejajar kabel di tengah gawang tengah: "Bongkar …" di sisi merah, "Pasang …" di sisi biru
+      const hostSpec = { jenisJaringan: l.jenisJaringan, konduktorJenis: l.kondukturJenis, kondukturUkuran: l.kondukturUkuran, kondukturUkuranTr: l.kondukturUkuranTr };
+      const sideJenis = resolveUpratingSideJenis(l.jenisJaringan, sp.konduktor.side);
       const g = lo + Math.floor((hi - lo - 1) / 2);
       const pa = project(l.poles[g][0], l.poles[g][1]);
       const pb = project(l.poles[g + 1][0], l.poles[g + 1][1]);
-      const segLen = Math.hypot(pb.x - pa.x, pb.y - pa.y) || 1;
-      let nx = -(pb.y - pa.y) / segLen;
-      let ny = (pb.x - pa.x) / segLen;
-      if (ny > 0) { nx = -nx; ny = -ny; }
-      const tw = estimateTextWidthMm(txt, 5.0, true) + 3.4;
-      const lx = (pa.x + pb.x) / 2 + nx * 3.2;
-      const ly = (pa.y + pb.y) / 2 + ny * 3.2;
-      placedBoxes.push({ x1: lx - tw / 2, y1: ly - 1.6, x2: lx + tw / 2, y2: ly + 1.6 });
-      annotations.push({
-        kind: "note",
-        x: lx,
-        y: ly,
-        w: tw,
-        h: 3,
-        stroke: "#c2410c",
-        strokeWidthMm: 0.2,
-        fill: "none",
-        textLines: [txt],
-        fontSizePt: 5.0,
-        textColor: "#c2410c",
-      });
+      let angleDeg = (Math.atan2(pb.y - pa.y, pb.x - pa.x) * 180) / Math.PI;
+      if (angleDeg > 90) angleDeg -= 180;
+      else if (angleDeg <= -90) angleDeg += 180;
+      const redRef = offsetCartesianPolyline([pa, pb], -1);
+      const nx = redRef[0].x - pa.x;
+      const ny = redRef[0].y - pa.y;
+      const mx = (pa.x + pb.x) / 2;
+      const my = (pa.y + pb.y) / 2;
+      const D = 2.5;
+      const fontSizePt = 5.0;
+      const pushLabel = (text: string, color: string, sign: 1 | -1) => {
+        const cx = mx + nx * D * sign;
+        const cy = my + ny * D * sign;
+        const w = estimateTextWidthMm(text, fontSizePt, true);
+        const h = fontSizePt * 0.42;
+        // kotak tabrakan sumbu-sejajar (cukup longgar untuk teks berotasi)
+        const rad = (angleDeg * Math.PI) / 180;
+        const hw = (Math.abs(Math.cos(rad)) * w + Math.abs(Math.sin(rad)) * h) / 2;
+        const hh = (Math.abs(Math.sin(rad)) * w + Math.abs(Math.cos(rad)) * h) / 2;
+        const box: RectBox = { x1: cx - hw, y1: cy - hh, x2: cx + hw, y2: cy + hh };
+        placedBoxes.push(box);
+        upratingLabelAabbs.add(box);
+        upratingLabelObbs.push({ cx, cy, cos: Math.cos(rad), sin: Math.sin(rad), hw: w / 2 + 0.4, hh: h / 2 + 0.25 });
+        pendingUpratingLabels.push({ midX: cx, midY: cy, angleDeg, worldX: cx, worldY: cy, text, color, fontSizePt, box });
+      };
+      pushLabel(`Bongkar ${describeUpratingKonduktorLama(hostSpec, sideJenis)}`, "#dc2626", 1);
+      pushLabel(`Pasang ${describeUpratingKonduktorBaru(hostSpec, sp)}`, "#1d4ed8", -1);
     });
 
     // Check if this layer shares segments with an earlier layer (Underbuild overlay tidak menggeser host)
@@ -2025,8 +2071,10 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
     });
   });
 
+  edges.push(...pendingUpratingEdges);
+
   // ── Place Span Distance Labels ──
-  const spanLabels: VectorSpanLabel[] = [];
+  const spanLabels: VectorSpanLabel[] = [...pendingUpratingLabels];
   for (const seg of spanCandidates) {
     const segLenMm = Math.hypot(seg.x2 - seg.x1, seg.y2 - seg.y1);
     if (segLenMm < 4.5) continue; // too tight on paper to fit text cleanly without clutter
@@ -2050,7 +2098,10 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
     const ny = -Math.cos(rad);
     const offsetDist = 2.3;
 
-    const candOffsets = [offsetDist, -offsetDist];
+    // Bila posisi dekat garis terpakai (mis. label uprating), coba lebih jauh dari garis
+    const candOffsets = [offsetDist, -offsetDist, offsetDist + 3.1, -(offsetDist + 3.1)];
+    // Bila tengah gawang terpakai, coba juga posisi ¼ dan ¾ gawang
+    const candAlong = [0.5, 0.27, 0.73].map((t) => ({ x: seg.x1 + dx * t, y: seg.y1 + dy * t }));
     let chosenX = midX + nx * offsetDist;
     let chosenY = midY + ny * offsetDist;
     let chosenBox: RectBox = {
@@ -2060,9 +2111,9 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
       y2: chosenY + hMm / 2,
     };
 
-    for (const off of candOffsets) {
-      const cx = midX + nx * off;
-      const cy = midY + ny * off;
+    placeLoop: for (const along of candAlong) for (const off of candOffsets) {
+      const cx = along.x + nx * off;
+      const cy = along.y + ny * off;
       const box: RectBox = {
         x1: cx - wMm / 2 - 0.5,
         y1: cy - hMm / 2 - 0.3,
@@ -2075,13 +2126,21 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
         box.x1 < drawArea.x + 1 ||
         box.x2 > drawArea.x + drawArea.w - 1;
       const hitsPole = poleCircles.some((p) => boxIntersectsCircle(box, p.x, p.y, p.r + 0.4));
-      const hitsPlaced = placedBoxes.some((pb) => boxesOverlap(box, pb, 0.4));
+      const hitsPlaced = placedBoxes.some((pb) => !upratingLabelAabbs.has(pb) && boxesOverlap(box, pb, 0.4));
+      // Label uprating: uji dalam bingkai berotasi searah kabel (lebih presisi dari kotak sumbu-sejajar)
+      const hitsUprating = upratingLabelObbs.some((o) => {
+        const ddx = cx - o.cx;
+        const ddy = cy - o.cy;
+        const along = ddx * o.cos + ddy * o.sin;
+        const perp = -ddx * o.sin + ddy * o.cos;
+        return Math.abs(along) < o.hw + wMm / 2 && Math.abs(perp) < o.hh + hMm / 2;
+      });
 
-      if (!outOfBounds && !hitsPole && !hitsPlaced) {
+      if (!outOfBounds && !hitsPole && !hitsPlaced && !hitsUprating) {
         chosenX = cx;
         chosenY = cy;
         chosenBox = box;
-        break;
+        break placeLoop;
       }
     }
 
@@ -3633,13 +3692,14 @@ function drawLegendSymbolPdf(
       pdf.setLineWidth(0.18);
       pdf.rect(cx - 4.2, cy - 0.55, 8.4, 1.1, "FD");
       break;
+    case "uprating-bongkar":
     case "uprating-konduktor":
-      pdf.setDrawColor(253, 186, 116);
-      pdf.setLineWidth(1.6);
+      if (row.simbolType === "uprating-bongkar") pdf.setDrawColor(220, 38, 38);
+      else pdf.setDrawColor(29, 78, 216);
+      pdf.setLineWidth(0.5);
+      pdf.setLineDashPattern([1.4, 0.9], 0);
       pdf.line(cx - 4.0, cy, cx + 4.0, cy);
-      pdf.setDrawColor(17, 24, 39);
-      pdf.setLineWidth(0.35);
-      pdf.line(cx - 4.0, cy, cx + 4.0, cy);
+      pdf.setLineDashPattern([], 0);
       break;
     case "uprating-tiang":
       pdf.setFillColor(255, 255, 255);
@@ -4782,11 +4842,10 @@ function legendSymbolToSvg(
       ].join("");
     case "obstacle-alley":
       return `<rect x="${x - 4.2}" y="${y - 0.55}" width="8.4" height="1.1" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="0.18" />`;
+    case "uprating-bongkar":
+      return `<line x1="${x - 4.0}" y1="${y}" x2="${x + 4.0}" y2="${y}" stroke="#dc2626" stroke-width="0.5" stroke-dasharray="1.4 0.9" />`;
     case "uprating-konduktor":
-      return [
-        `<line x1="${x - 4.0}" y1="${y}" x2="${x + 4.0}" y2="${y}" stroke="#fdba74" stroke-width="1.6" />`,
-        `<line x1="${x - 4.0}" y1="${y}" x2="${x + 4.0}" y2="${y}" stroke="#111827" stroke-width="0.35" />`,
-      ].join("");
+      return `<line x1="${x - 4.0}" y1="${y}" x2="${x + 4.0}" y2="${y}" stroke="#1d4ed8" stroke-width="0.5" stroke-dasharray="1.4 0.9" />`;
     case "uprating-tiang":
       return [
         `<circle cx="${x}" cy="${y}" r="1.2" fill="#ffffff" stroke="#c2410c" stroke-width="0.45" />`,

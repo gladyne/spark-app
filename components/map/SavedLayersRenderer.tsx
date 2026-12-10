@@ -1,8 +1,16 @@
 "use client";
 import { Fragment, useState, useEffect, useRef, useCallback } from "react";
-import { Marker, Popup, Polyline, Tooltip, useMap } from "react-leaflet";
+import { Marker, Popup, Polyline, useMap } from "react-leaflet";
 import { sliceHostSpanGeometry } from "../../lib/underbuildUtils";
-import { describeLayerKonduktor, describeUpratingKonduktor, describeUpratingTiang, findTiangUpratingAt } from "../../lib/uprating";
+import {
+  describeLayerKonduktor,
+  describeUpratingKonduktor,
+  describeUpratingKonduktorBaru,
+  describeUpratingKonduktorLama,
+  describeUpratingTiang,
+  findTiangUpratingAt,
+  resolveUpratingSideJenis,
+} from "../../lib/uprating";
 import L from "leaflet";
 import * as turf from "@turf/turf";
 import type { NetworkLayer, Connection, ConnectFirstState, JunctionInfo, DragSource, DragTarget, GarduConfig, StandaloneBoxApp } from "../../types/spark";
@@ -153,6 +161,25 @@ export default function SavedLayersRenderer({
     },
     [map, mapZoom]
   );
+
+  // ─── Uprating konduktor: label cukup sekali per pekerjaan (lintas layer → ruas terpanjang) ───
+  const upratingLabelSpanIds = new Set<string>();
+  {
+    const bestByGroup = new Map<string, { id: string; len: number }>();
+    savedLayers.forEach((l) =>
+      (l.upratingSpans || []).forEach((sp) => {
+        if (!sp.konduktor) return;
+        const len = Math.abs(sp.endPoleIdx - sp.startPoleIdx);
+        if (!sp.groupId) {
+          upratingLabelSpanIds.add(sp.id);
+          return;
+        }
+        const cur = bestByGroup.get(sp.groupId);
+        if (!cur || len > cur.len) bestByGroup.set(sp.groupId, { id: sp.id, len });
+      })
+    );
+    bestByGroup.forEach((v) => upratingLabelSpanIds.add(v.id));
+  }
 
   // ─── Gardu Portal: cabang yang memilih "Tiang 2" digambar keluar dari tiang ke-2 portal ───
   const portalHosts = collectPortalHosts(savedLayers);
@@ -617,18 +644,60 @@ export default function SavedLayersRenderer({
               const hi = Math.min(layer.poles.length - 1, Math.max(sp.startPoleIdx, sp.endPoleIdx));
               if (hi <= lo) return null;
               const geom = sliceHostSpanGeometry(layer.poles, layer.line.length >= 2 ? layer.line : layer.poles, lo, hi);
+              // Simbol uprating: merah putus-putus = bongkar konduktor lama, biru putus-putus = pasang konduktor baru
+              const OFF_PX = 4.5;
+              const redLine = offsetLatLngLineByPx(geom.line, -OFF_PX);
+              const blueLine = offsetLatLngLineByPx(geom.line, OFF_PX);
+              let labelEls: React.ReactNode = null;
+              if (upratingLabelSpanIds.has(sp.id)) {
+                // Label di tengah gawang tengah, diputar searah kabel, di sisi garisnya masing-masing
+                const g = lo + Math.floor((hi - lo - 1) / 2);
+                const a = map.project(L.latLng(layer.poles[g][0], layer.poles[g][1]), mapZoom);
+                const b = map.project(L.latLng(layer.poles[g + 1][0], layer.poles[g + 1][1]), mapZoom);
+                let deg = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
+                if (deg > 90) deg -= 180;
+                if (deg <= -90) deg += 180;
+                const redSeg = offsetCartesianPolyline([{ x: a.x, y: a.y }, { x: b.x, y: b.y }], -OFF_PX);
+                const nx = (redSeg[0].x - a.x) / OFF_PX;
+                const ny = (redSeg[0].y - a.y) / OFF_PX;
+                const mx = (a.x + b.x) / 2;
+                const my = (a.y + b.y) / 2;
+                const D = 16;
+                const redPos = map.unproject(L.point(mx + nx * D, my + ny * D), mapZoom);
+                const bluePos = map.unproject(L.point(mx - nx * D, my - ny * D), mapZoom);
+                const sideJenis = resolveUpratingSideJenis(layer.jenisJaringan, sp.konduktor?.side);
+                const mkLabel = (text: string, color: string) =>
+                  L.divIcon({
+                    className: "spark-upr-lbl",
+                    html: `<div style="position:absolute;left:0;top:0;transform:translate(-50%,-50%) rotate(${deg.toFixed(1)}deg);white-space:nowrap;font-size:10.5px;font-weight:800;letter-spacing:0.01em;color:${color};text-shadow:0 0 2px #fff,0 0 2px #fff,0 0 3px #fff,0 0 4px #fff;pointer-events:none;">${text}</div>`,
+                    iconSize: [0, 0],
+                    iconAnchor: [0, 0],
+                  });
+                labelEls = (
+                  <>
+                    <Marker
+                      position={[redPos.lat, redPos.lng]}
+                      icon={mkLabel(`Bongkar ${describeUpratingKonduktorLama(layer, sideJenis)}`, "#dc2626")}
+                      interactive={false}
+                      keyboard={false}
+                    />
+                    <Marker
+                      position={[bluePos.lat, bluePos.lng]}
+                      icon={mkLabel(`Pasang ${describeUpratingKonduktorBaru(layer, sp)}`, "#1d4ed8")}
+                      interactive={false}
+                      keyboard={false}
+                    />
+                  </>
+                );
+              }
               return (
-                <Polyline
-                  key={`upr-${layer.id}-${sp.id}`}
-                  positions={geom.line}
-                  pathOptions={{ color: "#f97316", weight: 9, opacity: 0.45, lineCap: "round" }}
-                >
-                  <Tooltip permanent direction="center" className="spark-upr-label" opacity={0.95}>
-                    <span style={{ fontWeight: 800, color: "#c2410c", fontSize: 10.5 }}>
-                      ⬆ {describeUpratingKonduktor(layer, sp)}
-                    </span>
-                  </Tooltip>
-                </Polyline>
+                <Fragment key={`upr-${layer.id}-${sp.id}`}>
+                  {/* Tutup garis existing pada ruas uprating */}
+                  <Polyline positions={geom.line} pathOptions={{ color: "#ffffff", weight: 15, opacity: 0.85, lineCap: "butt", interactive: false }} />
+                  <Polyline positions={redLine} pathOptions={{ color: "#dc2626", weight: 3.5, dashArray: "10 7", lineCap: "round", interactive: false }} />
+                  <Polyline positions={blueLine} pathOptions={{ color: "#1d4ed8", weight: 3.5, dashArray: "10 7", lineCap: "round", interactive: false }} />
+                  {labelEls}
+                </Fragment>
               );
             })}
 
