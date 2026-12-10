@@ -229,6 +229,22 @@ export interface RehabInletRabConfig {
   garduName?: string;
 }
 
+/** Simbol pendukung gaya Draw.io di Mode Peta (koordinat lat/lng). */
+export type MapAnnotationKind = "line" | "arrow" | "double-arrow" | "rect" | "ellipse" | "fence";
+
+export interface MapAnnotation {
+  id: string;
+  kind: MapAnnotationKind;
+  /** line/arrow/fence: titik-titik jalur. rect/ellipse: 2 titik sudut berlawanan. */
+  points: [number, number][];
+  color: string;
+  weight: number;
+  dashed?: boolean;
+  label?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface MapNote {
   id: string;
   lat: number;

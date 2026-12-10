@@ -11,6 +11,7 @@ import {
   type ExportDpiQuality,
 } from "../../../lib/exportSurveySheet";
 import {
+  buildSchematicA4PreviewPages,
   exportSchematicVectorA4Pdf,
   exportSchematicVectorA4Png,
 } from "../../../lib/exportSchematicPdf";
@@ -50,6 +51,8 @@ export default function SurveyExportModal({
 
   // Navigasi pratinjau halaman: 1, 2, ... N atau "documentation"
   const [previewPage, setPreviewPage] = useState<number | "documentation">(1);
+  // Navigasi pratinjau A4: 1 = gambar skematik, 2.. = lampiran List Material
+  const [a4PreviewPage, setA4PreviewPage] = useState<number>(1);
 
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [isExportingPng, setIsExportingPng] = useState(false);
@@ -69,6 +72,19 @@ export default function SurveyExportModal({
       manualPageFrames: surveyData?.manualPageFrames,
     });
   }, [schematic, orientation, scaleMode, customScale, surveyData?.manualPageFrames]);
+
+  // Semua halaman export A4 (SVG identik dengan PDF): hal. 1 gambar + hal. 2.. List Material
+  const a4Pages = useMemo(() => {
+    if (!open || exportFormat !== "a4-schematic") return [] as string[];
+    try {
+      return buildSchematicA4PreviewPages(schematic, surveyData);
+    } catch (err) {
+      console.error("Gagal membuat pratinjau A4:", err);
+      return [] as string[];
+    }
+  }, [open, exportFormat, schematic, surveyData]);
+  const a4TotalPages = Math.max(1, a4Pages.length);
+  const a4ActivePage = Math.min(a4PreviewPage, a4TotalPages);
 
   // Preview scale and dimensions
   const isLandscape = orientation === "landscape";
@@ -182,9 +198,9 @@ export default function SurveyExportModal({
   const handleExportPng = async () => {
     if (exportFormat === "a4-schematic") {
       setIsExportingPng(true);
-      setExportProgressText("Membuat PNG Skematik A4 (300 DPI)...");
+      setExportProgressText(`Membuat PNG Skematik A4 Hal. ${a4ActivePage} (300 DPI)...`);
       try {
-        await exportSchematicVectorA4Png(schematic, surveyData);
+        await exportSchematicVectorA4Png(schematic, surveyData, undefined, a4ActivePage);
       } catch (err: any) {
         console.error("Gagal export PNG Skematik A4:", err);
         alert("Gagal membuat PNG Skematik A4: " + String(err?.message || err));
@@ -589,7 +605,7 @@ export default function SurveyExportModal({
                   <span className="text-slate-400">Ukuran / Halaman:</span>
                   <span className="font-bold text-cyan-400">
                     {exportFormat === "a4-schematic"
-                      ? "A4 Landscape (1 Lembar)"
+                      ? `A4 Landscape (${a4TotalPages} Lembar)`
                       : `${totalDisplayPages} Halaman A2`}
                   </span>
                 </div>
@@ -615,7 +631,7 @@ export default function SurveyExportModal({
                   {isExportingPdf
                     ? exportProgressText || "Merender PDF..."
                     : exportFormat === "a4-schematic"
-                    ? "Unduh PDF Skematik (A4 Vektor)"
+                    ? `Unduh PDF Skematik (A4 Vektor${a4TotalPages > 1 ? `, ${a4TotalPages} Hal.` : ""})`
                     : `Unduh PDF A2 (${totalDisplayPages} Halaman)`}
                 </span>
               </button>
@@ -631,7 +647,7 @@ export default function SurveyExportModal({
                   {isExportingPng
                     ? exportProgressText || "Merender PNG..."
                     : exportFormat === "a4-schematic"
-                    ? "Unduh Gambar PNG (300 DPI)"
+                    ? `Unduh Gambar PNG Hal. ${a4ActivePage} (300 DPI)`
                     : pagination.totalPages > 1
                     ? `Unduh ZIP Gambar PNG (${totalDrawingPages} Lembar)`
                     : "Unduh Gambar PNG"}
@@ -643,11 +659,57 @@ export default function SurveyExportModal({
           {/* ─── Area Pratinjau Terpusat (Kanan) ─── */}
           <div className="flex-1 bg-slate-950 flex flex-col overflow-hidden relative">
             {exportFormat === "a4-schematic" ? (
-              <div className="flex-1 overflow-auto p-6 flex items-center justify-center bg-slate-950">
-                <div className="w-full max-w-[980px]">
-                  <SchematicA4Preview schematic={schematic} surveyData={surveyData} />
+              <>
+                {/* Navigasi halaman A4: Hal. 1 gambar skematik, Hal. 2.. lampiran List Material */}
+                <div className="px-4 py-2 border-b border-slate-800 bg-slate-900/90 flex items-center gap-1.5 flex-wrap">
+                  <button
+                    onClick={() => setA4PreviewPage(Math.max(1, a4ActivePage - 1))}
+                    disabled={a4ActivePage <= 1}
+                    className="px-2 py-1 bg-slate-800 hover:bg-slate-700 disabled:opacity-30 text-white rounded-lg text-xs font-bold transition cursor-pointer border border-slate-700"
+                    title="Halaman Sebelumnya"
+                  >
+                    ◀
+                  </button>
+                  {Array.from({ length: a4TotalPages }, (_, i) => i + 1).map((pg) => (
+                    <button
+                      key={pg}
+                      id={`btn-a4-page-pill-${pg}`}
+                      onClick={() => setA4PreviewPage(pg)}
+                      className={`px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
+                        a4ActivePage === pg
+                          ? "bg-blue-600 text-white shadow-sm ring-1 ring-blue-400"
+                          : "text-slate-300 hover:text-white bg-slate-800/80 border border-slate-700"
+                      }`}
+                    >
+                      Hal. {pg}
+                      <span className="hidden sm:inline font-medium opacity-80"> {pg === 1 ? "(Gambar)" : "(List Material)"}</span>
+                    </button>
+                  ))}
+                  <button
+                    onClick={() => setA4PreviewPage(Math.min(a4TotalPages, a4ActivePage + 1))}
+                    disabled={a4ActivePage >= a4TotalPages}
+                    className="px-2 py-1 bg-slate-800 hover:bg-slate-700 disabled:opacity-30 text-white rounded-lg text-xs font-bold transition cursor-pointer border border-slate-700"
+                    title="Halaman Berikutnya"
+                  >
+                    ▶
+                  </button>
+                  <span className="text-xs text-slate-400 font-medium ml-2">
+                    Menampilkan: <strong className="text-white">Halaman {a4ActivePage} dari {a4TotalPages}</strong>
+                  </span>
                 </div>
-              </div>
+                <div className="flex-1 overflow-auto p-6 flex items-center justify-center bg-slate-950">
+                  <div className="w-full max-w-[980px]">
+                    {a4Pages[a4ActivePage - 1] ? (
+                      <SchematicA4Preview
+                        svgString={a4Pages[a4ActivePage - 1]}
+                        pageLabel={`Halaman ${a4ActivePage} dari ${a4TotalPages}`}
+                      />
+                    ) : (
+                      <div className="text-slate-400 text-sm text-center">Pratinjau tidak tersedia.</div>
+                    )}
+                  </div>
+                </div>
+              </>
             ) : (
               <>
             {/* Top Toolbar Pratinjau: Navigasi Paginasi & Kontrol Zoom */}

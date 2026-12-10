@@ -1,36 +1,24 @@
 "use client";
 
 import React, { useMemo } from "react";
-import type { SchematicData, SurveyFormData } from "../../../types/schematic";
-import {
-  buildSceneFromSchematicData,
-  renderVectorSceneToSvgString,
-  type VectorKopMeta,
-} from "../../../lib/vectorSchematicPdf";
 
 interface SchematicA4PreviewProps {
-  schematic: SchematicData;
-  surveyData?: SurveyFormData;
-  kopOverrides?: Partial<VectorKopMeta>;
+  /** String SVG satu halaman A4 (hasil buildSchematicA4PreviewPages). */
+  svgString: string;
+  pageLabel?: string;
   className?: string;
 }
 
 /**
  * Preview Skematik Vektor A4 Landscape Standar PLN.
- * Menggambar Kop, Tabel Simbol/Uraian/Vol/Sat, jalur tiang & belokan, ukuran gawang,
- * serta kode konstruksi dengan layout identik 1:1 terhadap hasil export PDF/PNG.
+ * Halaman 1 = gambar skematik + Kop; halaman 2 dst = lampiran List Material,
+ * dirender dari kode vektor yang sama dengan hasil export PDF/PNG (identik 1:1).
  */
-export default function SchematicA4Preview({
-  schematic,
-  surveyData,
-  kopOverrides,
-  className = "",
-}: SchematicA4PreviewProps) {
-  const svgDataUri = useMemo(() => {
-    const scene = buildSceneFromSchematicData(schematic, surveyData, kopOverrides);
-    const svgString = renderVectorSceneToSvgString(scene);
-    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgString)}`;
-  }, [schematic, surveyData, kopOverrides]);
+export default function SchematicA4Preview({ svgString, pageLabel, className = "" }: SchematicA4PreviewProps) {
+  const svgDataUri = useMemo(
+    () => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgString)}`,
+    [svgString]
+  );
 
   return (
     <div
@@ -39,7 +27,7 @@ export default function SchematicA4Preview({
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         src={svgDataUri}
-        alt="Preview Skematik Vektor A4 Standar PLN"
+        alt={pageLabel ? `Preview Skematik A4 — ${pageLabel}` : "Preview Skematik Vektor A4 Standar PLN"}
         className="w-full h-full object-contain block"
       />
     </div>

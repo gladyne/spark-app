@@ -2,9 +2,11 @@ import type { SchematicData, SurveyFormData } from "../types/schematic";
 import {
   buildSceneFromSchematicData,
   exportVectorSceneToPdf,
-  exportVectorSceneToPng,
+  exportSvgStringToPng,
+  renderVectorA4PagesToSvgStrings,
   type VectorKopMeta,
 } from "./vectorSchematicPdf";
+import type { RabSummary } from "./rab/types";
 import { calculateRabVolumes } from "./rab/rabMapper";
 import { convertSchematicToRabLayers } from "./rab/schematicAdapter";
 import html2canvas from "html2canvas";
@@ -82,14 +84,32 @@ function buildA4ExportFilename(
  * Ekspor skematik A4 Landscape murni berbasis vektor PDF (standar PLN).
  * Menggambar persis sesuai posisi/belokan di kanvas skematik tanpa kehilangan resolusi.
  */
+/** Ringkasan RAB dari skematik (sumber lampiran List Material halaman 2 dst). */
+export function computeSchematicRabSummary(schematic: SchematicData): RabSummary | undefined {
+  const rabLayers = convertSchematicToRabLayers(schematic);
+  return rabLayers.length > 0 ? calculateRabVolumes(rabLayers) : undefined;
+}
+
+/**
+ * Semua halaman export A4 sebagai SVG (identik dengan isi PDF):
+ * [0] = gambar skematik + Kop, [1..] = lampiran List Material.
+ */
+export function buildSchematicA4PreviewPages(
+  schematic: SchematicData,
+  surveyData?: SurveyFormData,
+  kopOverrides?: Partial<VectorKopMeta>
+): string[] {
+  const scene = buildSceneFromSchematicData(schematic, surveyData, kopOverrides);
+  return renderVectorA4PagesToSvgStrings(scene, computeSchematicRabSummary(schematic));
+}
+
 export async function exportSchematicVectorA4Pdf(
   schematic: SchematicData,
   surveyData?: SurveyFormData,
   kopOverrides?: Partial<VectorKopMeta>
 ): Promise<void> {
   const scene = buildSceneFromSchematicData(schematic, surveyData, kopOverrides);
-  const rabLayers = convertSchematicToRabLayers(schematic);
-  const rabSummary = rabLayers.length > 0 ? calculateRabVolumes(rabLayers) : undefined;
+  const rabSummary = computeSchematicRabSummary(schematic);
   await exportVectorSceneToPdf(
     scene,
     buildA4ExportFilename(schematic, surveyData, "pdf"),
@@ -104,8 +124,12 @@ export async function exportSchematicVectorA4Pdf(
 export async function exportSchematicVectorA4Png(
   schematic: SchematicData,
   surveyData?: SurveyFormData,
-  kopOverrides?: Partial<VectorKopMeta>
+  kopOverrides?: Partial<VectorKopMeta>,
+  pageNumber = 1
 ): Promise<void> {
-  const scene = buildSceneFromSchematicData(schematic, surveyData, kopOverrides);
-  await exportVectorSceneToPng(scene, buildA4ExportFilename(schematic, surveyData, "png"));
+  const pages = buildSchematicA4PreviewPages(schematic, surveyData, kopOverrides);
+  const idx = Math.min(Math.max(1, pageNumber), pages.length) - 1;
+  const base = buildA4ExportFilename(schematic, surveyData, "png");
+  const filename = pages.length > 1 ? base.replace(/\.png$/, `_hal${idx + 1}.png`) : base;
+  await exportSvgStringToPng(pages[idx], filename);
 }

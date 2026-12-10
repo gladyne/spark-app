@@ -4,6 +4,7 @@ import type {
   Connection,
   GarduConfig,
   JunctionInfo,
+  MapAnnotation,
   MapNote,
   PoleData,
   SchoorConfig,
@@ -65,6 +66,7 @@ export interface ExportPdfOptions {
   kopOverrides?: Partial<VectorKopMeta>;
   roads?: GeoRoadSegment[];
   mapNotes?: MapNote[];
+  mapAnnotations?: MapAnnotation[];
   standaloneBoxApps?: StandaloneBoxApp[];
   rabSummary?: RabSummary;
 }
@@ -100,6 +102,7 @@ export async function exportToPdf(opts: ExportPdfOptions): Promise<void> {
     kopOverrides: opts.kopOverrides,
     roads,
     mapNotes: opts.mapNotes,
+    mapAnnotations: opts.mapAnnotations,
     standaloneBoxApps: opts.standaloneBoxApps,
   });
 

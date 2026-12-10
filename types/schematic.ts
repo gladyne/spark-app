@@ -107,7 +107,10 @@ export interface SchematicKop {
   ukuranKertas: string;
 }
 
-export type ObstacleType = "building" | "road" | "alley" | "fence" | "note";
+export type ObstacleType = "building" | "road" | "alley" | "fence" | "note" | "shape";
+
+/** Simbol pendukung gaya Draw.io (garis, panah, kotak, elips). */
+export type AnnotationShapeKind = "line" | "arrow" | "double-arrow" | "rect" | "ellipse";
 
 export interface SchematicObstacle {
   id: string;
@@ -126,8 +129,17 @@ export interface SchematicObstacle {
   // Khusus Jalan (Road / Alley):
   points?: { x: number; y: number }[]; // multi-titik jalur jalan
   roadWidth?: number;    // ketebalan jalan (px)
-  // Khusus Catatan (note): isi teks bebas (multi-baris); width/height = ukuran box
+  // Khusus Catatan (note): isi teks bebas (multi-baris); width/height = ukuran box.
+  // color = warna latar box ("none" = teks saja tanpa box)
   text?: string;
+  // Titik yang ditunjuk catatan (opsional, mis. catatan hasil sinkron dari Peta) → digambar garis penunjuk
+  anchor?: { x: number; y: number };
+  // Khusus Simbol (shape): line/arrow/double-arrow memakai `points`; rect/ellipse memakai x,y (pusat) + width/height
+  shapeKind?: AnnotationShapeKind;
+  strokeColor?: string;  // warna garis
+  strokeWidth?: number;  // tebal garis (px)
+  dashed?: boolean;      // garis putus-putus
+  fillColor?: string;    // isi kotak/elips ("none" = transparan)
 }
 
 export interface SchematicData {

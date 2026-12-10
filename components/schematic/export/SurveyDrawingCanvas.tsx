@@ -15,6 +15,8 @@ import {
   getCableStyle,
   getNodeLabelConfig,
 } from "../../../lib/assetStyles";
+import { FenceSvg, NoteSvg, ShapeSvg } from "../AnnotationSvg";
+import { getObstacleBounds, isBoxObstacle } from "../../../lib/schematic/annotations";
 
 interface Props {
   schematic: SchematicData;
@@ -86,21 +88,12 @@ export default function SurveyDrawingCanvas({
     });
 
     obstacles.forEach(o => {
-      if (o.obstacleType === "building") {
-        const w = (o.width || 80) / 2 + 20;
-        const h = (o.height || 50) / 2 + 20;
-        minX = Math.min(minX, o.x - w);
-        maxX = Math.max(maxX, o.x + w);
-        minY = Math.min(minY, o.y - h);
-        maxY = Math.max(maxY, o.y + h);
-      } else if (o.points && o.points.length > 0) {
-        o.points.forEach(p => {
-          minX = Math.min(minX, p.x - 30);
-          maxX = Math.max(maxX, p.x + 30);
-          minY = Math.min(minY, p.y - 30);
-          maxY = Math.max(maxY, p.y + 30);
-        });
-      }
+      const b = getObstacleBounds(o, isBoxObstacle(o) ? 20 : 30);
+      if (!b) return;
+      minX = Math.min(minX, b.minX);
+      maxX = Math.max(maxX, b.maxX);
+      minY = Math.min(minY, b.minY);
+      maxY = Math.max(maxY, b.maxY);
     });
 
     const padding = 50;
@@ -637,6 +630,13 @@ export default function SurveyDrawingCanvas({
               .filter((o: SchematicObstacle) => o.obstacleType === "building")
               .map(renderBuilding)}
           </g>
+
+          {/* 3. Pagar */}
+          <g id="export-fences">
+            {visibleObstacles
+              .filter((o: SchematicObstacle) => o.obstacleType === "fence")
+              .map((o) => <FenceSvg key={o.id} obs={o} />)}
+          </g>
         </g>
 
         {/* Layer 3: Edges (Kabel & Konduktor) */}
@@ -833,6 +833,16 @@ export default function SurveyDrawingCanvas({
               </g>
             );
           })}
+        </g>
+
+        {/* Layer 4b: Simbol Pendukung (Draw.io) & Box Catatan */}
+        <g id="export-annotations" clipPath={clipId ? `url(#${clipId})` : undefined}>
+          {visibleObstacles
+            .filter((o: SchematicObstacle) => o.obstacleType === "shape")
+            .map((o) => <ShapeSvg key={o.id} obs={o} />)}
+          {visibleObstacles
+            .filter((o: SchematicObstacle) => o.obstacleType === "note")
+            .map((o) => <NoteSvg key={o.id} obs={o} />)}
         </g>
 
         {/* Layer 5: Penanda Sambungan Antar Halaman (Ringkas & di Tepi Area Gambar - Bug 5) */}

@@ -369,6 +369,21 @@ export default function SurveyLegend({ schematic, columns = 3, compact = false }
       });
     }
 
+    // 20. Obstacle: Pagar
+    const hasFence = obstacles.some(o => o.obstacleType === "fence");
+    if (hasFence) {
+      list.push({
+        id: "obstacle-fence",
+        label: "Pagar",
+        renderIcon: () => (
+          <svg width="22" height="10" viewBox="0 0 22 10" className="inline-block flex-shrink-0">
+            <line x1="1" y1="5" x2="21" y2="5" stroke="#78350f" strokeWidth="4" />
+            <line x1="1" y1="5" x2="21" y2="5" stroke="#fde68a" strokeWidth="1.6" strokeDasharray="3 2" />
+          </svg>
+        ),
+      });
+    }
+
     return list;
   }, [nodes, edges, obstacles]);
 

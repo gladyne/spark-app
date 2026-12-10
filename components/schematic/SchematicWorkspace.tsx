@@ -639,10 +639,25 @@ export default function SchematicWorkspace({ onSwitchToMap, projectId }: Props) 
         const roadsCount = nextRoads.length;
         const roadsChanged = roadSig(nextRoads) !== roadSig(prevRoads);
 
+        // Catatan & simbol pendukung (garis/panah/kotak/pagar) hasil gambar di Mode Peta
+        const mapAnnSig = (arr: typeof nextRoads) =>
+          arr
+            .filter((o) => o.sourceId?.startsWith("map_note_") || o.sourceId?.startsWith("map_ann_"))
+            .map(
+              (o) =>
+                `${o.sourceId}:${o.obstacleType}:${o.shapeKind || ""}:${o.text || ""}:${o.label || ""}:${o.strokeColor || ""}:${o.dashed ? 1 : 0}:${(o.points || [])
+                  .map((p) => `${Math.round(p.x)},${Math.round(p.y)}`)
+                  .join(";")}:${o.anchor ? `${Math.round(o.anchor.x)},${Math.round(o.anchor.y)}` : ""}`
+            )
+            .join("|");
+        const mapAnnotationsChanged =
+          mapAnnSig(plan.candidateSchematic.obstacles || []) !== mapAnnSig(schematic.obstacles || []);
+
         const shouldAutoSync =
           isEmptyCanvas ||
           hasLegacyMapNodes ||
           roadsChanged ||
+          mapAnnotationsChanged ||
           (fromMap && (allMapNodes || mapUpdatedNewer));
 
         if (shouldAutoSync) {
@@ -654,7 +669,7 @@ export default function SchematicWorkspace({ onSwitchToMap, projectId }: Props) 
             plan.toUpdateEdges.length +
             plan.toDeleteEdges.length;
 
-          if (changedCount > 0 || roadsChanged || hasLegacyMapNodes || isEmptyCanvas) {
+          if (changedCount > 0 || roadsChanged || mapAnnotationsChanged || hasLegacyMapNodes || isEmptyCanvas) {
             const coordFromSync = extractTitikPengambilanCoord(
               plan.candidateSchematic.nodes,
               mapLayersForCoord,

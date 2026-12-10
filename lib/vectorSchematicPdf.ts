@@ -11,6 +11,7 @@ import type {
   Connection,
   GarduConfig,
   JunctionInfo,
+  MapAnnotation,
   MapNote,
   NetworkLayer,
   PoleData,
@@ -37,6 +38,17 @@ import {
   type PoleTypeResult,
 } from "./computePoleData";
 import { resolveJunctionSets } from "./networkGrouping";
+import {
+  arrowHeadPolygon,
+  ellipsePolygon,
+  getObstacleBounds,
+  isBoxObstacle,
+  isLineShapeKind,
+  polylineMidpoint,
+  rectEdgePointToward,
+  trimPolylineForArrows,
+  NOTE_FONT_PX,
+} from "./schematic/annotations";
 import type { LayerStat } from "../components/modals/RekapModal";
 import { haversineMeters } from "./geo";
 import {
@@ -60,6 +72,7 @@ import {
   createSvgCanvasAdapter,
   formatKupangDate,
   type VectorKopPersetujuan,
+  type VectorCanvasTarget,
 } from "./schematic/kopUp3KupangRenderer";
 
 // ─── Public Scene Types ───────────────────────────────────────────────────────
@@ -156,7 +169,8 @@ export type VectorSymbolType =
   | "box-app"
   | "obstacle-building"
   | "obstacle-road"
-  | "obstacle-alley";
+  | "obstacle-alley"
+  | "obstacle-fence";
 
 export interface VectorLegendRow {
   simbolType: VectorSymbolType;
@@ -167,7 +181,7 @@ export interface VectorLegendRow {
 }
 
 export interface VectorObstacleItem {
-  kind: "building" | "road" | "alley";
+  kind: "building" | "road" | "alley" | "fence";
   x?: number;
   y?: number;
   width?: number;
@@ -264,6 +278,25 @@ export interface VectorNoteCallout {
   badgeBgHex: string;
 }
 
+/** Simbol pendukung (garis, panah, kotak, elips) & box catatan teks — koordinat dalam mm kertas. */
+export interface VectorAnnotation {
+  kind: "line" | "arrow" | "double-arrow" | "rect" | "ellipse" | "note";
+  points?: { x: number; y: number }[];
+  x?: number;
+  y?: number;
+  w?: number;
+  h?: number;
+  rotationDeg?: number;
+  stroke: string;
+  strokeWidthMm: number;
+  dashed?: boolean;
+  fill?: string;
+  textLines?: string[];
+  fontSizePt?: number;
+  textColor?: string;
+  anchor?: { x: number; y: number };
+}
+
 export interface VectorSchematicScene {
   pageWidthMm: number;  // 297
   pageHeightMm: number; // 210
@@ -280,6 +313,7 @@ export interface VectorSchematicScene {
   nodeLabels: VectorPlacedLabel[];
   gpsLabels: VectorPlacedLabel[];
   noteCallouts?: VectorNoteCallout[];
+  annotations?: VectorAnnotation[];
 }
 
 export interface MapLayerInput {
@@ -326,6 +360,7 @@ export interface MapVectorExportInput {
   kopOverrides?: Partial<VectorKopMeta>;
   roads?: GeoRoadSegment[];
   mapNotes?: MapNote[];
+  mapAnnotations?: MapAnnotation[];
   standaloneBoxApps?: StandaloneBoxApp[];
 }
 
@@ -1145,6 +1180,8 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
   const mapAlleyCnt = combinedRoads.filter((r) => r.kind === "alley").length;
   if (mapRoadCnt > 0) legendRows.push({ simbolType: "obstacle-road", uraian: "Jalan Raya", vol: String(mapRoadCnt), sat: "JLR" });
   if (mapAlleyCnt > 0) legendRows.push({ simbolType: "obstacle-alley", uraian: "Gang", vol: String(mapAlleyCnt), sat: "JLR" });
+  const mapFenceCnt = (input.mapAnnotations || []).filter((a) => a.kind === "fence").length;
+  if (mapFenceCnt > 0) legendRows.push({ simbolType: "obstacle-fence", uraian: "Pagar", vol: String(mapFenceCnt), sat: "JLR" });
 
   const { kopRect, legendRect, drawArea } = buildTopChrome(kopMeta, legendRows);
 
@@ -1160,6 +1197,10 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
   const mapNotes = input.mapNotes || [];
   mapNotes.forEach((n) => {
     allGeoCoords.push([n.lat, n.lng]);
+  });
+  const mapAnnotations = (input.mapAnnotations || []).filter((a) => a.points && a.points.length >= 2);
+  mapAnnotations.forEach((a) => {
+    a.points.forEach((p) => allGeoCoords.push(p));
   });
   standaloneBoxApps.forEach((b) => {
     allGeoCoords.push([b.lat, b.lng]);
@@ -1289,6 +1330,43 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
       points: projectedPts,
       roadWidth: rwMm,
       label: road.name,
+    });
+  });
+
+  // Simbol pendukung Draw.io dari Mode Peta (pagar → obstacle, sisanya → anotasi)
+  const annotations: VectorAnnotation[] = [];
+  mapAnnotations.forEach((a) => {
+    const pts = a.points.map((p) => project(p[0], p[1]));
+    const strokeMm = Math.max(0.25, Math.min(0.9, (a.weight || 3) * 0.12));
+    if (a.kind === "fence") {
+      obstacles.push({ kind: "fence", points: pts, roadWidth: Math.max(0.55, Math.min(1.1, strokeMm * 1.6)), label: a.label });
+      return;
+    }
+    const textLines = a.label ? a.label.split(/\r?\n/).filter((l) => l.trim()) : undefined;
+    if (a.kind === "rect" || a.kind === "ellipse") {
+      const [p1, p2] = pts;
+      annotations.push({
+        kind: a.kind,
+        x: (p1.x + p2.x) / 2,
+        y: (p1.y + p2.y) / 2,
+        w: Math.max(1, Math.abs(p2.x - p1.x)),
+        h: Math.max(1, Math.abs(p2.y - p1.y)),
+        stroke: a.color || "#0f172a",
+        strokeWidthMm: strokeMm,
+        dashed: a.dashed,
+        textLines,
+        fontSizePt: 5.2,
+      });
+      return;
+    }
+    annotations.push({
+      kind: a.kind,
+      points: pts,
+      stroke: a.color || "#0f172a",
+      strokeWidthMm: strokeMm,
+      dashed: a.dashed,
+      textLines,
+      fontSizePt: 5.2,
     });
   });
 
@@ -2163,6 +2241,7 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
     nodeLabels,
     gpsLabels,
     noteCallouts,
+    annotations,
   };
 }
 
@@ -2176,9 +2255,11 @@ export function buildSceneFromSchematicData(
   const { nodes: rawNodes = [], edges: rawEdges = [], obstacles: allObstacles = [], kop } = schematic;
   // Pagar & catatan hanya tampil di kanvas editor (belum diekspor ke PDF)
   const rawObstacles = allObstacles.filter(
-    (o): o is typeof o & { obstacleType: "building" | "road" | "alley" } =>
-      o.obstacleType === "building" || o.obstacleType === "road" || o.obstacleType === "alley"
+    (o): o is typeof o & { obstacleType: "building" | "road" | "alley" | "fence" } =>
+      o.obstacleType === "building" || o.obstacleType === "road" || o.obstacleType === "alley" || o.obstacleType === "fence"
   );
+  // Box catatan & simbol pendukung (Draw.io) digambar sebagai lapisan anotasi di atas jaringan
+  const annotationSources = allObstacles.filter((o) => o.obstacleType === "note" || o.obstacleType === "shape");
   const effectiveSurvey = surveyData || schematic.surveyData || schematic.surveyForm;
   const sKop = effectiveSurvey?.kop;
   const pers = sKop?.persetujuan || [];
@@ -2416,10 +2497,12 @@ export function buildSceneFromSchematicData(
   if (bldCnt > 0) legendRows.push({ simbolType: "obstacle-building", uraian: "Bangunan", vol: String(bldCnt), sat: "BH" });
   if (roadCnt > 0) legendRows.push({ simbolType: "obstacle-road", uraian: "Jalan Raya", vol: String(roadCnt), sat: "JLR" });
   if (alleyCnt > 0) legendRows.push({ simbolType: "obstacle-alley", uraian: "Gang", vol: String(alleyCnt), sat: "JLR" });
+  const fenceCnt = rawObstacles.filter((o) => o.obstacleType === "fence").length;
+  if (fenceCnt > 0) legendRows.push({ simbolType: "obstacle-fence", uraian: "Pagar", vol: String(fenceCnt), sat: "JLR" });
 
   const { kopRect, legendRect, drawArea } = buildTopChrome(kopMeta, legendRows);
 
-  if (rawNodes.length === 0 && rawObstacles.length === 0) {
+  if (rawNodes.length === 0 && rawObstacles.length === 0 && annotationSources.length === 0) {
     return {
       pageWidthMm: 297,
       pageHeightMm: 210,
@@ -2452,21 +2535,20 @@ export function buildSceneFromSchematicData(
     if (rawNodes.length >= 2 && o.sourceId?.startsWith("map_road_")) {
       return;
     }
-    if (o.obstacleType === "building") {
-      const hw = (o.width || 80) / 2 + 15;
-      const hh = (o.height || 50) / 2 + 15;
-      minX = Math.min(minX, o.x - hw);
-      maxX = Math.max(maxX, o.x + hw);
-      minY = Math.min(minY, o.y - hh);
-      maxY = Math.max(maxY, o.y + hh);
-    } else if (o.points && o.points.length > 0) {
-      o.points.forEach((p) => {
-        minX = Math.min(minX, p.x - 20);
-        maxX = Math.max(maxX, p.x + 20);
-        minY = Math.min(minY, p.y - 20);
-        maxY = Math.max(maxY, p.y + 20);
-      });
-    }
+    const b = getObstacleBounds(o, isBoxObstacle(o) ? 15 : 20);
+    if (!b) return;
+    minX = Math.min(minX, b.minX);
+    maxX = Math.max(maxX, b.maxX);
+    minY = Math.min(minY, b.minY);
+    maxY = Math.max(maxY, b.maxY);
+  });
+  annotationSources.forEach((o) => {
+    const b = getObstacleBounds(o, 12);
+    if (!b) return;
+    minX = Math.min(minX, b.minX);
+    maxX = Math.max(maxX, b.maxX);
+    minY = Math.min(minY, b.minY);
+    maxY = Math.max(maxY, b.maxY);
   });
 
   const dX = Math.max(80, maxX - minX);
@@ -2517,8 +2599,11 @@ export function buildSceneFromSchematicData(
     }
     const pts = (o.points || []).map((p) => toMm(p.x, p.y));
     const isMapRoad = Boolean(o.sourceId?.startsWith("map_road_"));
-    const rawRw = (o.roadWidth || (o.obstacleType === "road" ? 12 : 6)) * pxToMm;
-    const rw = isMapRoad
+    const isFence = o.obstacleType === "fence";
+    const rawRw = (o.roadWidth || (isFence ? 4 : o.obstacleType === "road" ? 12 : 6)) * pxToMm;
+    const rw = isFence
+      ? Math.max(0.5, Math.min(1.1, rawRw))
+      : isMapRoad
       ? Math.max(0.65, Math.min(poleRadiusMm * 1.25, rawRw))
       : Math.max(1.1, Math.min(3.2, rawRw));
     if (o.label && pts.length >= 2) {
@@ -2536,6 +2621,76 @@ export function buildSceneFromSchematicData(
       roadWidth: rw,
       label: o.label,
     };
+  });
+
+  // Simbol pendukung (garis, panah, kotak, elips) & box catatan → anotasi vektor (mm)
+  const annotations: VectorAnnotation[] = [];
+  annotationSources.forEach((o) => {
+    if (o.obstacleType === "note") {
+      const c = toMm(o.x, o.y);
+      const fontSizePt = Math.max(4.6, Math.min(7.2, (NOTE_FONT_PX * pxToMm) / 0.3528));
+      const wrapped: string[] = [];
+      (o.text || "").split(/\r?\n/).forEach((para) => {
+        const sub = para.trim() ? wrapTextByWidthMm(para, 62, fontSizePt, true) : [""];
+        wrapped.push(...sub);
+      });
+      while (wrapped.length > 1 && !wrapped[wrapped.length - 1].trim()) wrapped.pop();
+      if (wrapped.length === 0 || (wrapped.length === 1 && !wrapped[0].trim())) return;
+      const lineH = fontSizePt * 0.42;
+      const textW = Math.max(...wrapped.map((ln) => estimateTextWidthMm(ln, fontSizePt, true)));
+      const w = Math.max(10, textW + 3.4);
+      const h = wrapped.length * lineH + 2.4;
+      placedBoxes.push({ x1: c.x - w / 2, y1: c.y - h / 2, x2: c.x + w / 2, y2: c.y + h / 2 });
+      annotations.push({
+        kind: "note",
+        x: c.x,
+        y: c.y,
+        w,
+        h,
+        stroke: "#475569",
+        strokeWidthMm: 0.25,
+        fill: o.color && o.color !== "none" ? o.color : o.color === "none" ? "none" : "#fde047",
+        textLines: wrapped,
+        fontSizePt,
+        textColor: "#0f172a",
+        anchor: o.anchor ? toMm(o.anchor.x, o.anchor.y) : undefined,
+      });
+      return;
+    }
+
+    const kind = o.shapeKind || "arrow";
+    const strokeWidthMm = Math.max(0.18, Math.min(1.0, (o.strokeWidth || 2) * pxToMm));
+    const textLines = o.label ? o.label.split(/\r?\n/).filter((l) => l.trim()) : undefined;
+    const fontSizePt = Math.max(4.6, Math.min(6.8, (9.5 * pxToMm) / 0.3528));
+    if (isLineShapeKind(kind)) {
+      const pts = (o.points || []).map((p) => toMm(p.x, p.y));
+      if (pts.length < 2) return;
+      annotations.push({
+        kind,
+        points: pts,
+        stroke: o.strokeColor || "#0f172a",
+        strokeWidthMm,
+        dashed: o.dashed,
+        textLines,
+        fontSizePt,
+      });
+      return;
+    }
+    const c = toMm(o.x, o.y);
+    annotations.push({
+      kind,
+      x: c.x,
+      y: c.y,
+      w: (o.width || 100) * pxToMm,
+      h: (o.height || 60) * pxToMm,
+      rotationDeg: o.rotationDeg || 0,
+      stroke: o.strokeColor || "#0f172a",
+      strokeWidthMm,
+      dashed: o.dashed,
+      fill: o.fillColor,
+      textLines,
+      fontSizePt,
+    });
   });
 
   // Map Edges & Span Labels
@@ -2869,6 +3024,7 @@ export function buildSceneFromSchematicData(
     nodeLabels,
     gpsLabels,
     noteCallouts: [],
+    annotations,
   };
 }
 
@@ -2915,6 +3071,126 @@ function computeNoteCalloutGeom(nc: VectorNoteCallout) {
   const clippedTarget = nc.targetLabel ? clipTextByWidthMm(nc.targetLabel, bw - 3.0, 4.3, true) : null;
   const lineH = nc.fontSizePt * 0.44;
   return { bw, bh, arrow, badgeW, clippedTarget, lineH };
+}
+
+// ─── Pagar & Anotasi (Simbol Draw.io / Catatan) — renderer tunggal PDF + SVG ─────
+
+type HaloTextFn = (
+  text: string,
+  x: number,
+  y: number,
+  sizePt: number,
+  color: string,
+  bold: boolean,
+  align?: "left" | "center" | "right"
+) => void;
+
+function strokePolylineCv(
+  cv: VectorCanvasTarget,
+  pts: { x: number; y: number }[],
+  color: string,
+  widthMm: number,
+  dash?: [number, number]
+) {
+  for (let i = 1; i < pts.length; i++) {
+    cv.line(pts[i - 1].x, pts[i - 1].y, pts[i].x, pts[i].y, color, widthMm, dash);
+  }
+}
+
+/** Garis tepi poligon tertutup; bila putus-putus, ruas digambar selang-seling agar pola tetap terlihat. */
+function strokeClosedCv(cv: VectorCanvasTarget, pts: [number, number][], color: string, widthMm: number, dashed?: boolean) {
+  for (let i = 0; i < pts.length; i++) {
+    if (dashed && pts.length > 8 && i % 2 === 1) continue;
+    const a = pts[i];
+    const b = pts[(i + 1) % pts.length];
+    cv.line(a[0], a[1], b[0], b[1], color, widthMm, dashed && pts.length <= 8 ? [widthMm * 3.2, widthMm * 2.2] : undefined);
+  }
+}
+
+function drawVectorFence(cv: VectorCanvasTarget, haloText: HaloTextFn, obs: VectorObstacleItem, drawArea: { x: number; y: number; w: number; h: number }) {
+  const pts = obs.points || [];
+  if (pts.length < 2) return;
+  const w = obs.roadWidth || 0.8;
+  strokePolylineCv(cv, pts, "#78350f", w);
+  strokePolylineCv(cv, pts, "#fde68a", Math.max(0.18, w * 0.45), [1.0, 0.8]);
+  if (obs.label) {
+    const mid = polylineMidpoint(pts);
+    const lx = Math.max(drawArea.x + 8, Math.min(drawArea.x + drawArea.w - 8, mid.x));
+    const ly = Math.max(drawArea.y + 4, Math.min(drawArea.y + drawArea.h - 4, mid.y - 1.8));
+    haloText(obs.label, lx, ly, 4.6, "#78350f", true, "center");
+  }
+}
+
+function drawVectorAnnotations(cv: VectorCanvasTarget, haloText: HaloTextFn, annotations: VectorAnnotation[]) {
+  annotations.forEach((an) => {
+    const sw = an.strokeWidthMm || 0.3;
+    const dash: [number, number] | undefined = an.dashed ? [sw * 3.2, sw * 2.2] : undefined;
+    const fontPt = an.fontSizePt || 5.2;
+    const lineH = fontPt * 0.42;
+
+    if (an.kind === "note" && an.x !== undefined && an.y !== undefined) {
+      const w = an.w || 20;
+      const h = an.h || 6;
+      const lines = an.textLines || [];
+      const noBox = !an.fill || an.fill === "none";
+      if (an.anchor) {
+        const edge = rectEdgePointToward(an.x, an.y, w, h, an.anchor.x, an.anchor.y);
+        cv.line(edge.x, edge.y, an.anchor.x, an.anchor.y, "#475569", 0.25, [0.9, 0.6]);
+        cv.circle(an.anchor.x, an.anchor.y, 0.6, { fill: "#475569", stroke: "#ffffff", lineW: 0.15 });
+      }
+      if (!noBox) {
+        cv.rect(an.x - w / 2, an.y - h / 2, w, h, { fill: an.fill!, stroke: an.stroke || "#475569", lineW: sw });
+      }
+      const startY = an.y - ((lines.length - 1) * lineH) / 2;
+      lines.forEach((ln, i) => {
+        if (noBox) {
+          haloText(ln, an.x! - w / 2 + 1.7, startY + i * lineH, fontPt, an.textColor || "#0f172a", true, "left");
+        } else {
+          cv.text(ln, an.x! - w / 2 + 1.7, startY + i * lineH, { sizePt: fontPt, bold: true, color: an.textColor || "#0f172a", align: "left" });
+        }
+      });
+      return;
+    }
+
+    if (an.kind === "rect" || an.kind === "ellipse") {
+      if (an.x === undefined || an.y === undefined) return;
+      const w = an.w || 10;
+      const h = an.h || 6;
+      const rot = an.rotationDeg || 0;
+      const outline: [number, number][] =
+        an.kind === "ellipse"
+          ? ellipsePolygon(an.x, an.y, w / 2, h / 2, rot, 48)
+          : [
+              rotatePoint(-w / 2, -h / 2, rot, an.x, an.y),
+              rotatePoint(w / 2, -h / 2, rot, an.x, an.y),
+              rotatePoint(w / 2, h / 2, rot, an.x, an.y),
+              rotatePoint(-w / 2, h / 2, rot, an.x, an.y),
+            ];
+      if (an.fill && an.fill !== "none") cv.poly(outline, { fill: an.fill });
+      strokeClosedCv(cv, outline, an.stroke, sw, an.dashed);
+      const lines = an.textLines || [];
+      const startY = an.y - ((lines.length - 1) * lineH) / 2;
+      lines.forEach((ln, i) => cv.text(ln, an.x!, startY + i * lineH, { sizePt: fontPt, bold: true, color: "#0f172a", align: "center" }));
+      return;
+    }
+
+    // Garis / panah / panah 2 arah
+    const pts = an.points || [];
+    if (pts.length < 2) return;
+    const headLen = Math.max(1.5, sw * 4.2);
+    const headEnd = an.kind === "arrow" || an.kind === "double-arrow";
+    const headStart = an.kind === "double-arrow";
+    const trimmed = trimPolylineForArrows(pts, headStart ? headLen * 0.85 : 0, headEnd ? headLen * 0.85 : 0);
+    strokePolylineCv(cv, trimmed, an.stroke, sw, dash);
+    if (headEnd) cv.poly(arrowHeadPolygon(pts[pts.length - 2], pts[pts.length - 1], headLen), { fill: an.stroke });
+    if (headStart) cv.poly(arrowHeadPolygon(pts[1], pts[0], headLen), { fill: an.stroke });
+    const lines = an.textLines || [];
+    if (lines.length > 0) {
+      const mid = polylineMidpoint(pts);
+      const baseY = mid.y - 1.6 - ((lines.length - 1) * lineH);
+      lines.forEach((ln, i) => haloText(ln, mid.x, baseY + i * lineH, fontPt, an.stroke, true, "center"));
+    }
+  });
 }
 
 // ─── Pure-Vector PDF Renderer (jsPDF) ─────────────────────────────────────────
@@ -3202,6 +3478,16 @@ function drawLegendSymbolPdf(
       pdf.setLineWidth(0.18);
       pdf.rect(cx - 4.2, cy - 0.55, 8.4, 1.1, "FD");
       break;
+    case "obstacle-fence":
+      pdf.setDrawColor(120, 53, 15);
+      pdf.setLineWidth(0.75);
+      pdf.line(cx - 4.0, cy, cx + 4.0, cy);
+      pdf.setDrawColor(253, 230, 138);
+      pdf.setLineWidth(0.3);
+      pdf.setLineDashPattern([0.9, 0.7], 0);
+      pdf.line(cx - 3.8, cy, cx + 3.8, cy);
+      pdf.setLineDashPattern([], 0);
+      break;
   }
 }
 
@@ -3423,16 +3709,17 @@ function buildDetailMaterialPages(rabSummary: RabSummary): DetailPageEntry[][] {
   return pages;
 }
 
-function renderDetailMaterialPages(
-  pdf: jsPDF,
+/** Gambar satu halaman lampiran List Material (hal. 2, 3, ...) ke target vektor (PDF / SVG). */
+function renderDetailMaterialPage(
+  cv: VectorCanvasTarget,
   baseScene: VectorSchematicScene,
-  rabSummary: RabSummary,
-  pages: DetailPageEntry[][]
+  entries: DetailPageEntry[],
+  pageNum: number,
+  totalPages: number
 ) {
   const PW = baseScene.pageWidthMm;
   const PH = baseScene.pageHeightMm;
   const M = baseScene.outerMarginMm;
-  const totalPages = 1 + pages.length;
 
   const cols = [
     { key: "no", label: "No", w: 10, align: "center" as const },
@@ -3445,243 +3732,191 @@ function renderDetailMaterialPages(
   ];
   const TABLE_X = M + 3;
   const TABLE_W = cols.reduce((s, c) => s + c.w, 0); // 279 mm
+  const INK = "#0f172a";
 
+  // White sheet background + double border sama persis halaman 1
+  cv.rect(0, 0, PW, PH, { fill: "#ffffff" });
+  cv.rect(M, M, PW - 2 * M, PH - 2 * M, { stroke: INK, lineW: 0.5 });
+  cv.rect(M + 1.2, M + 1.2, PW - 2 * M - 2.4, PH - 2 * M - 2.4, { stroke: INK, lineW: 0.22 });
+
+  // Header bar
+  const hx = TABLE_X;
+  const hy = M + 2.5;
+  const hh = 13.5;
+  cv.rect(hx, hy, TABLE_W, hh, { fill: "#f8fafc", stroke: INK, lineW: 0.28 });
+
+  // Aksen PLN kuning-merah kecil di kiri header
+  cv.rect(hx, hy, 2.2, hh, { fill: "#facc15" });
+  cv.rect(hx + 2.2, hy, 0.9, hh, { fill: "#dc2626" });
+
+  cv.text("LIST MATERIAL", hx + 6, hy + 5.0, { sizePt: 8.8, bold: true, color: INK, align: "left" });
+  const subtitle = clipTextByWidthMm(
+    `${baseScene.kop.projectTitle}  •  ${baseScene.kop.unitHeader} (${baseScene.kop.ulpName})`,
+    175,
+    6.4,
+    false
+  );
+  cv.text(subtitle, hx + 6, hy + 10.0, { sizePt: 6.4, color: "#475569", align: "left" });
+
+  // Meta kanan di header
+  const metaW = 68;
+  const metaX = hx + TABLE_W - metaW;
+  cv.line(metaX, hy, metaX, hy + hh, "#94a3b8", 0.22);
+  cv.text(`Halaman : ${pageNum} / ${totalPages}`, metaX + 3, hy + 4.8, { sizePt: 6.2, bold: true, color: INK, align: "left" });
+  cv.text(`Tanggal : ${baseScene.kop.tanggal || "-"}`, metaX + 3, hy + 9.8, { sizePt: 6.0, color: "#475569", align: "left" });
+
+  // Header kolom tabel
+  let curY = 24.5;
+  const headerH = 6.5;
+  cv.rect(TABLE_X, curY, TABLE_W, headerH, { fill: INK, stroke: INK, lineW: 0.25 });
+  let colX = TABLE_X;
+  cols.forEach((col, ci) => {
+    if (ci > 0) cv.line(colX, curY, colX, curY + headerH, "#475569", 0.25);
+    const tx = col.align === "center" ? colX + col.w / 2 : col.align === "right" ? colX + col.w - 1.5 : colX + 1.8;
+    cv.text(col.label, tx, curY + headerH / 2, { sizePt: 6.0, bold: true, color: "#ffffff", align: col.align });
+    colX += col.w;
+  });
+  curY += headerH;
+
+  // Baris isi tabel
+  entries.forEach((entry, eIdx) => {
+    if (entry.kind === "section") {
+      cv.rect(TABLE_X, curY, TABLE_W, entry.heightMm, { fill: "#e2e8f0", stroke: "#94a3b8", lineW: 0.2 });
+      cv.text(entry.label, TABLE_X + 2.2, curY + entry.heightMm / 2, { sizePt: 6.2, bold: true, color: INK, align: "left" });
+      curY += entry.heightMm;
+      return;
+    }
+
+    if (entry.kind === "subsection") {
+      cv.rect(TABLE_X, curY, TABLE_W, entry.heightMm, { fill: "#f1f5f9", stroke: "#cbd5e1", lineW: 0.18 });
+      cv.text(entry.label, TABLE_X + 4.0, curY + entry.heightMm / 2, { sizePt: 5.5, bold: true, color: "#334155", align: "left" });
+      curY += entry.heightMm;
+      return;
+    }
+
+    if (entry.kind === "totals") {
+      const boxH = 8.5;
+      cv.rect(TABLE_X, curY, TABLE_W, boxH, { fill: "#ecfdf5", stroke: "#059669", lineW: 0.32 });
+      cv.text("TOTAL TIANG", TABLE_X + 2.5, curY + boxH / 2, { sizePt: 6.6, bold: true, color: "#064e3b", align: "left" });
+      const totalTiang = entry.tiangBaja + entry.tiangBeton;
+      const schoorNote =
+        entry.schoorTiang > 0 ? `  •  Termasuk ${formatRabQty(entry.schoorTiang)} tiang Druck Schoor / Kontramast` : "";
+      cv.text(
+        `${formatRabQty(totalTiang)} batang  (Baja: ${formatRabQty(entry.tiangBaja)}  •  Beton: ${formatRabQty(entry.tiangBeton)}${schoorNote})`,
+        TABLE_X + TABLE_W - 2.5,
+        curY + boxH / 2,
+        { sizePt: 6.6, bold: true, color: "#064e3b", align: "right" }
+      );
+      curY += entry.heightMm;
+      return;
+    }
+
+    // Item row
+    const { seqNo, item, descLines, detailLine, heightMm } = entry;
+    const isZebra = eIdx % 2 === 1;
+    cv.rect(TABLE_X, curY, TABLE_W, heightMm, { fill: isZebra ? "#f8fafc" : "#ffffff", stroke: "#cbd5e1", lineW: 0.16 });
+
+    let x = TABLE_X;
+    cols.forEach((col, ci) => {
+      if (ci > 0) cv.line(x, curY, x, curY + heightMm, "#e2e8f0", 0.16);
+      const midY = curY + heightMm / 2;
+
+      if (col.key === "no") {
+        cv.text(String(seqNo), x + col.w / 2, midY, { sizePt: 5.8, color: "#64748b", align: "center" });
+      } else if (col.key === "desc") {
+        let ty = curY + 2.4;
+        descLines.forEach((ln) => {
+          cv.text(ln, x + 1.8, ty, { sizePt: 6.0, bold: true, color: INK, align: "left" });
+          ty += 2.9;
+        });
+        if (detailLine) {
+          cv.text(detailLine, x + 1.8, ty - 0.3, { sizePt: 4.7, color: "#64748b", align: "left" });
+        }
+      } else if (col.key === "sat") {
+        cv.text(item.satuan || "-", x + col.w / 2, midY, { sizePt: 5.8, color: "#334155", align: "center" });
+      } else if (col.key === "jtm" || col.key === "gd" || col.key === "jtr") {
+        const val = col.key === "jtm" ? item.volJtm : col.key === "gd" ? item.volGardu : item.volJtr;
+        cv.text(formatRabQty(val), x + col.w - 1.5, midY, {
+          sizePt: 5.8,
+          bold: val > 0,
+          color: val > 0 ? INK : "#94a3b8",
+          align: "right",
+        });
+      } else if (col.key === "vol") {
+        cv.text(formatRabQty(item.totalVolume), x + col.w - 1.5, midY, { sizePt: 6.0, bold: true, color: "#047857", align: "right" });
+      }
+
+      x += col.w;
+    });
+
+    curY += heightMm;
+  });
+
+  // Footer halaman detail
+  cv.text(`SPARK • Lampiran List Material (${baseScene.kop.ulpName})`, TABLE_X, PH - M - 3.2, {
+    sizePt: 5.5,
+    color: "#64748b",
+    align: "left",
+  });
+  cv.text(`Halaman ${pageNum} / ${totalPages}`, TABLE_X + TABLE_W, PH - M - 3.2, { sizePt: 5.5, color: "#64748b", align: "right" });
+}
+
+function renderDetailMaterialPages(
+  pdf: jsPDF,
+  baseScene: VectorSchematicScene,
+  pages: DetailPageEntry[][]
+) {
+  const totalPages = 1 + pages.length;
   pages.forEach((entries, pIdx) => {
     pdf.addPage("a4", "landscape");
-    const pageNum = pIdx + 2;
-
-    // White sheet background + double border sama persis halaman 1
-    pdf.setFillColor(255, 255, 255);
-    pdf.rect(0, 0, PW, PH, "F");
-    pdf.setDrawColor(15, 23, 42);
-    pdf.setLineWidth(0.5);
-    pdf.rect(M, M, PW - 2 * M, PH - 2 * M, "S");
-    pdf.setLineWidth(0.22);
-    pdf.rect(M + 1.2, M + 1.2, PW - 2 * M - 2.4, PH - 2 * M - 2.4, "S");
-
-    // Header bar
-    const hx = TABLE_X;
-    const hy = M + 2.5;
-    const hh = 13.5;
-    pdf.setFillColor(248, 250, 252);
-    pdf.setDrawColor(15, 23, 42);
-    pdf.setLineWidth(0.28);
-    pdf.rect(hx, hy, TABLE_W, hh, "FD");
-
-    // Aksen PLN kuning-merah kecil di kiri header
-    pdf.setFillColor(250, 204, 21);
-    pdf.rect(hx, hy, 2.2, hh, "F");
-    pdf.setFillColor(220, 38, 38);
-    pdf.rect(hx + 2.2, hy, 0.9, hh, "F");
-
-    pdf.setFont("helvetica", "bold");
-    pdf.setFontSize(8.8);
-    pdf.setTextColor(15, 23, 42);
-    pdf.text("LIST MATERIAL", hx + 6, hy + 5.0, {
-      align: "left",
-      baseline: "middle",
-    });
-
-    pdf.setFont("helvetica", "normal");
-    pdf.setFontSize(6.4);
-    pdf.setTextColor(71, 85, 105);
-    const subtitle = clipTextByWidthMm(
-      `${baseScene.kop.projectTitle}  •  ${baseScene.kop.unitHeader} (${baseScene.kop.ulpName})`,
-      175,
-      6.4,
-      false
-    );
-    pdf.text(subtitle, hx + 6, hy + 10.0, { align: "left", baseline: "middle" });
-
-    // Meta kanan di header
-    const metaW = 68;
-    const metaX = hx + TABLE_W - metaW;
-    pdf.setDrawColor(148, 163, 184);
-    pdf.setLineWidth(0.22);
-    pdf.line(metaX, hy, metaX, hy + hh);
-
-    pdf.setFont("helvetica", "bold");
-    pdf.setFontSize(6.2);
-    pdf.setTextColor(15, 23, 42);
-    pdf.text(`Halaman : ${pageNum} / ${totalPages}`, metaX + 3, hy + 4.8, {
-      align: "left",
-      baseline: "middle",
-    });
-    pdf.setFont("helvetica", "normal");
-    pdf.setFontSize(6.0);
-    pdf.setTextColor(71, 85, 105);
-    pdf.text(`Tanggal : ${baseScene.kop.tanggal || "-"}`, metaX + 3, hy + 9.8, {
-      align: "left",
-      baseline: "middle",
-    });
-
-    const tableStartY = 24.5;
-
-    // Header kolom tabel
-    let curY = tableStartY;
-    const headerH = 6.5;
-    pdf.setFillColor(15, 23, 42);
-    pdf.setDrawColor(15, 23, 42);
-    pdf.setLineWidth(0.25);
-    pdf.rect(TABLE_X, curY, TABLE_W, headerH, "FD");
-
-    let colX = TABLE_X;
-    pdf.setFont("helvetica", "bold");
-    pdf.setFontSize(6.0);
-    pdf.setTextColor(255, 255, 255);
-    cols.forEach((col, ci) => {
-      if (ci > 0) {
-        pdf.setDrawColor(71, 85, 105);
-        pdf.line(colX, curY, colX, curY + headerH);
-      }
-      const tx =
-        col.align === "center"
-          ? colX + col.w / 2
-          : col.align === "right"
-          ? colX + col.w - 1.5
-          : colX + 1.8;
-      pdf.text(col.label, tx, curY + headerH / 2, { align: col.align, baseline: "middle" });
-      colX += col.w;
-    });
-    curY += headerH;
-
-    // Baris isi tabel
-    entries.forEach((entry, eIdx) => {
-      if (entry.kind === "section") {
-        pdf.setFillColor(226, 232, 240);
-        pdf.setDrawColor(148, 163, 184);
-        pdf.setLineWidth(0.2);
-        pdf.rect(TABLE_X, curY, TABLE_W, entry.heightMm, "FD");
-        pdf.setFont("helvetica", "bold");
-        pdf.setFontSize(6.2);
-        pdf.setTextColor(15, 23, 42);
-        pdf.text(entry.label, TABLE_X + 2.2, curY + entry.heightMm / 2, {
-          align: "left",
-          baseline: "middle",
-        });
-        curY += entry.heightMm;
-        return;
-      }
-
-      if (entry.kind === "subsection") {
-        pdf.setFillColor(241, 245, 249);
-        pdf.setDrawColor(203, 213, 225);
-        pdf.setLineWidth(0.18);
-        pdf.rect(TABLE_X, curY, TABLE_W, entry.heightMm, "FD");
-        pdf.setFont("helvetica", "bold");
-        pdf.setFontSize(5.5);
-        pdf.setTextColor(51, 65, 85);
-        pdf.text(entry.label, TABLE_X + 4.0, curY + entry.heightMm / 2, {
-          align: "left",
-          baseline: "middle",
-        });
-        curY += entry.heightMm;
-        return;
-      }
-
-      if (entry.kind === "totals") {
-        const boxH = 8.5;
-        pdf.setFillColor(236, 253, 245);
-        pdf.setDrawColor(5, 150, 105);
-        pdf.setLineWidth(0.32);
-        pdf.rect(TABLE_X, curY, TABLE_W, boxH, "FD");
-        pdf.setFont("helvetica", "bold");
-        pdf.setFontSize(6.6);
-        pdf.setTextColor(6, 78, 59);
-        pdf.text("TOTAL TIANG", TABLE_X + 2.5, curY + boxH / 2, { align: "left", baseline: "middle" });
-        const totalTiang = entry.tiangBaja + entry.tiangBeton;
-        const schoorNote =
-          entry.schoorTiang > 0
-            ? `  •  Termasuk ${formatRabQty(entry.schoorTiang)} tiang Druck Schoor / Kontramast`
-            : "";
-        pdf.text(
-          `${formatRabQty(totalTiang)} batang  (Baja: ${formatRabQty(entry.tiangBaja)}  •  Beton: ${formatRabQty(entry.tiangBeton)}${schoorNote})`,
-          TABLE_X + TABLE_W - 2.5,
-          curY + boxH / 2,
-          { align: "right", baseline: "middle" }
-        );
-        curY += entry.heightMm;
-        return;
-      }
-
-      // Item row
-      const { seqNo, item, descLines, detailLine, heightMm } = entry;
-      const isZebra = eIdx % 2 === 1;
-      pdf.setFillColor(isZebra ? 248 : 255, isZebra ? 250 : 255, isZebra ? 252 : 255);
-      pdf.setDrawColor(203, 213, 225);
-      pdf.setLineWidth(0.16);
-      pdf.rect(TABLE_X, curY, TABLE_W, heightMm, "FD");
-
-      let x = TABLE_X;
-      cols.forEach((col, ci) => {
-        if (ci > 0) {
-          pdf.setDrawColor(226, 232, 240);
-          pdf.line(x, curY, x, curY + heightMm);
-        }
-        const midY = curY + heightMm / 2;
-
-        if (col.key === "no") {
-          pdf.setFont("helvetica", "normal");
-          pdf.setFontSize(5.8);
-          pdf.setTextColor(100, 116, 139);
-          pdf.text(String(seqNo), x + col.w / 2, midY, { align: "center", baseline: "middle" });
-        } else if (col.key === "desc") {
-          let ty = curY + 2.4;
-          pdf.setFont("helvetica", "bold");
-          pdf.setFontSize(6.0);
-          pdf.setTextColor(15, 23, 42);
-          descLines.forEach((ln) => {
-            pdf.text(ln, x + 1.8, ty, { align: "left", baseline: "middle" });
-            ty += 2.9;
-          });
-          if (detailLine) {
-            pdf.setFont("helvetica", "normal");
-            pdf.setFontSize(4.7);
-            pdf.setTextColor(100, 116, 139);
-            pdf.text(detailLine, x + 1.8, ty - 0.3, { align: "left", baseline: "middle" });
-          }
-        } else if (col.key === "sat") {
-          pdf.setFont("helvetica", "normal");
-          pdf.setFontSize(5.8);
-          pdf.setTextColor(51, 65, 85);
-          pdf.text(item.satuan || "-", x + col.w / 2, midY, { align: "center", baseline: "middle" });
-        } else if (col.key === "jtm" || col.key === "gd" || col.key === "jtr") {
-          const val = col.key === "jtm" ? item.volJtm : col.key === "gd" ? item.volGardu : item.volJtr;
-          pdf.setFont("helvetica", val > 0 ? "bold" : "normal");
-          pdf.setFontSize(5.8);
-          pdf.setTextColor(val > 0 ? 15 : 148, val > 0 ? 23 : 163, val > 0 ? 42 : 184);
-          pdf.text(formatRabQty(val), x + col.w - 1.5, midY, { align: "right", baseline: "middle" });
-        } else if (col.key === "vol") {
-          pdf.setFont("helvetica", "bold");
-          pdf.setFontSize(6.0);
-          pdf.setTextColor(4, 120, 87);
-          pdf.text(formatRabQty(item.totalVolume), x + col.w - 1.5, midY, {
-            align: "right",
-            baseline: "middle",
-          });
-        }
-
-        x += col.w;
-      });
-
-      curY += heightMm;
-    });
-
-    // Footer halaman detail
-    pdf.setFont("helvetica", "normal");
-    pdf.setFontSize(5.5);
-    pdf.setTextColor(100, 116, 139);
-    pdf.text(
-      `SPARK • Lampiran List Material (${baseScene.kop.ulpName})`,
-      TABLE_X,
-      PH - M - 3.2,
-      { align: "left", baseline: "middle" }
-    );
-    pdf.text(`Halaman ${pageNum} / ${totalPages}`, TABLE_X + TABLE_W, PH - M - 3.2, {
-      align: "right",
-      baseline: "middle",
-    });
+    renderDetailMaterialPage(createPdfCanvasAdapter(pdf, drawPolygonPdf), baseScene, entries, pIdx + 2, totalPages);
   });
+}
+
+/** Jumlah halaman lampiran List Material (di luar halaman 1 gambar skematik). */
+export function countDetailMaterialPages(rabSummary?: RabSummary): number {
+  if (!rabSummary || rabSummary.items.length === 0) return 0;
+  return buildDetailMaterialPages(rabSummary).length;
+}
+
+/** Tandai halaman 1 dengan total halaman ("1 / N") bila ada lampiran. */
+function withTotalPages(scene: VectorSchematicScene, totalPages: number): VectorSchematicScene {
+  if (totalPages <= 1) return scene;
+  return {
+    ...scene,
+    kop: {
+      ...scene.kop,
+      halaman: `1 / ${totalPages}`,
+      pageLabel: `1/${totalPages}`,
+    },
+  };
+}
+
+/**
+ * Pratinjau semua halaman export A4 (identik dengan PDF): [halaman 1 gambar, halaman 2.. List Material]
+ * sebagai string SVG.
+ */
+export function renderVectorA4PagesToSvgStrings(scene: VectorSchematicScene, rabSummary?: RabSummary): string[] {
+  const detailPages = rabSummary && rabSummary.items.length > 0 ? buildDetailMaterialPages(rabSummary) : [];
+  const totalPages = 1 + detailPages.length;
+  const page1Scene = withTotalPages(scene, totalPages);
+  const out: string[] = [renderVectorSceneToSvgString(page1Scene)];
+  detailPages.forEach((entries, pIdx) => {
+    const parts: string[] = [];
+    parts.push(
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${scene.pageWidthMm} ${scene.pageHeightMm}" width="100%" height="100%" style="font-family: Arial, Helvetica, sans-serif; background:#ffffff;">`
+    );
+    renderDetailMaterialPage(
+      createSvgCanvasAdapter(parts, escXml, wrapTextByWidthMm, clipTextByWidthMm),
+      page1Scene,
+      entries,
+      pIdx + 2,
+      totalPages
+    );
+    parts.push(`</svg>`);
+    out.push(parts.join(""));
+  });
+  return out;
 }
 
 export async function renderVectorSchematicToPdf(
@@ -3698,17 +3933,7 @@ export async function renderVectorSchematicToPdf(
   const detailPages =
     rabSummary && rabSummary.items.length > 0 ? buildDetailMaterialPages(rabSummary) : [];
   const totalPages = 1 + detailPages.length;
-  const page1Scene: VectorSchematicScene =
-    detailPages.length > 0
-      ? {
-          ...scene,
-          kop: {
-            ...scene.kop,
-            halaman: `1 / ${totalPages}`,
-            pageLabel: `1/${totalPages}`,
-          },
-        }
-      : scene;
+  const page1Scene = withTotalPages(scene, totalPages);
 
   const PW = page1Scene.pageWidthMm;
   const PH = page1Scene.pageHeightMm;
@@ -3730,9 +3955,16 @@ export async function renderVectorSchematicToPdf(
   pdf.clip();
   pdf.discardPath();
 
-  // 4a. Obstacles (Roads, Alleys, Buildings)
+  const pdfCv = createPdfCanvasAdapter(pdf, drawPolygonPdf);
+  const pdfHalo: HaloTextFn = (t, x, y, sz, c, b, al) => drawTextWithHalo(pdf, t, x, y, sz, c, b, 0, al ?? "center");
+
+  // 4a. Obstacles (Roads, Alleys, Buildings, Pagar)
   scene.obstacles.forEach((obs) => {
-    if (obs.kind === "road" || obs.kind === "alley") {
+    if (obs.kind === "fence") {
+      drawVectorFence(pdfCv, pdfHalo, obs, scene.drawArea);
+      pdf.setLineCap("round");
+      pdf.setLineJoin("round");
+    } else if (obs.kind === "road" || obs.kind === "alley") {
       const pts = obs.points || [];
       if (pts.length < 2) return;
       const rw = obs.roadWidth || 3;
@@ -4141,6 +4373,10 @@ export async function renderVectorSchematicToPdf(
     });
   });
 
+  // 4g-2. Simbol pendukung (garis, panah, kotak, elips) & box catatan skematik
+  drawVectorAnnotations(pdfCv, pdfHalo, scene.annotations || []);
+  pdf.setLineDashPattern([], 0);
+
   // 4h. Note Callout Boxes (drawn above labels; leader lines already drawn in 4e-pre)
   (scene.noteCallouts || []).forEach((nc) => {
     const { bw, bh, badgeW, clippedTarget, lineH } = computeNoteCalloutGeom(nc);
@@ -4182,8 +4418,8 @@ export async function renderVectorSchematicToPdf(
 
   pdf.restoreGraphicsState();
 
-  if (rabSummary && detailPages.length > 0) {
-    renderDetailMaterialPages(pdf, page1Scene, rabSummary, detailPages);
+  if (detailPages.length > 0) {
+    renderDetailMaterialPages(pdf, page1Scene, detailPages);
   }
 
   return pdf;
@@ -4364,6 +4600,11 @@ function legendSymbolToSvg(
       ].join("");
     case "obstacle-alley":
       return `<rect x="${x - 4.2}" y="${y - 0.55}" width="8.4" height="1.1" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="0.18" />`;
+    case "obstacle-fence":
+      return [
+        `<line x1="${x - 4.0}" y1="${y}" x2="${x + 4.0}" y2="${y}" stroke="#78350f" stroke-width="0.75" />`,
+        `<line x1="${x - 3.8}" y1="${y}" x2="${x + 3.8}" y2="${y}" stroke="#fde68a" stroke-width="0.3" stroke-dasharray="0.9 0.7" />`,
+      ].join("");
   }
 }
 
@@ -4394,9 +4635,16 @@ export function renderVectorSceneToSvgString(scene: VectorSchematicScene): strin
   // Clipped Drawing Content
   parts.push(`<g clip-path="url(#draw-area-clip)">`);
 
+  const svgCv = createSvgCanvasAdapter(parts, escXml, wrapTextByWidthMm, clipTextByWidthMm);
+  const svgHalo: HaloTextFn = (t, x, y, sz, c, b, al) => {
+    parts.push(svgTextWithHalo(t, x, y, sz, c, b, 0, al ?? "center"));
+  };
+
   // Obstacles
   scene.obstacles.forEach((obs) => {
-    if (obs.kind === "road" || obs.kind === "alley") {
+    if (obs.kind === "fence") {
+      drawVectorFence(svgCv, svgHalo, obs, scene.drawArea);
+    } else if (obs.kind === "road" || obs.kind === "alley") {
       const pts = obs.points || [];
       if (pts.length < 2) return;
       const rw = obs.roadWidth || 3;
@@ -4705,6 +4953,9 @@ export function renderVectorSceneToSvgString(scene: VectorSchematicScene): strin
     });
   });
 
+  // Simbol pendukung (garis, panah, kotak, elips) & box catatan skematik
+  drawVectorAnnotations(svgCv, svgHalo, scene.annotations || []);
+
   // Note Callout Boxes
   (scene.noteCallouts || []).forEach((nc) => {
     const { bw, bh, badgeW, clippedTarget, lineH } = computeNoteCalloutGeom(nc);
@@ -4737,7 +4988,16 @@ export async function exportVectorSceneToPng(
   widthPx = 3508,
   heightPx = 2480
 ): Promise<void> {
-  const svgString = renderVectorSceneToSvgString(scene);
+  await exportSvgStringToPng(renderVectorSceneToSvgString(scene), filename, widthPx, heightPx);
+}
+
+/** Rasterisasi string SVG halaman A4 (dari renderer vektor) menjadi PNG lalu unduh. */
+export async function exportSvgStringToPng(
+  svgString: string,
+  filename: string,
+  widthPx = 3508,
+  heightPx = 2480
+): Promise<void> {
   const svgWithSize = svgString.replace(
     /width="100%" height="100%"/,
     `width="${widthPx}" height="${heightPx}"`

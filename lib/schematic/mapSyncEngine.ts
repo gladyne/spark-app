@@ -11,6 +11,7 @@ import type {
   NetworkLayer,
   JunctionInfo,
   Connection,
+  MapAnnotation,
   MapNote,
   StandaloneBoxApp,
 } from "../../types/spark";
@@ -25,6 +26,8 @@ import {
 import { buildBranchTapSpecsForLayer, getLayerJunctionSets, resolveJunctionSets } from "../networkGrouping";
 import { haversineMeters } from "../geo";
 import { parseKva } from "../assetStyles";
+import { DEFAULT_NOTE_OFFSET, getMapNoteStyle, getMapNoteWorkMeta } from "../mapNoteStyles";
+import { formatMapNoteSummaryLine, sanitizeNoteTargetLabel } from "../rab/specialWorkRab";
 import { calculateRabVolumes } from "../rab/rabMapper";
 import { convertSchematicToRabLayers } from "../rab/schematicAdapter";
 import {
@@ -48,6 +51,7 @@ export interface SparkMapSyncPayload {
   connections?: Connection[];
   roads?: GeoRoadSegment[];
   mapNotes?: MapNote[];
+  mapAnnotations?: MapAnnotation[];
   standaloneBoxApps?: StandaloneBoxApp[];
   updatedAt?: number;
 }
@@ -1119,7 +1123,11 @@ export function buildMapSyncPlan(
   // 6b. Bangun / selaraskan rintangan Jalan dari peta (OSM + koridor fallback) tanpa menghapus gambar manual user
   const combinedRoads = buildCombinedMapRoads(activeLayers, mapData.roads || []);
   const currentObstacles = currentSchematic.obstacles || [];
-  const manualObstacles = currentObstacles.filter((o) => !o.sourceId?.startsWith("map_road_"));
+  const isMapSyncedAnnotation = (o: SchematicObstacle) =>
+    Boolean(o.sourceId?.startsWith("map_note_") || o.sourceId?.startsWith("map_ann_"));
+  const manualObstacles = currentObstacles.filter(
+    (o) => !o.sourceId?.startsWith("map_road_") && !isMapSyncedAnnotation(o)
+  );
   const existingMapRoadsBySourceId = new Map<string, SchematicObstacle>();
   currentObstacles.forEach((o) => {
     if (o.sourceId?.startsWith("map_road_")) {
@@ -1166,6 +1174,98 @@ export function buildMapSyncPlan(
       points: rawPts,
       roadWidth: hasCustomWidth ? existingRoad!.roadWidth : proportionalRoadWidth,
       label: existingRoad?.label ?? road.name,
+    });
+  });
+
+  // 6c. Box catatan & simbol pendukung (garis, panah, kotak, elips, pagar) dari peta
+  const existingSyncedAnnBySourceId = new Map<string, SchematicObstacle>();
+  currentObstacles.forEach((o) => {
+    if (isMapSyncedAnnotation(o) && o.sourceId) existingSyncedAnnBySourceId.set(o.sourceId, o);
+  });
+  const syncedAnnotationObstacles: SchematicObstacle[] = [];
+  (mapData.mapNotes || []).forEach((note) => {
+    const srcId = `map_note_${note.id}`;
+    const anchor = applyFitTransform(canvasProjector(note.lat, note.lng));
+    const existing = existingSyncedAnnBySourceId.get(srcId);
+    const lines: string[] = [];
+    if (note.workType && note.workType !== "note") lines.push(`[${getMapNoteWorkMeta(note.workType).badge}]`);
+    const target = sanitizeNoteTargetLabel(note.targetLabel);
+    if (target) lines.push(target);
+    if (note.text?.trim()) lines.push(note.text.trim());
+    const rabLine = formatMapNoteSummaryLine(note);
+    if (rabLine) lines.push(`RAB: ${rabLine}`);
+    const offX = note.offsetX ?? DEFAULT_NOTE_OFFSET.offsetX;
+    const offY = note.offsetY ?? DEFAULT_NOTE_OFFSET.offsetY;
+    syncedAnnotationObstacles.push({
+      id: existing?.id || `obs_note_map_${note.id.replace(/[^a-zA-Z0-9_-]/g, "_")}`,
+      sourceId: srcId,
+      type: "obstacle",
+      obstacleType: "note",
+      x: existing ? existing.x : Math.round(anchor.x + offX),
+      y: existing ? existing.y : Math.round(anchor.y + offY),
+      text: lines.join("\n") || "-",
+      color: existing?.color || getMapNoteStyle(note.color).bgHex,
+      anchor: { x: Math.round(anchor.x), y: Math.round(anchor.y) },
+    });
+  });
+  (mapData.mapAnnotations || []).forEach((ann) => {
+    if (!ann.points || ann.points.length < 2) return;
+    const srcId = `map_ann_${ann.id}`;
+    const existing = existingSyncedAnnBySourceId.get(srcId);
+    const pts = ann.points.map((p) => {
+      const pr = applyFitTransform(canvasProjector(p[0], p[1]));
+      return { x: Math.round(pr.x), y: Math.round(pr.y) };
+    });
+    const baseId = existing?.id || `obs_ann_map_${ann.id.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
+    const strokeWidth = Math.max(1, Math.min(6, Math.round((ann.weight || 3) * 0.7 * 2) / 2));
+    if (ann.kind === "fence") {
+      syncedAnnotationObstacles.push({
+        id: baseId,
+        sourceId: srcId,
+        type: "obstacle",
+        obstacleType: "fence",
+        x: pts[0].x,
+        y: pts[0].y,
+        points: pts,
+        roadWidth: 4,
+        label: ann.label || "Pagar",
+      });
+      return;
+    }
+    if (ann.kind === "rect" || ann.kind === "ellipse") {
+      const [p1, p2] = pts;
+      syncedAnnotationObstacles.push({
+        id: baseId,
+        sourceId: srcId,
+        type: "obstacle",
+        obstacleType: "shape",
+        shapeKind: ann.kind,
+        x: Math.round((p1.x + p2.x) / 2),
+        y: Math.round((p1.y + p2.y) / 2),
+        width: Math.max(20, Math.abs(p2.x - p1.x)),
+        height: Math.max(14, Math.abs(p2.y - p1.y)),
+        rotationDeg: 0,
+        strokeColor: ann.color,
+        strokeWidth,
+        dashed: ann.dashed,
+        fillColor: "none",
+        label: ann.label,
+      });
+      return;
+    }
+    syncedAnnotationObstacles.push({
+      id: baseId,
+      sourceId: srcId,
+      type: "obstacle",
+      obstacleType: "shape",
+      shapeKind: ann.kind,
+      x: pts[0].x,
+      y: pts[0].y,
+      points: pts,
+      strokeColor: ann.color,
+      strokeWidth,
+      dashed: ann.dashed,
+      label: ann.label,
     });
   });
 
@@ -1224,7 +1324,7 @@ export function buildMapSyncPlan(
     ...currentSchematic,
     nodes: candidateNodes,
     edges: candidateEdges,
-    obstacles: [...manualObstacles, ...syncedRoadObstacles],
+    obstacles: [...manualObstacles, ...syncedRoadObstacles, ...syncedAnnotationObstacles],
     kop: syncedKop,
     surveyData: syncedSurveyData,
   };

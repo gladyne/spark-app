@@ -16,6 +16,8 @@ import type {
   DragTarget,
   GarduConfig,
   JunctionInfo,
+  MapAnnotation,
+  MapAnnotationKind,
   MapNote,
   MapNoteColor,
   MapNoteWorkType,
@@ -39,6 +41,8 @@ import MapFlyTo from "./map/MapFlyTo";
 import MapCenterTracker from "./map/MapCenterTracker";
 import SavedLayersRenderer from "./map/SavedLayersRenderer";
 import MapNotesRenderer from "./map/MapNotesRenderer";
+import MapAnnotationsLayer from "./map/MapAnnotationsLayer";
+import { newAnnotationId, ANNOTATION_STROKE_COLORS } from "../lib/schematic/annotations";
 
 import GarduModal from "./modals/GarduModal";
 import BoxAppModal from "./modals/BoxAppModal";
@@ -255,6 +259,7 @@ type HistorySnapshot = {
   sisipPoles: Record<number,SisipPoleConfig>;
   savedLayers: NetworkLayer[]; junctions: JunctionInfo[];
   mapNotes: MapNote[];
+  mapAnnotations: MapAnnotation[];
   standaloneBoxApps: StandaloneBoxApp[];
 };
 
@@ -493,6 +498,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
         if (data.groupNames) setGroupNames(data.groupNames);
         const loadedNotes: MapNote[] = Array.isArray(data.mapNotes) ? data.mapNotes : [];
         setMapNotes(loadedNotes);
+        setMapAnnotations(Array.isArray(data.mapAnnotations) ? (data.mapAnnotations as MapAnnotation[]) : []);
         const loadedStandaloneApps: StandaloneBoxApp[] = Array.isArray(data.standaloneBoxApps) ? data.standaloneBoxApps : [];
         setStandaloneBoxApps(loadedStandaloneApps);
         
@@ -589,6 +595,14 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
   const [mapNotes, setMapNotes] = useState<MapNote[]>([]);
   const [showMapNotes, setShowMapNotes] = useState(true);
   const [noteModalDraft, setNoteModalDraft] = useState<NoteDraftState | null>(null);
+
+  // ─── Simbol pendukung gaya Draw.io di peta (garis, panah, kotak, elips, pagar) ───
+  const [mapAnnotations, setMapAnnotations] = useState<MapAnnotation[]>([]);
+  const [showMapAnnotations, setShowMapAnnotations] = useState(true);
+  const [annotTool, setAnnotTool] = useState<MapAnnotationKind | null>(null);
+  const [annotDraft, setAnnotDraft] = useState<[number, number][]>([]);
+  const [selectedAnnotId, setSelectedAnnotId] = useState<string | null>(null);
+  const [showDrawPalette, setShowDrawPalette] = useState(false);
 
   // ─── Gardu state ──────────────────────────────────────────────────────────
   const [gardus, setGardus] = useState<Record<number, GarduConfig>>({});
@@ -724,6 +738,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     savedLayers: savedLayers.map(l => ({ ...l, poles: [...l.poles], line: [...l.line], gardus: { ...l.gardus }, boxApps: l.boxApps ? { ...l.boxApps } : undefined, schoors: { ...l.schoors }, konstruksiOverrides: { ...(l.konstruksiOverrides ?? {}) }, sisipPoles: { ...(l.sisipPoles ?? {}) } })),
     junctions: [...junctions],
     mapNotes: mapNotes.map(n => ({ ...n })),
+    mapAnnotations: mapAnnotations.map(a => ({ ...a, points: a.points.map(p => [p[0], p[1]] as [number, number]) })),
     standaloneBoxApps: standaloneBoxApps.map(b => ({ ...b, config: { ...b.config } })),
   });
   const commitHistory = (desc: string) => {
@@ -739,6 +754,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     setSisipPoles(snap.sisipPoles || {});
     setSavedLayers(snap.savedLayers); setJunctions(snap.junctions);
     setMapNotes(snap.mapNotes || []);
+    setMapAnnotations(snap.mapAnnotations || []);
     setStandaloneBoxApps(snap.standaloneBoxApps || []);
   };
   const handleUndo = () => {
@@ -2222,6 +2238,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     setJunctions([]); setConnections([]);
     setSisipPoles({}); setSisipModalReq(null);
     setMapNotes([]); setNoteModalDraft(null);
+    setMapAnnotations([]); setAnnotTool(null); setAnnotDraft([]); setSelectedAnnotId(null);
     setStandaloneBoxApps([]); setBoxAppModalReq(null);
   };
 
@@ -2583,6 +2600,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
             connections,
             groupNames,
             mapNotes,
+            mapAnnotations,
             standaloneBoxApps,
           },
           mapCenter: center,
@@ -2750,6 +2768,109 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
   }, [savedLayers, junctions]);
 
   // ─── Edit mode toggles ────────────────────────────────────────────────────
+  // ─── Simbol pendukung (Draw.io) di peta: gambar, pilih, ubah, hapus ─────────
+  const ANNOT_TOOL_LABELS: Record<MapAnnotationKind, string> = {
+    line: "Garis",
+    arrow: "Panah",
+    "double-arrow": "Panah 2 Arah",
+    rect: "Kotak",
+    ellipse: "Elips",
+    fence: "Pagar",
+  };
+
+  const activateAnnotTool = (tool: MapAnnotationKind | null) => {
+    setEditMode(null);
+    setMode(null);
+    setConnectMode(false);
+    setConnectFirst(null);
+    setUnderbuildStartPole(null);
+    setAnnotDraft([]);
+    setSelectedAnnotId(null);
+    setAnnotTool(prev => (prev === tool ? null : tool));
+    if (tool) setShowMapAnnotations(true);
+  };
+
+  const finishAnnotDraft = (pts: [number, number][] = annotDraft) => {
+    if (!annotTool || pts.length < 2) return;
+    commitHistory(`Gambar ${ANNOT_TOOL_LABELS[annotTool]}`);
+    const now = Date.now();
+    const isFence = annotTool === "fence";
+    const ann: MapAnnotation = {
+      id: newAnnotationId("ann"),
+      kind: annotTool,
+      points: annotTool === "rect" || annotTool === "ellipse" ? [pts[0], pts[pts.length - 1]] : pts,
+      color: isFence ? "#78350f" : "#dc2626",
+      weight: isFence ? 4 : 3,
+      label: isFence ? "Pagar" : undefined,
+      createdAt: now,
+      updatedAt: now,
+    };
+    setMapAnnotations(prev => [...prev, ann]);
+    setAnnotDraft([]);
+    setAnnotTool(null);
+    setSelectedAnnotId(ann.id);
+  };
+
+  const handleAddAnnotPoint = (pt: [number, number], shiftKey: boolean) => {
+    if (!annotTool) return;
+    const next = [...annotDraft, pt];
+    const isBoxTool = annotTool === "rect" || annotTool === "ellipse";
+    // Kotak/elips: 2 klik sudut. Garis/panah: klik kedua langsung selesai (Shift = tambah titik belok). Pagar: multi-titik.
+    if (next.length >= 2 && (isBoxTool || (annotTool !== "fence" && !shiftKey))) {
+      finishAnnotDraft(next);
+    } else {
+      setAnnotDraft(next);
+    }
+  };
+
+  const updateAnnotation = (id: string, patch: Partial<MapAnnotation>, historyDesc?: string) => {
+    if (historyDesc) commitHistory(historyDesc);
+    setMapAnnotations(prev => prev.map(a => (a.id === id ? { ...a, ...patch, updatedAt: Date.now() } : a)));
+  };
+
+  const deleteAnnotation = (id: string) => {
+    commitHistory("Hapus simbol peta");
+    setMapAnnotations(prev => prev.filter(a => a.id !== id));
+    setSelectedAnnotId(null);
+  };
+
+  const handleMoveAnnotPoint = (id: string, idx: number, pt: [number, number]) => {
+    setMapAnnotations(prev =>
+      prev.map(a => (a.id === id ? { ...a, points: a.points.map((p, i) => (i === idx ? pt : p)), updatedAt: Date.now() } : a))
+    );
+  };
+
+  // Mode lain (sisip, catatan, dll.) aktif → hentikan mode gambar simbol
+  useEffect(() => {
+    if (editMode) {
+      setAnnotTool(null);
+      setAnnotDraft([]);
+    }
+  }, [editMode]);
+
+  // Shortcut: Enter selesai, Esc batal, Delete hapus simbol terpilih
+  const annotKeyRef = useRef({ annotTool, annotDraft, selectedAnnotId, finishAnnotDraft, deleteAnnotation });
+  annotKeyRef.current = { annotTool, annotDraft, selectedAnnotId, finishAnnotDraft, deleteAnnotation };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement || t?.isContentEditable) return;
+      const st = annotKeyRef.current;
+      if (e.key === "Escape") {
+        if (st.annotTool) { setAnnotTool(null); setAnnotDraft([]); }
+        else if (st.selectedAnnotId) setSelectedAnnotId(null);
+      } else if (e.key === "Enter" && st.annotTool && st.annotDraft.length >= 2) {
+        e.preventDefault();
+        st.finishAnnotDraft();
+      } else if ((e.key === "Delete" || e.key === "Backspace") && st.selectedAnnotId && !st.annotTool) {
+        e.preventDefault();
+        st.deleteAnnotation(st.selectedAnnotId);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   const toggleEditMode = (selectedMode: "insert" | "delete" | "gardu" | "schoor" | "konstruksi" | "note" | "underbuild" | "box-app" | "outlet-baru" | "rehab-inlet") => {
     setMode(null);
     setConnectMode(false);
@@ -3617,6 +3738,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
         junctions: junctions || [],
         connections: connections || [],
         mapNotes: mapNotes || [],
+        mapAnnotations: mapAnnotations || [],
         standaloneBoxApps: standaloneBoxApps || [],
         roads: buildCombinedMapRoads(allLayersForRoads, fetchedOsmRoads),
         updatedAt: Date.now(),
@@ -3629,7 +3751,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     projectId, projectName, savedLayers, poles, line, jenisJaringan, statusJaringan,
     offsetSide, jarakGawang, tinggiTiang, materialTiang, kekuatanTiang, posisiTiang,
     konduktorJenis, kabelTipe, rabCategory, gardus, boxApps, effectiveSchoors, konstruksiOverrides, kondukturUkuran,
-    poleData, junctions, connections, mapNotes, standaloneBoxApps, fetchedOsmRoads,
+    poleData, junctions, connections, mapNotes, mapAnnotations, standaloneBoxApps, fetchedOsmRoads,
   ]);
 
   // ─── Line color / style ───────────────────────────────────────────────────
@@ -3920,6 +4042,123 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
           </div>
         )}
 
+        {/* Banner mode gambar simbol aktif */}
+        {annotTool && (
+          <div className="absolute top-20 left-1/2 -translate-x-1/2 z-[1001]
+                          bg-sky-600 text-white pl-4 pr-2 py-1.5 rounded-full shadow-lg border border-sky-400
+                          font-bold text-xs flex items-center gap-2.5 max-w-[92vw]">
+            <span>
+              ✏️ {ANNOT_TOOL_LABELS[annotTool]} —{" "}
+              {annotTool === "rect" || annotTool === "ellipse"
+                ? "klik sudut pertama lalu sudut berlawanan"
+                : annotTool === "fence"
+                ? `klik titik-titik pagar (${annotDraft.length} titik), lalu Selesai / Enter / dobel klik`
+                : "klik titik awal lalu titik akhir (tahan Shift untuk titik belok)"}
+            </span>
+            {annotDraft.length >= 2 && (
+              <button
+                type="button"
+                onClick={() => finishAnnotDraft()}
+                className="px-2.5 py-0.5 rounded-full bg-white text-sky-800 hover:bg-sky-50 text-[11px] font-extrabold cursor-pointer"
+              >
+                Selesai
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => { setAnnotTool(null); setAnnotDraft([]); }}
+              className="px-2.5 py-0.5 rounded-full bg-sky-800 text-white hover:bg-sky-900 text-[11px] font-extrabold cursor-pointer"
+            >
+              Batal
+            </button>
+          </div>
+        )}
+
+        {/* Panel atribut simbol peta terpilih */}
+        {!annotTool && selectedAnnotId && (() => {
+          const ann = mapAnnotations.find(a => a.id === selectedAnnotId);
+          if (!ann) return null;
+          const isLineKind = ann.kind === "line" || ann.kind === "arrow" || ann.kind === "double-arrow";
+          return (
+            <div className="absolute top-20 left-1/2 -translate-x-1/2 z-[1001] bg-white text-slate-800 border border-sky-300 rounded-xl shadow-xl px-3 py-2 text-xs flex items-center gap-2.5 flex-wrap max-w-[94vw]">
+              <span className="font-black text-sky-800 uppercase tracking-tight">✏️ {ANNOT_TOOL_LABELS[ann.kind]}</span>
+              <input
+                type="text"
+                value={ann.label || ""}
+                onChange={(e) => updateAnnotation(ann.id, { label: e.target.value })}
+                placeholder="Teks / keterangan"
+                className="px-2 py-1 border border-slate-300 rounded font-semibold text-xs w-40 outline-none focus:border-sky-500"
+              />
+              {ann.kind !== "fence" && (
+                <div className="flex items-center gap-1">
+                  {ANNOTATION_STROKE_COLORS.map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() => updateAnnotation(ann.id, { color: c }, "Ubah warna simbol")}
+                      className={`w-4 h-4 rounded-full border-2 cursor-pointer ${ann.color === c ? "border-amber-400 scale-125" : "border-white"}`}
+                      style={{ backgroundColor: c }}
+                    />
+                  ))}
+                </div>
+              )}
+              <select
+                value={ann.weight}
+                onChange={(e) => updateAnnotation(ann.id, { weight: parseFloat(e.target.value) || 3 }, "Ubah tebal simbol")}
+                className="px-1 py-0.5 border border-slate-300 rounded text-xs font-bold"
+                title="Tebal garis"
+              >
+                {[2, 3, 4, 5, 6, 8].map((w) => <option key={w} value={w}>{w}px</option>)}
+              </select>
+              {ann.kind !== "fence" && (
+                <label className="flex items-center gap-1 font-bold text-slate-600 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={!!ann.dashed}
+                    onChange={(e) => updateAnnotation(ann.id, { dashed: e.target.checked }, "Ubah gaya garis")}
+                  />
+                  Putus-putus
+                </label>
+              )}
+              {isLineKind && (
+                <>
+                  <select
+                    value={ann.kind}
+                    onChange={(e) => updateAnnotation(ann.id, { kind: e.target.value as MapAnnotationKind }, "Ubah jenis panah")}
+                    className="px-1 py-0.5 border border-slate-300 rounded text-xs font-bold"
+                  >
+                    <option value="line">Garis</option>
+                    <option value="arrow">Panah</option>
+                    <option value="double-arrow">Panah 2 Arah</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => updateAnnotation(ann.id, { points: [...ann.points].reverse() }, "Balik arah panah")}
+                    className="px-2 py-0.5 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded font-bold cursor-pointer"
+                  >
+                    ⇄ Balik
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                onClick={() => deleteAnnotation(ann.id)}
+                className="px-2 py-0.5 bg-red-600 hover:bg-red-500 text-white rounded font-bold cursor-pointer"
+              >
+                🗑️ Hapus
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedAnnotId(null)}
+                className="px-2 py-0.5 bg-slate-200 hover:bg-slate-300 rounded font-bold cursor-pointer"
+                title="Tutup (Esc)"
+              >
+                ✕
+              </button>
+            </div>
+          );
+        })()}
+
         {/* Banner mode catatan aktif */}
         {editMode === "note" && !connectMode && (
           <div className="absolute top-20 left-1/2 -translate-x-1/2 z-[1001]
@@ -4077,6 +4316,64 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
           <span>➕</span>
           <span className="hidden sm:inline">{editMode === "insert" ? "Sisip Aktif" : "Sisip"}</span>
         </button>
+
+        {/* Tombol Cepat Gambar Simbol Pendukung (gaya Draw.io) di Peta */}
+        <button
+          type="button"
+          onClick={() => {
+            setShowDrawPalette(prev => !prev);
+            if (showDrawPalette) { setAnnotTool(null); setAnnotDraft([]); }
+          }}
+          title="Gambar simbol pendukung: garis, panah, kotak, elips, pagar"
+          className={`absolute top-[202px] left-[10px] z-[500] h-[30px] px-2 border-2 rounded shadow-sm flex items-center gap-1 text-[11px] font-bold transition-colors cursor-pointer ${
+            showDrawPalette || annotTool
+              ? "bg-sky-600 text-white border-sky-700 shadow-sky-500/30"
+              : "bg-white hover:bg-sky-50 text-slate-700 hover:text-sky-700 border-black/20"
+          }`}
+        >
+          <span>✏️</span>
+          <span className="hidden sm:inline">Gambar</span>
+          {mapAnnotations.length > 0 && (
+            <span className={`px-1.5 rounded-full text-[9px] font-extrabold ${showDrawPalette || annotTool ? "bg-white text-sky-700" : "bg-sky-100 text-sky-800"}`}>
+              {mapAnnotations.length}
+            </span>
+          )}
+        </button>
+
+        {showDrawPalette && (
+          <div className="absolute top-[238px] left-[10px] z-[500] bg-white border-2 border-black/20 rounded shadow-md p-1 flex flex-col gap-0.5 w-[118px]">
+            {(["line", "arrow", "double-arrow", "rect", "ellipse", "fence"] as MapAnnotationKind[]).map((tool) => (
+              <button
+                key={tool}
+                type="button"
+                onClick={() => activateAnnotTool(tool)}
+                className={`h-[26px] px-1.5 rounded flex items-center gap-1.5 text-[11px] font-bold cursor-pointer transition-colors ${
+                  annotTool === tool ? "bg-sky-600 text-white" : "text-slate-700 hover:bg-sky-50"
+                }`}
+              >
+                <svg width="18" height="12" viewBox="0 0 18 12" className="flex-shrink-0">
+                  {tool === "line" && <line x1="2" y1="10" x2="16" y2="2" stroke="currentColor" strokeWidth="1.8" />}
+                  {tool === "arrow" && (<><line x1="2" y1="10" x2="12" y2="4" stroke="currentColor" strokeWidth="1.8" /><polygon points="16,2 10,3 13,7.6" fill="currentColor" /></>)}
+                  {tool === "double-arrow" && (<><line x1="6" y1="8" x2="12" y2="4" stroke="currentColor" strokeWidth="1.8" /><polygon points="16,2 10,3 13,7.6" fill="currentColor" /><polygon points="2,10 8,9 5,4.4" fill="currentColor" /></>)}
+                  {tool === "rect" && <rect x="2" y="2" width="14" height="8" rx="1" fill="none" stroke="currentColor" strokeWidth="1.6" />}
+                  {tool === "ellipse" && <ellipse cx="9" cy="6" rx="7" ry="4" fill="none" stroke="currentColor" strokeWidth="1.6" />}
+                  {tool === "fence" && (<><line x1="1" y1="6" x2="17" y2="6" stroke="#78350f" strokeWidth="3" /><line x1="1" y1="6" x2="17" y2="6" stroke="#fde68a" strokeWidth="1.2" strokeDasharray="3 2" /></>)}
+                </svg>
+                <span>{ANNOT_TOOL_LABELS[tool]}</span>
+              </button>
+            ))}
+            <div className="h-px bg-slate-200 my-0.5" />
+            <button
+              type="button"
+              onClick={() => setShowMapAnnotations(v => !v)}
+              className="h-[24px] px-1.5 rounded flex items-center gap-1 text-[10px] font-bold cursor-pointer text-slate-600 hover:bg-slate-100"
+              title={showMapAnnotations ? "Sembunyikan simbol di peta & PDF" : "Tampilkan simbol"}
+            >
+              <span>{showMapAnnotations ? "👁️" : "🙈"}</span>
+              <span>{showMapAnnotations ? "Simbol ON" : "Simbol OFF"}</span>
+            </button>
+          </div>
+        )}
 
         <MapContainer center={[-0.7893, 113.9213]} zoom={5} maxZoom={22} className="h-full w-full" ref={mapRef}>
           <LayersControl position="topright">
@@ -4238,6 +4535,19 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
             onStartDragOffset={handleStartDragNoteOffset}
             onDragNoteOffset={handleDragNoteOffset}
             onMoveNoteAnchor={handleMoveNoteAnchor}
+          />
+
+          <MapAnnotationsLayer
+            annotations={mapAnnotations}
+            visible={showMapAnnotations}
+            activeTool={annotTool}
+            draftPoints={annotDraft}
+            selectedId={selectedAnnotId}
+            onAddDraftPoint={handleAddAnnotPoint}
+            onFinishDraft={() => finishAnnotDraft()}
+            onSelect={(id) => { setSelectedAnnotId(id); setEditMode(null); }}
+            onStartMovePoint={() => commitHistory("Geser titik simbol")}
+            onMovePoint={handleMoveAnnotPoint}
           />
 
           {/* ─── Box APP Mandiri / Tembok di Peta ───────────────────────── */}
@@ -5094,6 +5404,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                   junctions: pdfJunctions,
                   roads: fetchedOsmRoads,
                   mapNotes: showMapNotes ? mapNotes : [],
+                  mapAnnotations: showMapAnnotations ? mapAnnotations : [],
                   standaloneBoxApps,
                   rabSummary,
                 });

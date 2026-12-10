@@ -4,6 +4,7 @@ import type {
   SchematicEdge,
   SchematicObstacle,
 } from "../../types/schematic";
+import { getObstacleBounds, isBoxObstacle, obstacleTouchesRect } from "./annotations";
 
 export interface PageBoundary {
   id: string;
@@ -86,21 +87,12 @@ export function getSchematicBounds(schematic: SchematicData): {
   });
 
   obstacles.forEach((o) => {
-    if (o.obstacleType === "building") {
-      const w = (o.width || 80) / 2 + 25;
-      const h = (o.height || 50) / 2 + 25;
-      minX = Math.min(minX, o.x - w);
-      maxX = Math.max(maxX, o.x + w);
-      minY = Math.min(minY, o.y - h);
-      maxY = Math.max(maxY, o.y + h);
-    } else if (o.points && o.points.length > 0) {
-      o.points.forEach((p) => {
-        minX = Math.min(minX, p.x - 30);
-        maxX = Math.max(maxX, p.x + 30);
-        minY = Math.min(minY, p.y - 30);
-        maxY = Math.max(maxY, p.y + 30);
-      });
-    }
+    const b = getObstacleBounds(o, isBoxObstacle(o) ? 25 : 30);
+    if (!b) return;
+    minX = Math.min(minX, b.minX);
+    maxX = Math.max(maxX, b.maxX);
+    minY = Math.min(minY, b.minY);
+    maxY = Math.max(maxY, b.maxY);
   });
 
   const width = Math.max(200, maxX - minX);
@@ -417,17 +409,8 @@ export function calculatePagination({
       );
 
       const hasObstacles = obstacles.some((o) => {
-        if (o.obstacleType === "building") {
-          return (
-            o.x >= rect.x - 40 &&
-            o.x <= rect.x + rect.width + 40 &&
-            o.y >= rect.y - 30 &&
-            o.y <= rect.y + rect.height + 30
-          );
-        }
-        return (o.points || []).some(
-          (p) => p.x >= rect.x && p.x <= rect.x + rect.width && p.y >= rect.y && p.y <= rect.y + rect.height
-        );
+        if (isBoxObstacle(o)) return obstacleTouchesRect(o, rect, 35);
+        return obstacleTouchesRect(o, rect, 0);
       });
 
       // Halaman kosong (tanpa tiang & tanpa obstacle) otomatis dilewati
@@ -486,17 +469,8 @@ export function calculatePagination({
 
     const obstacleIds = obstacles
       .filter((o) => {
-        if (o.obstacleType === "building") {
-          return (
-            o.x >= rect.x - 60 &&
-            o.x <= rect.x + rect.width + 60 &&
-            o.y >= rect.y - 40 &&
-            o.y <= rect.y + rect.height + 40
-          );
-        }
-        return (o.points || []).some(
-          (pt) => pt.x >= rect.x - 30 && pt.x <= rect.x + rect.width + 30 && pt.y >= rect.y - 30 && pt.y <= rect.y + rect.height + 30
-        );
+        if (isBoxObstacle(o)) return obstacleTouchesRect(o, rect, 60);
+        return obstacleTouchesRect(o, rect, 30);
       })
       .map((o) => o.id);
 

@@ -9,6 +9,7 @@ import type {
   SchematicEdgeType,
   SchematicObstacle,
   ObstacleType,
+  AnnotationShapeKind,
 } from "../../types/schematic";
 import {
   SPARK_ASSET_COLORS,
@@ -28,6 +29,17 @@ import {
   parseKva,
 } from "../../lib/assetStyles";
 import TiangCascadingSelects from "../common/TiangCascadingSelects";
+import { FenceSvg, NoteSvg, ShapeSvg } from "./AnnotationSvg";
+import {
+  ANNOTATION_FILL_COLORS,
+  ANNOTATION_STROKE_COLORS,
+  NOTE_BG_COLORS,
+  SHAPE_KIND_LABELS,
+  getObstacleBounds,
+  isBoxObstacle,
+  isLineShapeKind,
+  newAnnotationId,
+} from "../../lib/schematic/annotations";
 import { convertSchematicToRabLayers } from "../../lib/rab/schematicAdapter";
 import { calculateRabVolumes } from "../../lib/rab/rabMapper";
 import { formatRupiah } from "../sidebar/RabSummaryPanel";
@@ -245,6 +257,12 @@ export type ActiveTool =
   | "obstacle-alley"
   | "obstacle-fence"
   | "obstacle-note"
+  // Simbol Pendukung gaya Draw.io
+  | "shape-line"
+  | "shape-arrow"
+  | "shape-double-arrow"
+  | "shape-rect"
+  | "shape-ellipse"
   // Legacy aliases
   | "tiang-rencana"
   | "tiang-tr"
@@ -252,6 +270,24 @@ export type ActiveTool =
   | "kabel-rencana"
   | "kabel-tm"
   | "kabel-tr";
+
+/** Tool simbol garis/panah → jenis simbol (null bila bukan tool garis). */
+function getLineShapeKindForTool(tool: string): AnnotationShapeKind | null {
+  if (tool === "shape-line") return "line";
+  if (tool === "shape-arrow") return "arrow";
+  if (tool === "shape-double-arrow") return "double-arrow";
+  return null;
+}
+
+/** Tool yang menggambar jalur multi-titik (jalan, gang, pagar, garis, panah). */
+function isPolylineDrawTool(tool: string): boolean {
+  return (
+    tool === "obstacle-road" ||
+    tool === "obstacle-alley" ||
+    tool === "obstacle-fence" ||
+    getLineShapeKindForTool(tool) !== null
+  );
+}
 
 const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function SchematicCanvas(
   { schematic, onChange, isPrinting = false }: Props,
@@ -270,6 +306,8 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
 
   // Obstacle Drawing & Interactive Transform States
   const [roadDraftPoints, setRoadDraftPoints] = useState<{ x: number; y: number }[] | null>(null);
+  const [draggingVertex, setDraggingVertex] = useState<{ id: string; idx: number } | null>(null);
+  const noteTextareaRef = useRef<HTMLTextAreaElement>(null);
   const [currentHoverCoords, setCurrentHoverCoords] = useState<{ x: number; y: number } | null>(null);
   const [draggingObstacleId, setDraggingObstacleId] = useState<string | null>(null);
   const [obstacleDragStartSnapshot, setObstacleDragStartSnapshot] = useState<SchematicObstacle | null>(null);
@@ -551,21 +589,12 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
     });
 
     obstacles.forEach((o) => {
-      if (o.obstacleType === "building") {
-        const hw = (o.width || 80) / 2 + 10;
-        const hh = (o.height || 50) / 2 + 10;
-        minX = Math.min(minX, o.x - hw);
-        maxX = Math.max(maxX, o.x + hw);
-        minY = Math.min(minY, o.y - hh);
-        maxY = Math.max(maxY, o.y + hh);
-      } else if (o.points) {
-        o.points.forEach((p) => {
-          minX = Math.min(minX, p.x - 20);
-          maxX = Math.max(maxX, p.x + 20);
-          minY = Math.min(minY, p.y - 20);
-          maxY = Math.max(maxY, p.y + 20);
-        });
-      }
+      const b = getObstacleBounds(o, isBoxObstacle(o) ? 10 : 20);
+      if (!b) return;
+      minX = Math.min(minX, b.minX);
+      maxX = Math.max(maxX, b.maxX);
+      minY = Math.min(minY, b.minY);
+      maxY = Math.max(maxY, b.maxY);
     });
 
     const contentW = Math.max(80, maxX - minX);
@@ -1092,6 +1121,28 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
 
   const handleFinishRoadDraft = useCallback(() => {
     if (!roadDraftPoints || roadDraftPoints.length < 2) return;
+    const lineKind = getLineShapeKindForTool(activeTool);
+    if (lineKind) {
+      const newShape: SchematicObstacle = {
+        id: newAnnotationId("obs_shape"),
+        type: "obstacle",
+        obstacleType: "shape",
+        shapeKind: lineKind,
+        x: roadDraftPoints[0].x,
+        y: roadDraftPoints[0].y,
+        points: roadDraftPoints,
+        strokeColor: "#0f172a",
+        strokeWidth: 2,
+      };
+      pushState({
+        ...schematic,
+        obstacles: [...(schematic.obstacles || []), newShape],
+      });
+      setRoadDraftPoints(null);
+      setSelectedObstacleId(newShape.id);
+      setActiveTool("select");
+      return;
+    }
     const isHighway = activeTool === "obstacle-road";
     const isFence = activeTool === "obstacle-fence";
     const newObs: SchematicObstacle = {
@@ -1295,6 +1346,18 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
       startMouseX: coords.x,
       startMouseY: coords.y,
     });
+  };
+
+  // Mulai geser satu titik jalur (vertex) pagar / garis / panah / jalan
+  const handleVertexMouseDown = (obs: SchematicObstacle, idx: number, e: React.MouseEvent) => {
+    if (activeTool !== "select") return;
+    e.stopPropagation();
+    e.preventDefault();
+    // Simpan kondisi sebelum digeser agar Undo kembali ke posisi semula
+    setPast(prev => [...prev.slice(-49), schematic]);
+    setFuture([]);
+    setSelectedObstacleId(obs.id);
+    setDraggingVertex({ id: obs.id, idx });
   };
 
   const renderBuildingSvg = (obs: SchematicObstacle) => {
@@ -1617,22 +1680,59 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
           </g>
         )}
 
-        {/* Vertex Handles saat Ter-select */}
-        {isSelected && pts.map((pt, idx) => (
-          <circle
-            key={idx}
-            cx={pt.x}
-            cy={pt.y}
-            r={5}
-            fill="#ffffff"
-            stroke="#0284c7"
-            strokeWidth={2}
-            className="cursor-move"
-          />
-        ))}
+        {/* Vertex Handles saat Ter-select (bisa digeser) */}
+        {isSelected && renderVertexHandles(obs)}
       </g>
     );
   };
+
+  // Handle titik jalur (vertex) yang bisa digeser untuk pagar, garis & panah
+  const renderVertexHandles = (obs: SchematicObstacle) => {
+    const pts = obs.points || [];
+    return pts.map((pt, idx) => (
+      <circle
+        key={`vh-${idx}`}
+        cx={pt.x}
+        cy={pt.y}
+        r={5}
+        fill="#ffffff"
+        stroke="#0284c7"
+        strokeWidth={2}
+        className="cursor-move"
+        onMouseDown={(e) => handleVertexMouseDown(obs, idx, e)}
+      />
+    ));
+  };
+
+  // Bingkai seleksi + handle resize & rotasi untuk obstacle berbentuk kotak (kotak, elips)
+  const renderBoxSelection = (obs: SchematicObstacle, w: number, h: number) => (
+    <g transform={`translate(${obs.x}, ${obs.y}) rotate(${obs.rotationDeg || 0})`}>
+      <rect x={-w / 2 - 6} y={-h / 2 - 6} width={w + 12} height={h + 12} fill="none" stroke="#0284c7" strokeWidth={1.8} strokeDasharray="4 3" rx={4} />
+      <g
+        transform={`translate(0, ${-h / 2 - 20})`}
+        onMouseDown={(e) => handleObstacleRotateMouseDown(obs, e)}
+        className="cursor-grab active:cursor-grabbing"
+      >
+        <line x1={0} y1={0} x2={0} y2={16} stroke="#0284c7" strokeWidth={1.5} strokeDasharray="2 2" />
+        <circle r={6.5} fill="#0284c7" stroke="#ffffff" strokeWidth={2} />
+        <path d="M -3 -1 A 3 3 0 1 1 1 3" fill="none" stroke="#ffffff" strokeWidth={1.2} strokeLinecap="round" />
+      </g>
+      {(["nw", "ne", "se", "sw"] as const).map((hd) => (
+        <rect
+          key={hd}
+          x={(hd.includes("w") ? -w / 2 : w / 2) - 4}
+          y={(hd.includes("n") ? -h / 2 : h / 2) - 4}
+          width={8}
+          height={8}
+          fill="#ffffff"
+          stroke="#0284c7"
+          strokeWidth={1.5}
+          className={hd === "nw" || hd === "se" ? "cursor-nwse-resize" : "cursor-nesw-resize"}
+          onMouseDown={(e) => handleObstacleResizeMouseDown(obs, hd, e)}
+        />
+      ))}
+    </g>
+  );
 
   const renderFenceSvg = (obs: SchematicObstacle) => {
     const isSelected = selectedObstacleId === obs.id;
@@ -1640,12 +1740,6 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
     if (pts.length < 2) return null;
     const pathD = pts.reduce((acc, p, idx) => `${acc} ${idx === 0 ? "M" : "L"} ${p.x} ${p.y}`, "");
     const w = obs.roadWidth || 4;
-    const midIdx = Math.floor((pts.length - 1) / 2);
-    const pA = pts[midIdx];
-    const pB = pts[midIdx + 1] || pA;
-    const midX = (pA.x + pB.x) / 2;
-    const midY = (pA.y + pB.y) / 2;
-    const label = obs.label;
     return (
       <g
         key={obs.id}
@@ -1656,69 +1750,52 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
         {isSelected && (
           <path d={pathD} fill="none" stroke="#0284c7" strokeWidth={w + 8} strokeLinecap="round" strokeLinejoin="round" opacity={0.35} />
         )}
-        {/* area klik yang lebih lebar */}
-        <path d={pathD} fill="none" stroke="transparent" strokeWidth={w + 10} />
-        <path d={pathD} fill="none" stroke="#78350f" strokeWidth={w} strokeLinecap="butt" strokeLinejoin="round" />
-        {/* Garis tiang pagar (putus-putus putih di tengah) memberi kesan pagar */}
-        <path d={pathD} fill="none" stroke="#fde68a" strokeWidth={Math.max(1, w - 2)} strokeDasharray="5 4" strokeLinejoin="round" />
-        {label && (
-          <g transform={`translate(${midX}, ${midY - 10})`}>
-            <rect x={-(label.length * 3.2 + 6)} y={-8} width={label.length * 6.4 + 12} height={15} rx={3.5} fill="rgba(255,255,255,0.95)" stroke="rgba(120,53,15,0.5)" strokeWidth={0.8} />
-            <text x={0} y={3} textAnchor="middle" fontSize={8.5} fontWeight={800} fill="#78350f" fontFamily="system-ui, -apple-system, sans-serif" className="select-none">
-              {label}
-            </text>
-          </g>
-        )}
-        {isSelected && pts.map((pt, idx) => (
-          <circle key={idx} cx={pt.x} cy={pt.y} r={5} fill="#ffffff" stroke="#0284c7" strokeWidth={2} />
-        ))}
+        <FenceSvg obs={obs} />
+        {isSelected && renderVertexHandles(obs)}
       </g>
     );
   };
 
   const renderNoteSvg = (obs: SchematicObstacle) => {
     const isSelected = selectedObstacleId === obs.id;
-    const lines = (obs.text || "").split("\n");
-    const fontSize = 9;
-    const lineH = 12;
-    const maxLen = Math.max(8, ...lines.map((l) => l.length));
-    const w = Math.max(obs.width || 120, Math.min(300, maxLen * 5.4 + 16));
-    const h = Math.max(obs.height || 40, lines.length * lineH + 12);
-    const fill = obs.color || "#fde047";
     return (
       <g
         key={obs.id}
-        transform={`translate(${obs.x}, ${obs.y})`}
         onMouseDown={(e) => handleObstacleMouseDown(obs, e)}
         onClick={(e) => handleObstacleClick(obs, e)}
+        onDoubleClick={(e) => { e.stopPropagation(); setSelectedObstacleId(obs.id); setTimeout(() => noteTextareaRef.current?.focus(), 0); }}
         className="cursor-move select-none"
       >
-        <rect x={-w / 2} y={-h / 2} width={w} height={h} rx={3} fill="rgba(0,0,0,0.15)" transform="translate(2,3)" />
-        <rect
-          x={-w / 2}
-          y={-h / 2}
-          width={w}
-          height={h}
-          rx={3}
-          fill={fill}
-          stroke={isSelected ? "#0284c7" : "rgba(0,0,0,0.35)"}
-          strokeWidth={isSelected ? 2 : 1}
-          strokeDasharray={isSelected ? "4 3" : undefined}
-        />
-        {lines.map((ln, i) => (
-          <text
-            key={i}
-            x={-w / 2 + 8}
-            y={-h / 2 + 6 + lineH * (i + 0.8)}
-            fontSize={fontSize}
-            fontWeight={600}
-            fill="#1e293b"
-            fontFamily="system-ui, -apple-system, sans-serif"
-            className="select-none"
-          >
-            {ln}
-          </text>
-        ))}
+        <NoteSvg obs={obs} selected={isSelected} />
+      </g>
+    );
+  };
+
+  const renderShapeSvg = (obs: SchematicObstacle) => {
+    const isSelected = selectedObstacleId === obs.id;
+    const isLine = isLineShapeKind(obs.shapeKind);
+    const pts = obs.points || [];
+    if (isLine && pts.length < 2) return null;
+    return (
+      <g
+        key={obs.id}
+        onMouseDown={(e) => handleObstacleMouseDown(obs, e)}
+        onClick={(e) => handleObstacleClick(obs, e)}
+        className={isLine ? "cursor-pointer select-none" : "cursor-move select-none"}
+      >
+        {isSelected && isLine && (
+          <path
+            d={pts.reduce((acc, p, idx) => `${acc} ${idx === 0 ? "M" : "L"} ${p.x} ${p.y}`, "")}
+            fill="none"
+            stroke="#0284c7"
+            strokeWidth={(obs.strokeWidth || 2) + 8}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            opacity={0.3}
+          />
+        )}
+        <ShapeSvg obs={obs} />
+        {isSelected && (isLine ? renderVertexHandles(obs) : renderBoxSelection(obs, obs.width || 100, obs.height || 60))}
       </g>
     );
   };
@@ -1727,9 +1804,35 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
     if (!roadDraftPoints || roadDraftPoints.length === 0) return null;
     const isHighway = activeTool === "obstacle-road";
     const isFence = activeTool === "obstacle-fence";
+    const lineShapeKind = getLineShapeKindForTool(activeTool);
     const roadW = isFence ? 4 : isHighway ? 24 : 10;
     const allPts = currentHoverCoords ? [...roadDraftPoints, currentHoverCoords] : roadDraftPoints;
     const pathD = allPts.reduce((acc, p, idx) => `${acc} ${idx === 0 ? "M" : "L"} ${p.x} ${p.y}`, "");
+
+    if (lineShapeKind) {
+      return (
+        <g className="road-draft-preview pointer-events-none select-none" opacity={0.75}>
+          {allPts.length >= 2 && (
+            <ShapeSvg
+              obs={{
+                id: "draft",
+                type: "obstacle",
+                obstacleType: "shape",
+                shapeKind: lineShapeKind,
+                x: 0,
+                y: 0,
+                points: allPts,
+                strokeColor: "#0284c7",
+                strokeWidth: 2,
+              }}
+            />
+          )}
+          {roadDraftPoints.map((p, idx) => (
+            <circle key={idx} cx={p.x} cy={p.y} r={4} fill="#0284c7" stroke="#ffffff" strokeWidth={1.5} />
+          ))}
+        </g>
+      );
+    }
 
     return (
       <g className="road-draft-preview pointer-events-none select-none">
@@ -1808,6 +1911,21 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
       return;
     }
 
+    // Geser titik jalur (vertex)
+    if (draggingVertex) {
+      const nx = Math.round(coords.x);
+      const ny = Math.round(coords.y);
+      onChange({
+        ...schematic,
+        obstacles: (schematic.obstacles || []).map(o => {
+          if (o.id !== draggingVertex.id || !o.points) return o;
+          const pts = o.points.map((p, i) => (i === draggingVertex.idx ? { x: nx, y: ny } : p));
+          return { ...o, points: pts };
+        }),
+      });
+      return;
+    }
+
     // Obstacle resizing
     if (resizingObstacle) {
       const rawDx = coords.x - resizingObstacle.startMouseX;
@@ -1862,7 +1980,7 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
         ...schematic,
         obstacles: (schematic.obstacles || []).map(o => {
           if (o.id !== draggingObstacleId) return o;
-          if (o.obstacleType === "building" || o.obstacleType === "note") {
+          if (isBoxObstacle(o)) {
             return {
               ...o,
               x: Math.round(obstacleDragStartSnapshot.x + dx),
@@ -2110,6 +2228,9 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
   // Drag end: commit history jika node berpindah atau seleksi selesai
   const handleMouseUp = () => {
     setActiveGuides([]);
+    if (draggingVertex) {
+      setDraggingVertex(null);
+    }
     if (resizingObstacle) {
       pushState(schematic);
       setResizingObstacle(null);
@@ -2370,14 +2491,65 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
       return;
     }
 
-    // 2. Simbol Jalan Raya, Gang & Pagar (Multi-titik)
-    if (activeTool === "obstacle-road" || activeTool === "obstacle-alley" || activeTool === "obstacle-fence") {
+    // 1c. Simbol Kotak & Elips (gaya Draw.io)
+    if (activeTool === "shape-rect" || activeTool === "shape-ellipse") {
+      const newShape: SchematicObstacle = {
+        id: newAnnotationId("obs_shape"),
+        type: "obstacle",
+        obstacleType: "shape",
+        shapeKind: activeTool === "shape-rect" ? "rect" : "ellipse",
+        x: snappedX,
+        y: snappedY,
+        width: 100,
+        height: 60,
+        rotationDeg: 0,
+        strokeColor: "#0f172a",
+        strokeWidth: 2,
+        fillColor: "none",
+      };
+      pushState({
+        ...schematic,
+        obstacles: [...(schematic.obstacles || []), newShape],
+      });
+      setSelectedObstacleId(newShape.id);
+      setSelectedNodeIds(new Set());
+      setSelectedEdgeIds(new Set());
+      setActiveTool("select");
+      return;
+    }
+
+    // 2. Simbol Jalan Raya, Gang, Pagar, Garis & Panah (Multi-titik)
+    if (isPolylineDrawTool(activeTool)) {
+      const lineKind = getLineShapeKindForTool(activeTool);
       if (!roadDraftPoints || roadDraftPoints.length === 0) {
         setRoadDraftPoints([{ x: snappedX, y: snappedY }]);
       } else {
         const last = roadDraftPoints[roadDraftPoints.length - 1];
         if (Math.hypot(snappedX - last.x, snappedY - last.y) > 8) {
-          setRoadDraftPoints([...roadDraftPoints, { x: snappedX, y: snappedY }]);
+          const nextPts = [...roadDraftPoints, { x: snappedX, y: snappedY }];
+          // Garis/panah: klik kedua langsung selesai (tahan Shift untuk menambah titik belok)
+          if (lineKind && !e.shiftKey) {
+            const newShape: SchematicObstacle = {
+              id: newAnnotationId("obs_shape"),
+              type: "obstacle",
+              obstacleType: "shape",
+              shapeKind: lineKind,
+              x: nextPts[0].x,
+              y: nextPts[0].y,
+              points: nextPts,
+              strokeColor: "#0f172a",
+              strokeWidth: 2,
+            };
+            pushState({
+              ...schematic,
+              obstacles: [...(schematic.obstacles || []), newShape],
+            });
+            setRoadDraftPoints(null);
+            setSelectedObstacleId(newShape.id);
+            setActiveTool("select");
+            return;
+          }
+          setRoadDraftPoints(nextPts);
         }
       }
       return;
@@ -2517,6 +2689,11 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
 
   // Handler klik ganda pada canvas untuk menyelesaikan polygon
   const handleCanvasDoubleClick = (e: React.MouseEvent) => {
+    if (roadDraftPoints && roadDraftPoints.length >= 2 && isPolylineDrawTool(activeTool)) {
+      e.stopPropagation();
+      handleFinishRoadDraft();
+      return;
+    }
     if (activeTool === "select-polygon" && selectionShape?.type === "polygon") {
       e.stopPropagation();
       completePolygonSelection(selectionShape.points);
@@ -2904,6 +3081,73 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
               <span>Catatan</span>
             </button>
 
+            <div className="h-5 w-px bg-slate-700 mx-1" />
+
+            {/* ── Group Simbol Pendukung (gaya Draw.io: garis, panah, kotak, elips) ── */}
+            <span className="text-[10px] font-bold text-sky-400 uppercase tracking-wider px-1 hidden md:inline">
+              Simbol:
+            </span>
+            <button
+              onClick={() => { setActiveTool("shape-line"); setCableStartNodeId(null); setRoadDraftPoints(null); }}
+              className={`px-2 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 transition cursor-pointer ${
+                activeTool === "shape-line"
+                  ? "bg-sky-600 text-white shadow-sm ring-2 ring-sky-400/50"
+                  : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+              }`}
+              title="Garis lurus: klik titik awal lalu titik akhir (tahan Shift untuk titik belok)"
+            >
+              <svg width="16" height="12" viewBox="0 0 16 12"><line x1="2" y1="10" x2="14" y2="2" stroke="currentColor" strokeWidth="1.8" /></svg>
+              <span className="hidden lg:inline">Garis</span>
+            </button>
+            <button
+              onClick={() => { setActiveTool("shape-arrow"); setCableStartNodeId(null); setRoadDraftPoints(null); }}
+              className={`px-2 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 transition cursor-pointer ${
+                activeTool === "shape-arrow"
+                  ? "bg-sky-600 text-white shadow-sm ring-2 ring-sky-400/50"
+                  : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+              }`}
+              title="Panah: klik titik awal lalu titik akhir (tahan Shift untuk titik belok)"
+            >
+              <svg width="16" height="12" viewBox="0 0 16 12"><line x1="2" y1="10" x2="11" y2="4" stroke="currentColor" strokeWidth="1.8" /><polygon points="14,2 8.5,3.2 11.5,7.4" fill="currentColor" /></svg>
+              <span className="hidden lg:inline">Panah</span>
+            </button>
+            <button
+              onClick={() => { setActiveTool("shape-double-arrow"); setCableStartNodeId(null); setRoadDraftPoints(null); }}
+              className={`px-2 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 transition cursor-pointer ${
+                activeTool === "shape-double-arrow"
+                  ? "bg-sky-600 text-white shadow-sm ring-2 ring-sky-400/50"
+                  : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+              }`}
+              title="Panah 2 arah / garis ukur: klik titik awal lalu titik akhir"
+            >
+              <svg width="16" height="12" viewBox="0 0 16 12"><line x1="5" y1="8" x2="11" y2="4" stroke="currentColor" strokeWidth="1.8" /><polygon points="14,2 8.5,3.2 11.5,7.4" fill="currentColor" /><polygon points="2,10 7.5,8.8 4.5,4.6" fill="currentColor" /></svg>
+              <span className="hidden lg:inline">2 Arah</span>
+            </button>
+            <button
+              onClick={() => { setActiveTool("shape-rect"); setCableStartNodeId(null); setRoadDraftPoints(null); }}
+              className={`px-2 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 transition cursor-pointer ${
+                activeTool === "shape-rect"
+                  ? "bg-sky-600 text-white shadow-sm ring-2 ring-sky-400/50"
+                  : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+              }`}
+              title="Kotak: klik untuk menaruh, tarik sudut untuk ubah ukuran"
+            >
+              <svg width="16" height="12" viewBox="0 0 16 12"><rect x="2" y="2" width="12" height="8" rx="1" fill="none" stroke="currentColor" strokeWidth="1.6" /></svg>
+              <span className="hidden lg:inline">Kotak</span>
+            </button>
+            <button
+              onClick={() => { setActiveTool("shape-ellipse"); setCableStartNodeId(null); setRoadDraftPoints(null); }}
+              className={`px-2 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 transition cursor-pointer ${
+                activeTool === "shape-ellipse"
+                  ? "bg-sky-600 text-white shadow-sm ring-2 ring-sky-400/50"
+                  : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+              }`}
+              title="Elips / lingkaran: klik untuk menaruh, tarik sudut untuk ubah ukuran"
+            >
+              <svg width="16" height="12" viewBox="0 0 16 12"><ellipse cx="8" cy="6" rx="6" ry="4" fill="none" stroke="currentColor" strokeWidth="1.6" /></svg>
+              <span className="hidden lg:inline">Elips</span>
+            </button>
+
             {/* 4. Toggle Tampilkan / Sembunyikan Obstacle */}
             <button
               onClick={() => setShowObstacles(prev => !prev)}
@@ -3117,6 +3361,14 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
                 <span className="text-yellow-300 font-semibold">
                   📝 Mode Catatan: Klik pada kanvas untuk menaruh box catatan, lalu isi teks di panel atribut.
                 </span>
+              ) : getLineShapeKindForTool(activeTool) ? (
+                <span className="text-sky-300 font-semibold">
+                  ➜ Mode {activeTool === "shape-line" ? "Garis" : activeTool === "shape-arrow" ? "Panah" : "Panah 2 Arah"}: Klik titik awal lalu titik akhir. Tahan [Shift] saat klik untuk menambah titik belok, lalu [Enter] / dobel klik untuk selesai.
+                </span>
+              ) : activeTool === "shape-rect" || activeTool === "shape-ellipse" ? (
+                <span className="text-sky-300 font-semibold">
+                  ▭ Mode {activeTool === "shape-rect" ? "Kotak" : "Elips"}: Klik pada kanvas untuk menaruh simbol. Tarik sudut untuk ubah ukuran, handle atas untuk rotasi, isi teks di panel atribut.
+                </span>
               ) : activeTool === "obstacle-alley" ? (
                 <span className="text-amber-300 font-semibold">
                   🛣️ Mode Gang: Klik beberapa titik untuk membuat gang/jalan sempit. Dobel klik atau tekan [Enter] untuk selesai.
@@ -3136,7 +3388,7 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
             <div className="absolute top-12 left-1/2 -translate-x-1/2 z-30 bg-slate-900/95 text-white border border-amber-500/60 px-4 py-2 rounded-xl text-xs font-bold shadow-2xl flex items-center gap-3 backdrop-blur-sm animate-in fade-in slide-in-from-top-2">
               <span className="w-2.5 h-2.5 rounded-full bg-amber-400 animate-ping" />
               <span>
-                Menggambar {activeTool === "obstacle-road" ? "Jalan Raya" : activeTool === "obstacle-fence" ? "Pagar" : "Gang"} ({roadDraftPoints.length} titik)
+                Menggambar {activeTool === "obstacle-road" ? "Jalan Raya" : activeTool === "obstacle-fence" ? "Pagar" : activeTool === "shape-line" ? "Garis" : activeTool === "shape-arrow" ? "Panah" : activeTool === "shape-double-arrow" ? "Panah 2 Arah" : "Gang"} ({roadDraftPoints.length} titik)
               </span>
               <button
                 onClick={handleFinishRoadDraft}
@@ -3467,12 +3719,6 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
 
                   {/* 3. Pagar */}
                   {obstacles.filter(o => o.obstacleType === "fence").map(renderFenceSvg)}
-
-                  {/* 4. Catatan */}
-                  {obstacles.filter(o => o.obstacleType === "note").map(renderNoteSvg)}
-
-                  {/* In-progress Road Draft Preview */}
-                  {roadDraftPoints && roadDraftPoints.length > 0 && renderRoadDraftPreview()}
                 </g>
               )}
 
@@ -3940,6 +4186,14 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
                   )}
                 </g>
               )}
+
+              {/* ─── Layer 3b: Simbol Pendukung (Draw.io) & Box Catatan — selalu di atas kabel/tiang ─── */}
+              <g id="layer-annotations">
+                {obstacles.filter(o => o.obstacleType === "shape").map(renderShapeSvg)}
+                {obstacles.filter(o => o.obstacleType === "note").map(renderNoteSvg)}
+                {/* Pratinjau jalur yang sedang digambar (jalan, gang, pagar, garis, panah) */}
+                {roadDraftPoints && roadDraftPoints.length > 0 && renderRoadDraftPreview()}
+              </g>
 
               {/* ─── Layer 4: Smart Alignment Guides (Visio / Figma Style) ─── */}
               {activeGuides.length > 0 && (
@@ -4557,14 +4811,15 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
             {selectedObstacle && (
               <div className="flex items-center gap-3 flex-wrap flex-1 text-xs">
                 <span className="font-black text-amber-900 uppercase tracking-tight flex items-center gap-1.5">
-                  <span>{selectedObstacle.obstacleType === "building" ? "🏠" : selectedObstacle.obstacleType === "fence" ? "🚧" : selectedObstacle.obstacleType === "note" ? "📝" : "🛣️"}</span>
-                  Atribut {selectedObstacle.obstacleType === "building" ? "Bangunan" : (selectedObstacle.obstacleType === "road" ? "Jalan Raya" : selectedObstacle.obstacleType === "fence" ? "Pagar" : selectedObstacle.obstacleType === "note" ? "Catatan" : "Gang")}:
+                  <span>{selectedObstacle.obstacleType === "building" ? "🏠" : selectedObstacle.obstacleType === "fence" ? "🚧" : selectedObstacle.obstacleType === "note" ? "📝" : selectedObstacle.obstacleType === "shape" ? "✏️" : "🛣️"}</span>
+                  Atribut {selectedObstacle.obstacleType === "building" ? "Bangunan" : (selectedObstacle.obstacleType === "road" ? "Jalan Raya" : selectedObstacle.obstacleType === "fence" ? "Pagar" : selectedObstacle.obstacleType === "note" ? "Catatan" : selectedObstacle.obstacleType === "shape" ? `Simbol ${SHAPE_KIND_LABELS[selectedObstacle.shapeKind || "arrow"]}` : "Gang")}:
                 </span>
 
                 {selectedObstacle.obstacleType === "note" ? (
                   <div className="flex items-start gap-1.5">
                     <span className="text-slate-500 font-bold mt-1">Isi Catatan:</span>
                     <textarea
+                      ref={noteTextareaRef}
                       value={selectedObstacle.text || ""}
                       onChange={(e) => updateSelectedObstacle({ text: e.target.value })}
                       placeholder="Tulis catatan..."
@@ -4572,16 +4827,109 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
                       className="px-2 py-1 border border-slate-300 rounded font-semibold text-xs w-56 outline-none focus:border-amber-500"
                     />
                     <div className="flex items-center gap-1 mt-1">
-                      {["#fde047", "#fca5a5", "#93c5fd", "#86efac"].map((c) => (
+                      {NOTE_BG_COLORS.map(({ color: c, label }) => (
                         <button
                           key={c}
+                          title={label}
                           onClick={() => updateSelectedObstacle({ color: c })}
-                          className={`w-4 h-4 rounded-full border-2 cursor-pointer ${(selectedObstacle.color || "#fde047") === c ? "border-slate-900" : "border-white"}`}
-                          style={{ backgroundColor: c }}
-                        />
+                          className={`w-4 h-4 rounded-full border-2 cursor-pointer flex items-center justify-center text-[8px] font-black text-slate-500 ${(selectedObstacle.color || "#fde047") === c ? "border-slate-900" : "border-slate-300"}`}
+                          style={{ backgroundColor: c === "none" ? "#ffffff" : c }}
+                        >
+                          {c === "none" ? "T" : ""}
+                        </button>
                       ))}
                     </div>
                   </div>
+                ) : selectedObstacle.obstacleType === "shape" ? (
+                  <>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-slate-500 font-bold">Teks:</span>
+                      <input
+                        type="text"
+                        value={selectedObstacle.label || ""}
+                        onChange={(e) => updateSelectedObstacle({ label: e.target.value })}
+                        placeholder={isLineShapeKind(selectedObstacle.shapeKind) ? "e.g. Arah ke Gardu, ±35 m" : "e.g. Area Rencana, Lahan Warga"}
+                        className="px-2 py-1 border border-slate-300 rounded font-semibold text-xs w-44 outline-none focus:border-sky-500"
+                      />
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-slate-500 font-bold">Garis:</span>
+                      <div className="flex items-center gap-1">
+                        {ANNOTATION_STROKE_COLORS.map((c) => (
+                          <button
+                            key={c}
+                            onClick={() => updateSelectedObstacle({ strokeColor: c })}
+                            className={`w-4 h-4 rounded-full border-2 cursor-pointer ${(selectedObstacle.strokeColor || "#0f172a") === c ? "border-amber-400 scale-125" : "border-white"}`}
+                            style={{ backgroundColor: c }}
+                          />
+                        ))}
+                      </div>
+                      <select
+                        value={selectedObstacle.strokeWidth || 2}
+                        onChange={(e) => updateSelectedObstacle({ strokeWidth: parseFloat(e.target.value) || 2 })}
+                        className="px-1 py-0.5 border border-slate-300 rounded text-xs font-bold"
+                        title="Tebal garis"
+                      >
+                        {[1, 1.5, 2, 3, 4, 6].map((w) => (
+                          <option key={w} value={w}>{w}px</option>
+                        ))}
+                      </select>
+                      <label className="flex items-center gap-1 cursor-pointer font-bold text-slate-600">
+                        <input
+                          type="checkbox"
+                          checked={!!selectedObstacle.dashed}
+                          onChange={(e) => updateSelectedObstacle({ dashed: e.target.checked })}
+                        />
+                        Putus-putus
+                      </label>
+                    </div>
+                    {isLineShapeKind(selectedObstacle.shapeKind) ? (
+                      <div className="flex items-center gap-1">
+                        <select
+                          value={selectedObstacle.shapeKind}
+                          onChange={(e) => updateSelectedObstacle({ shapeKind: e.target.value as AnnotationShapeKind })}
+                          className="px-1 py-0.5 border border-slate-300 rounded text-xs font-bold"
+                          title="Jenis ujung garis"
+                        >
+                          <option value="line">Garis</option>
+                          <option value="arrow">Panah</option>
+                          <option value="double-arrow">Panah 2 Arah</option>
+                        </select>
+                        <button
+                          onClick={() => updateSelectedObstacle({ points: [...(selectedObstacle.points || [])].reverse() })}
+                          className="px-2 py-0.5 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded text-xs font-bold cursor-pointer"
+                          title="Balik arah panah"
+                        >
+                          ⇄ Balik Arah
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-slate-500 font-bold">Isi:</span>
+                        <div className="flex items-center gap-1">
+                          {ANNOTATION_FILL_COLORS.map((c) => (
+                            <button
+                              key={c}
+                              title={c === "none" ? "Transparan" : c}
+                              onClick={() => updateSelectedObstacle({ fillColor: c })}
+                              className={`w-4 h-4 rounded border-2 cursor-pointer text-[8px] font-black text-red-500 flex items-center justify-center ${(selectedObstacle.fillColor || "none") === c ? "border-amber-400 scale-125" : "border-slate-300"}`}
+                              style={{ backgroundColor: c === "none" ? "#ffffff" : c }}
+                            >
+                              {c === "none" ? "∅" : ""}
+                            </button>
+                          ))}
+                        </div>
+                        <select
+                          value={selectedObstacle.shapeKind}
+                          onChange={(e) => updateSelectedObstacle({ shapeKind: e.target.value as AnnotationShapeKind })}
+                          className="px-1 py-0.5 border border-slate-300 rounded text-xs font-bold"
+                        >
+                          <option value="rect">Kotak</option>
+                          <option value="ellipse">Elips</option>
+                        </select>
+                      </div>
+                    )}
+                  </>
                 ) : (
                 <div className="flex items-center gap-1.5">
                   <span className="text-slate-500 font-bold">Nama/Label:</span>
