@@ -250,6 +250,12 @@ function buildUpratingVirtualLayers(host: LayerInputData): LayerInputData[] {
   return out;
 }
 
+/** Paket tambahan setiap ada perluasan SKUTR: sambungan rumah baru + kabel SR NFA2X 2x10. */
+export const SKUTR_PERLUASAN_SR_SET = 100;
+export const SKUTR_PERLUASAN_SR_KABEL_M = 1000;
+/** Katalog row 85: Pasang Kabel Udara SR NFA2X 2x10 mm² */
+const SR_KABEL_2X10_ROW = 85;
+
 export interface RabMapperOptions {
   includeCommissioning?: boolean;
   includeTestingDocs?: boolean;
@@ -410,6 +416,8 @@ export function calculateRabVolumes(
   let totalJtrLengthM = 0;
   let totalPolesCount = 0;
   let totalGarduCount = 0;
+  // Layer perluasan SKUTR (jaringan TR udara baru) → paket SR tambahan (sekali per RAB)
+  let skutrPerluasanRef: { label: string; material: string; tinggi: number; kekuatan: number; lenM: number } | null = null;
 
   for (const layer of layers) {
     activeSheet = layer.rabSheet ?? "pasang";
@@ -447,6 +455,24 @@ export function calculateRabVolumes(
     const layerMaterial = normalizeMaterial(layer.materialTiang);
     const layerHeight = layer.tinggiTiang || (isJtrBase && !isJtmBase ? 9 : 12);
     const layerDaN = layer.kekuatanTiang || (layerHeight >= 12 ? 350 : 200);
+
+    if (
+      !layer.rabSheet &&
+      !layer.excludeFromTotals &&
+      !isExistingLayer &&
+      isOverhead &&
+      !isSrLayer &&
+      (layer.jenisJaringan.includes("SKUTR") || layer.jenisJaringan.includes("Underbuild")) &&
+      (!skutrPerluasanRef || lineLenM > skutrPerluasanRef.lenM)
+    ) {
+      skutrPerluasanRef = {
+        label: layer.label,
+        material: layerMaterial,
+        tinggi: layer.tinggiTiang || 9,
+        kekuatan: layer.kekuatanTiang || 200,
+        lenM: lineLenM,
+      };
+    }
 
     const suppressedSet = toIdxSet(layer.suppressedBranchIdxs);
     const hostSet = toIdxSet(layer.junctionHostIdxs);
@@ -1294,6 +1320,24 @@ export function calculateRabVolumes(
         );
       }
     }
+  }
+
+  // ─── 5e. PAKET SAMBUNGAN RUMAH UNTUK PERLUASAN SKUTR ──────────────────────
+  if (skutrPerluasanRef) {
+    const srRow = resolveSrPoleSetRow({
+      isThreePhase: false,
+      material: skutrPerluasanRef.material,
+      tinggi: skutrPerluasanRef.tinggi,
+      kekuatan: skutrPerluasanRef.kekuatan,
+    });
+    addSheetVolume("pasang", srRow, SKUTR_PERLUASAN_SR_SET, "JTR", `Penambahan Sambungan Rumah (SR) Perluasan SKUTR "${skutrPerluasanRef.label}"`);
+    addSheetVolume(
+      "pasang",
+      SR_KABEL_2X10_ROW,
+      SKUTR_PERLUASAN_SR_KABEL_M,
+      "JTR",
+      `Kabel SR NFA2X 2x10 mm² Penambahan Sambungan Rumah Perluasan SKUTR "${skutrPerluasanRef.label}"`
+    );
   }
 
   // ─── 6. PEKERJAAN UMUM, TAGGING, GAMBAR & KOMISIONING ─────────────────────
