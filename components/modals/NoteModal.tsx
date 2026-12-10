@@ -13,6 +13,9 @@ import {
   buildRehabInletRabEntries,
   createDefaultOutletBaruConfig,
   createDefaultRehabInletConfig,
+  OUTLET_JOINT_ALCU_PER_JURUSAN,
+  OUTLET_NYY_M_PER_JURUSAN,
+  getOutletJointAlCuQty,
   sanitizeNoteTargetLabel,
 } from "../../lib/rab/specialWorkRab";
 import { RAB_CATALOG_BY_ROW } from "../../lib/rab/rabCatalogData";
@@ -250,11 +253,11 @@ export default function NoteModal({ draft, onSave, onDelete, onClose }: Props) {
                     const j = outletBaru.jumlahJurusan || 1;
                     setOutletBaru({
                       ...outletBaru,
-                      panjangKabelM: j * 15,
+                      panjangKabelM: j * OUTLET_NYY_M_PER_JURUSAN,
                       sepatuKabelCuQty: j * 4,
-                      sepatuKabelAlCuQty: j * 4,
                       sistimKumisanQty: j,
                       fixedDeadEndQty: j,
+                      jointAlCuQty: j * OUTLET_JOINT_ALCU_PER_JURUSAN,
                     });
                   }}
                   className="text-[10px] font-bold text-emerald-700 hover:underline cursor-pointer"
@@ -275,11 +278,11 @@ export default function NoteModal({ draft, onSave, onDelete, onClose }: Props) {
                       setOutletBaru({
                         ...outletBaru,
                         jumlahJurusan: j,
-                        panjangKabelM: j * 15,
+                        panjangKabelM: j * OUTLET_NYY_M_PER_JURUSAN,
                         sepatuKabelCuQty: j * 4,
-                        sepatuKabelAlCuQty: j * 4,
                         sistimKumisanQty: j,
                         fixedDeadEndQty: j,
+                        jointAlCuQty: j * OUTLET_JOINT_ALCU_PER_JURUSAN,
                       });
                     }}
                     className="w-full rounded-lg border border-emerald-200 bg-white px-2 py-1 text-xs font-bold"
@@ -330,18 +333,6 @@ export default function NoteModal({ draft, onSave, onDelete, onClose }: Props) {
                   />
                 </div>
                 <div>
-                  <label className="text-[10px] font-bold text-slate-600 block mb-0.5">Skun AL-CU</label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={outletBaru.sepatuKabelAlCuQty}
-                    onChange={(e) =>
-                      setOutletBaru({ ...outletBaru, sepatuKabelAlCuQty: Math.max(0, Number(e.target.value) || 0) })
-                    }
-                    className="w-full rounded-lg border border-emerald-200 bg-white px-2 py-1 text-xs font-bold"
-                  />
-                </div>
-                <div>
                   <label className="text-[10px] font-bold text-slate-600 block mb-0.5">Kumisan (set)</label>
                   <input
                     type="number"
@@ -361,6 +352,20 @@ export default function NoteModal({ draft, onSave, onDelete, onClose }: Props) {
                     value={outletBaru.fixedDeadEndQty}
                     onChange={(e) =>
                       setOutletBaru({ ...outletBaru, fixedDeadEndQty: Math.max(0, Number(e.target.value) || 0) })
+                    }
+                    className="w-full rounded-lg border border-emerald-200 bg-white px-2 py-1 text-xs font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold text-slate-600 block mb-0.5" title="Joint bimetal Al-Cu + heat shrink (NYY ↔ SKUTR)">
+                    Joint Al-CU
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={getOutletJointAlCuQty(outletBaru)}
+                    onChange={(e) =>
+                      setOutletBaru({ ...outletBaru, jointAlCuQty: Math.max(0, Number(e.target.value) || 0) })
                     }
                     className="w-full rounded-lg border border-emerald-200 bg-white px-2 py-1 text-xs font-bold"
                   />

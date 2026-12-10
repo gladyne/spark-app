@@ -205,6 +205,8 @@ export interface OutletBaruRabConfig {
   sistimKumisanQty: number;
   sistimKumisanUkuranMm?: 35 | 50 | 70;
   fixedDeadEndQty: number;
+  /** Joint Al-Cu (bimetal) NYY tembaga ↔ SKUTR aluminium. undefined = standar 4 bh per jurusan. */
+  jointAlCuQty?: number;
   tambahPipaOutlet?: boolean;
   pipaPosisi?: "Bawah" | "Samping";
   pipaUkuran?: '2.5"' | '3"';

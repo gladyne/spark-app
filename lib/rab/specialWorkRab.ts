@@ -422,16 +422,58 @@ export function resolveJtrOrSrCableSpec(params: {
   };
 }
 
+/** Joint Al-Cu (bimetal) standar per outlet / jurusan baru: R, S, T, N. */
+export const OUTLET_JOINT_ALCU_PER_JURUSAN = 4;
+
+/** Katalog Joint bimetal (Al-Cu) + heat shrink, Row 211..232: pasangan ukuran sesuai uraian katalog. */
+const JOINT_BIMETAL_ROWS: { row: number; a: number; b: number }[] = [
+  { row: 211, a: 16, b: 10 }, { row: 212, a: 16, b: 16 }, { row: 213, a: 25, b: 16 },
+  { row: 214, a: 35, b: 16 }, { row: 215, a: 35, b: 25 }, { row: 216, a: 35, b: 35 },
+  { row: 217, a: 50, b: 25 }, { row: 218, a: 50, b: 35 }, { row: 219, a: 50, b: 50 },
+  { row: 220, a: 50, b: 70 }, { row: 221, a: 50, b: 95 }, { row: 222, a: 70, b: 35 },
+  { row: 223, a: 70, b: 50 }, { row: 224, a: 70, b: 70 }, { row: 225, a: 70, b: 95 },
+  { row: 226, a: 70, b: 150 }, { row: 227, a: 95, b: 70 }, { row: 228, a: 95, b: 95 },
+  { row: 229, a: 95, b: 120 }, { row: 230, a: 120, b: 95 }, { row: 231, a: 150, b: 120 },
+  { row: 232, a: 185, b: 150 },
+];
+
+/**
+ * Pilih baris Joint bimetal (Al-Cu) untuk sambungan kabel aluminium (SKUTR) ↔ tembaga (NYY).
+ * Cocokkan pasangan ukuran persis (urutan bebas), bila tidak ada ambil pasangan terdekat.
+ */
+export function resolveJointBimetalRow(alMm2?: number, cuMm2?: number): number {
+  const al = normalizeConductorMm2(alMm2);
+  const cu = normalizeConductorMm2(cuMm2);
+  let best = JOINT_BIMETAL_ROWS[0];
+  let bestScore = Infinity;
+  for (const j of JOINT_BIMETAL_ROWS) {
+    const score = Math.min(Math.abs(j.a - al) + Math.abs(j.b - cu), Math.abs(j.a - cu) + Math.abs(j.b - al));
+    if (score < bestScore) {
+      bestScore = score;
+      best = j;
+    }
+  }
+  return best.row;
+}
+
+export function getOutletJointAlCuQty(c: OutletBaruRabConfig): number {
+  return c.jointAlCuQty ?? (c.jumlahJurusan || 1) * OUTLET_JOINT_ALCU_PER_JURUSAN;
+}
+
+/** Panjang standar kabel NYY per outlet / jurusan baru (meter). */
+export const OUTLET_NYY_M_PER_JURUSAN = 36;
+
 export function createDefaultOutletBaruConfig(garduName?: string): OutletBaruRabConfig {
   return {
     jumlahJurusan: 1,
     kabelUkuranMm: 70,
-    panjangKabelM: 15,
+    panjangKabelM: OUTLET_NYY_M_PER_JURUSAN,
     sepatuKabelCuQty: 4,
-    sepatuKabelAlCuQty: 4,
+    sepatuKabelAlCuQty: 0, // outlet baru tidak memakai Sepatu Kabel AL-CU (sambungan pakai Joint Al-Cu)
     sistimKumisanQty: 1,
     sistimKumisanUkuranMm: 70,
     fixedDeadEndQty: 1,
+    jointAlCuQty: OUTLET_JOINT_ALCU_PER_JURUSAN,
     tambahPipaOutlet: false,
     pipaPosisi: "Samping",
     pipaUkuran: '2.5"',
@@ -472,16 +514,18 @@ export function buildOutletBaruRabEntries(config?: OutletBaruRabConfig): Special
   if (c.sepatuKabelCuQty > 0) {
     entries.push({ sheet: "pasang", row: cuRow, qty: c.sepatuKabelCuQty, category: "GARDU", note: prefix });
   }
-  const alcuRow = SEPATU_KABEL_ALCU_ROW_BY_SIZE[c.kabelUkuranMm] || 180;
-  if (c.sepatuKabelAlCuQty > 0) {
-    entries.push({ sheet: "pasang", row: alcuRow, qty: c.sepatuKabelAlCuQty, category: "GARDU", note: prefix });
-  }
+  // Outlet baru tidak memakai Sepatu Kabel AL-CU (termasuk catatan lama yang masih menyimpan qty-nya)
   const kumRow = KUMISAN_ROW_BY_SIZE[c.sistimKumisanUkuranMm || 70] || 892;
   if (c.sistimKumisanQty > 0) {
     entries.push({ sheet: "pasang", row: kumRow, qty: c.sistimKumisanQty, category: "JTR", note: prefix });
   }
   if (c.fixedDeadEndQty > 0) {
     entries.push({ sheet: "pasang", row: 887, qty: c.fixedDeadEndQty, category: "JTR", note: prefix });
+  }
+  const jointQty = getOutletJointAlCuQty(c);
+  if (jointQty > 0) {
+    const jointRow = resolveJointBimetalRow(c.sistimKumisanUkuranMm || 70, c.kabelUkuranMm);
+    entries.push({ sheet: "pasang", row: jointRow, qty: jointQty, category: "JTR", note: `${prefix} Joint Al-Cu` });
   }
   if (c.tambahPipaOutlet && (c.pipaQty || 0) > 0) {
     const pipaRow = resolvePipaInOutletRow({
@@ -602,7 +646,7 @@ export function buildSpecialWorkRabEntriesFromNote(note: MapNote): SpecialWorkRa
 export function formatMapNoteSummaryLine(note: MapNote): string | null {
   if (note.workType === "outlet-baru") {
     const c = note.outletBaru || createDefaultOutletBaruConfig();
-    return `${c.jumlahJurusan} Jur · NYY ${c.kabelUkuranMm}mm² ${c.panjangKabelM}m · Skun ${c.sepatuKabelCuQty + c.sepatuKabelAlCuQty}bh${c.tambahPipaOutlet ? " · +Pipa" : ""}`;
+    return `${c.jumlahJurusan} Jur · NYY ${c.kabelUkuranMm}mm² ${c.panjangKabelM}m · Skun CU ${c.sepatuKabelCuQty}bh · Joint Al-Cu ${getOutletJointAlCuQty(c)}bh${c.tambahPipaOutlet ? " · +Pipa" : ""}`;
   }
   if (note.workType === "rehab-inlet") {
     const c = note.rehabInlet || createDefaultRehabInletConfig();
