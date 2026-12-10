@@ -852,10 +852,16 @@ export function calculateRabVolumes(
       const isolatorType = options.defaultIsolator || "Porcelin";
       const isoTumpuRow = isolatorType === "Polimer" ? 34 : 32;
       const isoTarikRow = isolatorType === "Polimer" ? 35 : 33;
+      // Sambungan tipe sama (bukan cabang) → konstruksi tunggal pada tiang host (override manual tetap prioritas)
+      const effOverrides: Record<number, string> = {};
+      (layer.branchTapSpecs || []).forEach((t) => {
+        if (t.isMerged && t.mergedHostCode) effOverrides[t.poleIdx] = t.mergedHostCode;
+      });
+      Object.assign(effOverrides, layer.konstruksiOverrides ?? {});
       const poleTypes = computePoleTypes(
         layer.poles,
         layer.jenisJaringan,
-        layer.konstruksiOverrides ?? {},
+        effOverrides,
         suppressedSet,
         hostSet
       );
@@ -864,6 +870,7 @@ export function calculateRabVolumes(
             layer.branchTapSpecs
               .filter(
                 (t) =>
+                  !t.isMerged &&
                   getPoleSpecAt(t.poleIdx).supportsJtm &&
                   (t.jenisJaringan.includes("SUTM") || t.jenisJaringan === "SKUTM" || t.jenisJaringan === "SKTM")
               )
@@ -872,8 +879,8 @@ export function calculateRabVolumes(
         : hostSet;
       const jtmOverrides: Record<number, string> = {};
       const jtrOverrides: Record<number, string> = {};
-      if (layer.konstruksiOverrides) {
-        for (const [k, v] of Object.entries(layer.konstruksiOverrides)) {
+      {
+        for (const [k, v] of Object.entries(effOverrides)) {
           const ki = Number(k);
           const parsed = parseDualKonstruksiOverride(layer.jenisJaringan, v);
           if (parsed.jtmOverride && getPoleSpecAt(ki).supportsJtm) jtmOverrides[ki] = parsed.jtmOverride;
@@ -893,7 +900,7 @@ export function calculateRabVolumes(
         layer.underbuildHost?.circuits ?? (layer.jenisJaringan.includes("3 Jaringan") ? 2 : 1);
       const tapArmedJtrPoles = new Set(
         (layer.branchTapSpecs || [])
-          .filter((t) => t.jenisJaringan.includes("SKUTR") || t.jenisJaringan.includes("Underbuild"))
+          .filter((t) => !t.isMerged && (t.jenisJaringan.includes("SKUTR") || t.jenisJaringan.includes("Underbuild")))
           .map((t) => t.poleIdx)
       );
 
@@ -940,7 +947,7 @@ export function calculateRabVolumes(
         // Pada jaringan Existing, hanya hitung aksesoris untuk tiang sisipan (tiang baru);
         // untuk konstruksi sambungan manual "+FDE"/"BDL+DE"/"LA" di tiang existing tetap hitung material barunya.
         if (isExistingLayer && !spec.isSisip) {
-          const ov = (jtrOverrides[i] ?? layer.konstruksiOverrides?.[i] ?? "").trim();
+          const ov = (jtrOverrides[i] ?? effOverrides[i] ?? "").trim();
           const tapSuffixMatch =
             ov && ov.toUpperCase() !== "BDL+DE"
               ? ov.match(/\+(FDE|BDL\+DE|LA)$/i)
@@ -965,7 +972,7 @@ export function calculateRabVolumes(
         const grdAtPole = layer.gardus?.[i];
         const hasGardu = Boolean(grdAtPole);
         const isGrounded = groundedSet.has(i);
-        const kCode = layer.konstruksiOverrides?.[i] || poleTypes[i]?.short || "";
+        const kCode = effOverrides[i] || poleTypes[i]?.short || "";
 
         const tmCircuitMult = layer.underbuildHost?.circuits ?? 1;
 
@@ -1102,6 +1109,8 @@ export function calculateRabVolumes(
       const isoTarikRow = isolatorType === "Polimer" ? 35 : 33;
 
       for (const tap of layer.branchTapSpecs) {
+        // Sambungan tipe sama yang digabung: tidak ada material sambungan cabang
+        if (tap.isMerged) continue;
         const spec = getPoleSpecAt(tap.poleIdx);
         const tapSize = tap.konduktorUkuran || (tap.jenisJaringan === "SR" ? 10 : 70);
         const hostSize = tap.hostKonduktorUkuran || layer.kondukturUkuran || 70;

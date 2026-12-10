@@ -1,6 +1,6 @@
 import type { NetworkLayer, JunctionInfo, GarduConfig, SisipPoleConfig } from "../types/spark";
 import { haversineMeters } from "./geo";
-import { computePoleTypes, computeGroundedIndices, countPoleTypes, isDualSutmSkutr, parseDualKonstruksiOverride } from "./computePoleData";
+import { computePoleTypes, computeGroundedIndices, countPoleTypes, isDualSutmSkutr, parseDualKonstruksiOverride, resolveSameTypeJunctionMerge } from "./computePoleData";
 import type { LayerStat, PoleSpecStat } from "../components/modals/RekapModal";
 
 export interface BranchTapSpec {
@@ -11,6 +11,10 @@ export interface BranchTapSpec {
   hostKonduktorUkuran?: number;
   kabelTipe?: string;
   isExistingHost?: boolean;
+  /** Sambungan tipe sama (bukan cabang): tidak ada material sambungan cabang */
+  isMerged?: boolean;
+  /** Konstruksi tunggal tiang host hasil penggabungan sambungan tipe sama */
+  mergedHostCode?: string;
 }
 
 export interface BranchTapLayerLike {
@@ -41,10 +45,34 @@ export function buildBranchTapSpecsForLayer(
   const isExistingHost = Boolean(hostLayer.statusJaringan?.toLowerCase().includes("exist"));
   const specs: BranchTapSpec[] = [];
 
+  const mergeCache = new Map<number, ReturnType<typeof resolveSameTypeJunctionMerge>>();
   for (const j of resolved.resolvedJunctions) {
     if (j.hostLayerId !== hostLayerId) continue;
     const bLayer = allLayers.find((l) => l.id === j.branchLayerId);
     if (!bLayer || bLayer.poles.length === 0) continue;
+
+    // Sambungan tipe & status sama yang bukan cabang → satu konstruksi di tiang host
+    if (!mergeCache.has(j.hostPoleIdx)) {
+      mergeCache.set(
+        j.hostPoleIdx,
+        resolveSameTypeJunctionMerge(hostLayer, j.hostPoleIdx, allLayers, resolved.resolvedJunctions)
+      );
+    }
+    const merge = mergeCache.get(j.hostPoleIdx)!;
+    if (merge.mergedKeys.has(`${j.branchLayerId}-${j.branchPoleIdx}`)) {
+      specs.push({
+        poleIdx: j.hostPoleIdx,
+        jenisJaringan: bLayer.jenisJaringan,
+        konstruksiCode: "",
+        isExistingHost,
+        isMerged: true,
+        mergedHostCode:
+          merge.mergedCode && !(hostLayer.jenisJaringan.includes("SUTM") && merge.hasRealBranch)
+            ? merge.mergedCode
+            : undefined,
+      });
+      continue;
+    }
 
     // Cabang berstatus Existing (selama bukan sisipan) tidak memerlukan material pasang baru
     const bSt = (bLayer.statusJaringan || "").toLowerCase();

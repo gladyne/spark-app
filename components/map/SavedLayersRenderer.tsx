@@ -9,7 +9,7 @@ import type { NetworkLayer, Connection, ConnectFirstState, JunctionInfo, DragSou
 import { getLayerColor } from "../../lib/layerColors";
 import { buildBoxAppSvg, buildGarduSvg, buildSchoorSvg } from "../../lib/svgUtils";
 import { formatGarduUpratingText, getPoleStyle } from "../../lib/assetStyles";
-import { computePoleTypes, computeGroundedIndices, filterJtmJunctionSets, isDualSutmSkutr, isStatusExisting, layerHasJtm, poleSupportsJtm, parseDualKonstruksiOverride, resolveHostJunctionDisplayParts } from "../../lib/computePoleData";
+import { computePoleTypes, computeGroundedIndices, filterJtmJunctionSets, isDualSutmSkutr, isStatusExisting, layerHasJtm, poleSupportsJtm, parseDualKonstruksiOverride, resolveHostJunctionDisplayParts, resolveSameTypeJunctionMerge } from "../../lib/computePoleData";
 import { getLayerJunctionSets, resolveJunctionSets } from "../../lib/networkGrouping";
 import { offsetCartesianPolyline } from "../../lib/underbuildUtils";
 import {
@@ -730,10 +730,25 @@ export default function SavedLayersRenderer({
                 skutmType = konstruksiOverride;
               }
               
+              // Sambungan tipe & status sama yang bukan cabang → satu konstruksi saja
+              const sameTypeMerge = isJunctionHost
+                ? resolveSameTypeJunctionMerge(layer, idx, allLayersForJunctions, resolvedJunctions)
+                : null;
+              if (sameTypeMerge?.mergedCode && !konstruksiOverride) {
+                if (jtmType && !sameTypeMerge.hasRealBranch) jtmType = sameTypeMerge.mergedCode;
+                else if (!jtmType && jtrType) jtrType = sameTypeMerge.mergedCode;
+                else if (!jtmType && skutmType) skutmType = sameTypeMerge.mergedCode;
+              }
+
               // Hitung konstruksi gabungan untuk junction host (semua jenis jaringan)
               let combinedSuffix = "";
               if (isJunctionHost && !overrideToTerminasi) {
-                const hostJunctions = resolvedJunctions.filter(j => j.hostLayerId === layer.id && j.hostPoleIdx === idx);
+                const hostJunctions = resolvedJunctions.filter(
+                  j =>
+                    j.hostLayerId === layer.id &&
+                    j.hostPoleIdx === idx &&
+                    !sameTypeMerge?.mergedKeys.has(`${j.branchLayerId}-${j.branchPoleIdx}`)
+                );
                 const branchParts = hostJunctions.map(j => {
                   const bLayer = allLayersForJunctions.find(l => l.id === j.branchLayerId) as
                     | { poles: [number, number][]; jenisJaringan: string; konstruksiOverrides?: Record<number, string> }

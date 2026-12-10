@@ -258,6 +258,96 @@ export interface JunctionLayerLike {
   sisipPoles?: Record<number, { material: string; tinggi: number; daN?: number; kekuatan?: number; isJtmSupport?: boolean }>;
 }
 
+export interface SameTypeJunctionMerge {
+  /** Konstruksi tunggal tiang host bila sambungan tipe sama (bukan cabang) digabung */
+  mergedCode: string | null;
+  /** Kunci `${branchLayerId}-${branchPoleIdx}` sambungan yang digabung (tidak ditambah konstruksi cabang) */
+  mergedKeys: Set<string>;
+  /** Masih ada cabang sungguhan (arah berbeda / tipe berbeda) di tiang ini */
+  hasRealBranch: boolean;
+}
+
+function bearingDeg(a: [number, number], b: [number, number]): number {
+  return turf.bearing(turf.point([a[1], a[0]]), turf.point([b[1], b[0]]));
+}
+
+function bearingDiff(a: number, b: number): number {
+  let d = Math.abs(a - b) % 360;
+  if (d > 180) d = 360 - d;
+  return d;
+}
+
+/**
+ * Sambungan dua jaringan TIPE & STATUS SAMA (Baru–Baru / Existing–Existing) di satu tiang
+ * yang bukan percabangan → cukup SATU konstruksi:
+ * - Sambung lurus (ujung host bertemu ujung jaringan lain): konstruksi dihitung seolah satu
+ *   jaringan menerus (mis. S / LA, A1 / A2 / 2xA3 / B3 sesuai sudut & gawang).
+ * - Menumpuk di jalur yang sama (arah cabang berimpit dengan jalur host): konstruksi host saja.
+ * Cabang sungguhan (arah berbeda) atau tipe/status berbeda tetap digabung seperti biasa.
+ */
+export function resolveSameTypeJunctionMerge(
+  hostLayer: JunctionLayerLike & { underbuildHost?: unknown },
+  hostIdx: number,
+  allLayers: (JunctionLayerLike & { underbuildHost?: unknown })[],
+  junctions: { hostLayerId: number; hostPoleIdx: number; branchLayerId: number; branchPoleIdx: number }[]
+): SameTypeJunctionMerge {
+  const result: SameTypeJunctionMerge = { mergedCode: null, mergedKeys: new Set(), hasRealBranch: false };
+  const hostJ = junctions.filter((j) => j.hostLayerId === hostLayer.id && j.hostPoleIdx === hostIdx);
+  const P = hostLayer.poles[hostIdx];
+  if (hostJ.length === 0 || !P) return result;
+  const hostNbs = [hostIdx - 1, hostIdx + 1]
+    .filter((i) => i >= 0 && i < hostLayer.poles.length)
+    .map((i) => hostLayer.poles[i]);
+  const hostExist = isStatusExisting(hostLayer.statusJaringan) && !hostLayer.sisipPoles?.[hostIdx];
+  const hostSimple = !isDualSutmSkutr(hostLayer.jenisJaringan) && !hostLayer.underbuildHost;
+  let continuationCode: string | null = null;
+
+  for (const j of hostJ) {
+    const b = allLayers.find((l) => l.id === j.branchLayerId);
+    const key = `${j.branchLayerId}-${j.branchPoleIdx}`;
+    if (!b || b.poles.length < 2 || !hostSimple) {
+      result.hasRealBranch = true;
+      continue;
+    }
+    const bExist = isStatusExisting(b.statusJaringan) && !b.sisipPoles?.[j.branchPoleIdx];
+    const sameType =
+      b.jenisJaringan === hostLayer.jenisJaringan &&
+      bExist === hostExist &&
+      !isDualSutmSkutr(b.jenisJaringan) &&
+      !b.underbuildHost;
+    const bIdx = j.branchPoleIdx;
+    const bIsEnd = bIdx === 0 || bIdx === b.poles.length - 1;
+    if (!sameType || !bIsEnd) {
+      result.hasRealBranch = true;
+      continue;
+    }
+    const bNb = bIdx === 0 ? b.poles[1] : b.poles[bIdx - 1];
+    const bBear = bearingDeg(P, bNb);
+    const overlapsHost = hostNbs.some((h) => bearingDiff(bearingDeg(P, h), bBear) <= 15);
+    if (overlapsHost) {
+      result.mergedKeys.add(key);
+      continue;
+    }
+    if (hostNbs.length === 1) {
+      // Ujung host bertemu ujung jaringan lain → satu jaringan menerus
+      const merged = computePoleTypes([hostNbs[0], P, bNb], hostLayer.jenisJaringan, {}, new Set(), new Set());
+      continuationCode = merged[1]?.short || null;
+      result.mergedKeys.add(key);
+      continue;
+    }
+    result.hasRealBranch = true;
+  }
+
+  if (result.mergedKeys.size > 0) {
+    result.mergedCode =
+      continuationCode ??
+      computePoleTypes(hostLayer.poles, hostLayer.jenisJaringan, hostLayer.konstruksiOverrides ?? {}, new Set(), new Set())[hostIdx]
+        ?.short ??
+      null;
+  }
+  return result;
+}
+
 export interface JunctionDisplayParts {
   fullCode: string;
   /** Bagian konstruksi eksisting yang tidak dihitung material baru (hitam), misal "LA" pada "LA+FDE". */
@@ -288,9 +378,17 @@ export function resolveHostJunctionDisplayParts(
     ? (allowJtm ? parsedManual.jtmOverride : parsedManual.jtrOverride)
     : layer.konstruksiOverrides?.[idx];
 
+  // Sambungan tipe sama yang bukan cabang → satu konstruksi (tidak ditambah konstruksi cabang)
+  const sameTypeMerge = resolveSameTypeJunctionMerge(layer, idx, allLayers, junctions);
   const hostJunctions = junctions.filter(
-    (j) => j.hostLayerId === layer.id && j.hostPoleIdx === idx
+    (j) =>
+      j.hostLayerId === layer.id &&
+      j.hostPoleIdx === idx &&
+      !sameTypeMerge.mergedKeys.has(`${j.branchLayerId}-${j.branchPoleIdx}`)
   );
+  if (sameTypeMerge.mergedCode && !(layer.jenisJaringan.includes("SUTM") && sameTypeMerge.hasRealBranch)) {
+    baseCode = sameTypeMerge.mergedCode;
+  }
 
   const getBranchPart = (j: { branchLayerId: number; branchPoleIdx: number }) => {
     const bLayer = allLayers.find((l) => l.id === j.branchLayerId);
