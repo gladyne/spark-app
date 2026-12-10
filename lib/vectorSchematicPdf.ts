@@ -18,10 +18,11 @@ import type {
   SchoorConfig,
   StandaloneBoxApp,
 } from "../types/spark";
-import { DEFAULT_NOTE_OFFSET, getMapNoteStyle, getMapNoteWorkMeta } from "./mapNoteStyles";
+import { DEFAULT_NOTE_OFFSET, getMapNoteStyle, getWorksBadgeText } from "./mapNoteStyles";
 import {
   formatGarduUpratingText,
-  formatMapNoteSummaryLine,
+  formatMapNoteSummaryLines,
+  getNoteWorks,
   sanitizeNoteTargetLabel,
 } from "./rab/specialWorkRab";
 import {
@@ -1713,7 +1714,6 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
         groundingAngleDeg = bearingSvg + ((l.offsetSide ?? 4) >= 0 ? 90 : -90);
       }
 
-      const offScale = 0.22; // px map offset to crisp mm
       const nodeItem: VectorNodeItem = {
         id: `map_${l.id}_${idx}`,
         x: pt.x,
@@ -1730,8 +1730,9 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
         garduStatus: grd?.status || "Baru",
         upratingTrafo: Boolean(grd?.uprating?.enabled),
         rotationDeg: grd ? (typeof grd.rotationDeg === "number" ? grd.rotationDeg : grd.orientasi === "Vertikal" ? 90 : 0) : 0,
-        offsetXMm: grd?.offsetX ? grd.offsetX * offScale : 0,
-        offsetYMm: grd?.offsetY ? grd.offsetY * offScale : 0,
+        // Gardu dari peta selalu menempel di tiang induknya (satu kesatuan unit)
+        offsetXMm: 0,
+        offsetYMm: 0,
         schoor: schoorSpec,
         groundingKind,
         groundingAngleDeg,
@@ -2104,27 +2105,37 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
     const anchor = project(note.lat, note.lng);
     const style = getMapNoteStyle(note.color);
     const fontSizePt = 5.4;
-    const rawParas = (note.text || "").split(/\r?\n/);
-    const wrappedLines: string[] = [];
-    for (const para of rawParas) {
-      const sub = wrapTextByWidthMm(para, 38, fontSizePt, true);
-      for (const s of sub) {
-        if (s.trim()) wrappedLines.push(s);
+    // Lebar teks maksimum di dalam box; semua baris (keterangan + ringkasan RAB tiap pekerjaan)
+    // dibungkus ke lebar ini SEBELUM ukuran box dihitung agar tidak ada teks yang keluar box.
+    const TEXT_MAX_W = 46;
+    const wrapAll = (raw: string): string[] => {
+      const out: string[] = [];
+      for (const para of raw.split(/\r?\n/)) {
+        for (const sub of wrapTextByWidthMm(para, TEXT_MAX_W, fontSizePt, true)) {
+          if (sub.trim()) out.push(sub);
+        }
       }
-    }
-    if (wrappedLines.length === 0) wrappedLines.push(note.text || "-");
+      return out;
+    };
+    const wrappedLines = wrapAll(note.text || "");
+    if (wrappedLines.length === 0) wrappedLines.push("-");
+    const summaryLines = formatMapNoteSummaryLines(note).flatMap((sum) => wrapAll(`RAB: ${sum}`));
+    const allLines = [...wrappedLines, ...summaryLines];
 
+    const noteWorks = getNoteWorks(note);
+    const badgeText = noteWorks.length > 0 ? getWorksBadgeText(noteWorks) : style.shortLabel;
     const cleanTarget = sanitizeNoteTargetLabel(note.targetLabel);
     const lineH = fontSizePt * 0.44;
     const badgeH = 2.6;
     const targetH = cleanTarget ? 2.1 : 0;
     const maxLineW = Math.max(
-      estimateTextWidthMm(style.shortLabel, 4.4, true) + 3,
-      cleanTarget ? Math.min(40, estimateTextWidthMm(cleanTarget, 4.3, true)) : 0,
-      ...wrappedLines.map((ln) => estimateTextWidthMm(ln, fontSizePt, true))
+      estimateTextWidthMm(badgeText, 4.4, true) + 3,
+      cleanTarget ? Math.min(TEXT_MAX_W, estimateTextWidthMm(cleanTarget, 4.3, true)) : 0,
+      ...allLines.map((ln) => estimateTextWidthMm(ln, fontSizePt, true))
     );
-    const boxW = Math.min(44, Math.max(18, maxLineW + 3.6));
-    const boxH = 1.6 + badgeH + targetH + wrappedLines.length * lineH + 1.4;
+    // +1 mm cadangan karena lebar teks PDF sedikit berbeda dari estimasi
+    const boxW = Math.min(TEXT_MAX_W + 4.6, Math.max(18, maxLineW + 4.6));
+    const boxH = 1.6 + badgeH + targetH + allLines.length * lineH + 1.6;
 
     const offX = note.offsetX ?? DEFAULT_NOTE_OFFSET.offsetX;
     const offY = note.offsetY ?? DEFAULT_NOTE_OFFSET.offsetY;
@@ -2165,12 +2176,9 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
       anchorX: anchor.x,
       anchorY: anchor.y,
       box: placed.box,
-      badgeText: note.workType && note.workType !== "note" ? getMapNoteWorkMeta(note.workType).badge : style.shortLabel,
+      badgeText,
       targetLabel: cleanTarget,
-      lines: (() => {
-        const sum = formatMapNoteSummaryLine(note);
-        return sum ? [...wrappedLines, `RAB: ${sum}`] : wrappedLines;
-      })(),
+      lines: allLines,
       fontSizePt,
       bgHex: style.bgHex,
       borderHex: style.borderHex,

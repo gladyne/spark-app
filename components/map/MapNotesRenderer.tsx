@@ -4,8 +4,13 @@ import { Fragment, useEffect, useRef } from "react";
 import { Marker, useMap } from "react-leaflet";
 import L from "leaflet";
 import type { MapNote } from "../../types/spark";
-import { DEFAULT_NOTE_OFFSET, getMapNoteStyle, getMapNoteWorkMeta } from "../../lib/mapNoteStyles";
-import { formatMapNoteSummaryLine, sanitizeNoteTargetLabel } from "../../lib/rab/specialWorkRab";
+import {
+  DEFAULT_NOTE_OFFSET,
+  getMapNoteStyle,
+  getWorksBadgeText,
+  SPECIAL_WORK_ICON,
+} from "../../lib/mapNoteStyles";
+import { formatMapNoteSummaryLines, getNoteWorks, sanitizeNoteTargetLabel } from "../../lib/rab/specialWorkRab";
 
 interface Props {
   notes: MapNote[];
@@ -254,7 +259,11 @@ export default function MapNotesRenderer({
                     border-radius:9999px;
                     line-height:1.4;
                   ">
-                    ${note.workType === "outlet-baru" ? "⚡ OUTLET BARU" : note.workType === "rehab-inlet" ? "🔧 REHAB INLET" : note.workType === "rehab-phbtr" ? "🔩 REHAB PHB TR" : `📝 ${style.shortLabel}`}
+                    ${(() => {
+                      const ws = getNoteWorks(note);
+                      if (ws.length === 0) return `📝 ${style.shortLabel}`;
+                      return escapeHtml(`${ws.map((w) => SPECIAL_WORK_ICON[w]).join("")} ${getWorksBadgeText(ws)}`);
+                    })()}
                   </span>
                   <button
                     type="button"
@@ -291,12 +300,12 @@ export default function MapNotesRenderer({
                   word-break:break-word;
                   color:#0f172a;
                 ">${safeText}</div>
-                ${(() => {
-                  const summary = formatMapNoteSummaryLine(note);
-                  if (!summary) return "";
-                  const safeSum = escapeHtml(summary);
-                  return `<div style="margin-top:3px;padding:2px 5px;border-radius:4px;background:rgba(255,255,255,0.72);font-size:9.5px;font-weight:800;color:${style.textHex};line-height:1.3;">📊 RAB: ${safeSum}</div>`;
-                })()}
+                ${formatMapNoteSummaryLines(note)
+                  .map(
+                    (summary) =>
+                      `<div style="margin-top:3px;padding:2px 5px;border-radius:4px;background:rgba(255,255,255,0.72);font-size:9.5px;font-weight:800;color:${style.textHex};line-height:1.3;">📊 RAB: ${escapeHtml(summary)}</div>`
+                  )
+                  .join("")}
               </div>
             </div>
           `,
@@ -304,18 +313,16 @@ export default function MapNotesRenderer({
           iconAnchor: [0, 0],
         });
 
-        const workMeta = getMapNoteWorkMeta(note.workType);
-        const isSpecialWork =
-          note.workType === "outlet-baru" || note.workType === "rehab-inlet" || note.workType === "rehab-phbtr";
-        const symbolIcon =
-          note.workType === "outlet-baru" ? "⚡" : note.workType === "rehab-inlet" ? "🔧" : note.workType === "rehab-phbtr" ? "🔩" : "";
+        const noteWorks = getNoteWorks(note);
+        const isSpecialWork = noteWorks.length > 0;
+        const symbolIcon = noteWorks.length > 1 ? String(noteWorks.length) : noteWorks.length === 1 ? SPECIAL_WORK_ICON[noteWorks[0]] : "";
         const anchorIcon = L.divIcon({
           className: "spark-note-interactive bg-transparent border-0",
           html: isSpecialWork
             ? `
             <div
               class="spark-note-interactive"
-              title="${workMeta.badge} (Drag untuk pindahkan titik, klik untuk edit)"
+              title="${escapeHtml(getWorksBadgeText(noteWorks))} (Drag untuk pindahkan titik, klik untuk edit)"
               style="
                 position:relative;
                 width:22px;

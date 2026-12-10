@@ -7,8 +7,9 @@ import type {
   OutletBaruRabConfig,
   RehabInletRabConfig,
   RehabPhbtrRabConfig,
+  SpecialWorkType,
 } from "../../types/spark";
-import { getMapNoteWorkMeta, MAP_NOTE_COLOR_LIST } from "../../lib/mapNoteStyles";
+import { getMapNoteWorkMeta, MAP_NOTE_COLOR_LIST, SPECIAL_WORK_ICON } from "../../lib/mapNoteStyles";
 import {
   buildOutletBaruRabEntries,
   buildRehabInletRabEntries,
@@ -34,6 +35,7 @@ export interface NoteDraftState {
   text: string;
   color: MapNoteColor;
   workType?: MapNoteWorkType;
+  works?: SpecialWorkType[];
   outletBaru?: OutletBaruRabConfig;
   rehabInlet?: RehabInletRabConfig;
   rehabPhbtr?: RehabPhbtrRabConfig;
@@ -51,6 +53,7 @@ interface Props {
     text: string;
     color: MapNoteColor;
     workType: MapNoteWorkType;
+    works: SpecialWorkType[];
     outletBaru?: OutletBaruRabConfig;
     rehabInlet?: RehabInletRabConfig;
     rehabPhbtr?: RehabPhbtrRabConfig;
@@ -62,20 +65,54 @@ interface Props {
 }
 
 const NYY_SIZES: (50 | 70 | 95 | 120 | 150)[] = [50, 70, 95, 120, 150];
+
+/** Keterangan label otomatis untuk gabungan usulan pekerjaan, mis. "Penambahan 1 Outlet / Jurusan Baru + Rehab PHB TR (Keropos)". */
+function buildAutoWorksText(
+  works: SpecialWorkType[],
+  outletBaru: OutletBaruRabConfig,
+  rehabPhbtr: RehabPhbtrRabConfig
+): string {
+  return works
+    .map((w) =>
+      w === "outlet-baru"
+        ? `Penambahan ${outletBaru.jumlahJurusan || 1} Outlet / Jurusan Baru`
+        : w === "rehab-inlet"
+        ? "Rehab Inlet Gardu"
+        : getRehabPhbtrDefaultText(rehabPhbtr)
+    )
+    .join(" + ");
+}
+
+/** True bila teks masih kosong / hasil otomatis (belum diketik manual oleh pengguna). */
+function isAutoWorksText(text: string): boolean {
+  const t = text.trim();
+  if (!t) return true;
+  return t
+    .split(" + ")
+    .every((part) => /^Penambahan .*Outlet/.test(part) || /^Rehab Inlet/.test(part) || /^Rehab PHB TR/.test(part));
+}
 const formatRp = (n: number) => `Rp ${Math.round(n).toLocaleString("id-ID")}`;
 
 export default function NoteModal({ draft, onSave, onDelete, onClose }: Props) {
-  const initialWorkType: MapNoteWorkType = draft.workType || "note";
-  const [workType, setWorkType] = useState<MapNoteWorkType>(initialWorkType);
+  // Satu titik bisa memuat beberapa usulan pekerjaan sekaligus (mis. Outlet Baru + Rehab PHB TR)
+  const initialWorks: SpecialWorkType[] =
+    draft.works && draft.works.length > 0
+      ? draft.works
+      : draft.workType && draft.workType !== "note"
+      ? [draft.workType]
+      : [];
+  const [works, setWorks] = useState<SpecialWorkType[]>(initialWorks);
+  const workType: MapNoteWorkType = works.length > 0 ? works[0] : "note";
   const [text, setText] = useState(() => {
     if (draft.text) return draft.text;
-    if (initialWorkType === "outlet-baru") return "Penambahan Outlet / Jurusan Baru";
-    if (initialWorkType === "rehab-inlet") return "Rehab Inlet Gardu";
-    if (initialWorkType === "rehab-phbtr") return getRehabPhbtrDefaultText(draft.rehabPhbtr || createDefaultRehabPhbtrConfig());
-    return "";
+    return buildAutoWorksText(
+      initialWorks,
+      draft.outletBaru || createDefaultOutletBaruConfig(),
+      draft.rehabPhbtr || createDefaultRehabPhbtrConfig()
+    );
   });
   const [color, setColor] = useState<MapNoteColor>(
-    draft.color || getMapNoteWorkMeta(initialWorkType).defaultColor
+    draft.color || getMapNoteWorkMeta(initialWorks[0] || "note").defaultColor
   );
   const [outletBaru, setOutletBaru] = useState<OutletBaruRabConfig>(
     () => draft.outletBaru || createDefaultOutletBaruConfig()
@@ -90,9 +127,8 @@ export default function NoteModal({ draft, onSave, onDelete, onClose }: Props) {
 
   // Ubah konfigurasi Rehab PHB TR; label otomatis ikut alasan selama belum diketik manual
   const updateRehabPhbtr = (next: RehabPhbtrRabConfig) => {
-    const prevAuto = getRehabPhbtrDefaultText(rehabPhbtr);
-    if (!text.trim() || text.trim() === prevAuto) {
-      setText(getRehabPhbtrDefaultText(next));
+    if (isAutoWorksText(text)) {
+      setText(buildAutoWorksText(works, outletBaru, next));
     }
     setRehabPhbtr(next);
   };
@@ -106,32 +142,26 @@ export default function NoteModal({ draft, onSave, onDelete, onClose }: Props) {
       ? undefined
       : sanitizeNoteTargetLabel(draft.targetLabel);
 
+  // "Catatan Biasa" menghapus semua pekerjaan; pekerjaan lain bisa dicentang lebih dari satu
   const handleSelectWorkType = (next: MapNoteWorkType) => {
-    setWorkType(next);
-    setColor(getMapNoteWorkMeta(next).defaultColor);
-    const isAutoText =
-      text.startsWith("Penambahan Outlet") || text.startsWith("Rehab Inlet") || text.startsWith("Rehab PHB TR");
-    if (!text.trim() || isAutoText) {
-      if (next === "outlet-baru") {
-        setText(`Penambahan ${outletBaru.jumlahJurusan || 1} Outlet / Jurusan Baru`);
-      } else if (next === "rehab-inlet") {
-        setText("Rehab Inlet Gardu (Pipa In/Outlet & Kabel NYY)");
-      } else if (next === "rehab-phbtr") {
-        setText(getRehabPhbtrDefaultText(rehabPhbtr));
-      } else if (next === "note" && isAutoText) {
-        setText("");
-      }
+    const nextWorks: SpecialWorkType[] =
+      next === "note"
+        ? []
+        : works.includes(next)
+        ? works.filter((w) => w !== next)
+        : [...works, next];
+    setWorks(nextWorks);
+    setColor(getMapNoteWorkMeta(nextWorks[0] || "note").defaultColor);
+    if (isAutoWorksText(text)) {
+      setText(buildAutoWorksText(nextWorks, outletBaru, rehabPhbtr));
     }
   };
 
-  const previewEntries =
-    workType === "outlet-baru"
-      ? buildOutletBaruRabEntries(outletBaru)
-      : workType === "rehab-inlet"
-      ? buildRehabInletRabEntries(rehabInlet)
-      : workType === "rehab-phbtr"
-      ? buildRehabPhbtrRabEntries(rehabPhbtr)
-      : [];
+  const previewEntries = [
+    ...(works.includes("outlet-baru") ? buildOutletBaruRabEntries(outletBaru) : []),
+    ...(works.includes("rehab-inlet") ? buildRehabInletRabEntries(rehabInlet) : []),
+    ...(works.includes("rehab-phbtr") ? buildRehabPhbtrRabEntries(rehabPhbtr) : []),
+  ];
 
   const previewTotal = previewEntries.reduce((acc, ent) => {
     const cat = RAB_CATALOG_BY_ROW.get(ent.row);
@@ -147,14 +177,7 @@ export default function NoteModal({ draft, onSave, onDelete, onClose }: Props) {
 
   const handleSubmit = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    const fallbackText =
-      workType === "outlet-baru"
-        ? `Penambahan ${outletBaru.jumlahJurusan || 1} Outlet / Jurusan Baru`
-        : workType === "rehab-inlet"
-        ? "Rehab Inlet Gardu"
-        : workType === "rehab-phbtr"
-        ? getRehabPhbtrDefaultText(rehabPhbtr)
-        : "";
+    const fallbackText = buildAutoWorksText(works, outletBaru, rehabPhbtr);
     const trimmed = (text.trim() || fallbackText).trim();
     if (!trimmed) return;
     onSave({
@@ -165,9 +188,10 @@ export default function NoteModal({ draft, onSave, onDelete, onClose }: Props) {
       text: trimmed,
       color,
       workType,
-      outletBaru: workType === "outlet-baru" ? outletBaru : undefined,
-      rehabInlet: workType === "rehab-inlet" ? rehabInlet : undefined,
-      rehabPhbtr: workType === "rehab-phbtr" ? rehabPhbtr : undefined,
+      works,
+      outletBaru: works.includes("outlet-baru") ? outletBaru : undefined,
+      rehabInlet: works.includes("rehab-inlet") ? rehabInlet : undefined,
+      rehabPhbtr: works.includes("rehab-phbtr") ? rehabPhbtr : undefined,
       offsetX: draft.offsetX,
       offsetY: draft.offsetY,
     });
@@ -195,11 +219,13 @@ export default function NoteModal({ draft, onSave, onDelete, onClose }: Props) {
         <div className={`bg-gradient-to-r ${headerTheme} px-5 py-3.5 flex items-center justify-between text-white shrink-0`}>
           <div className="flex items-center gap-2">
             <span className="text-lg">
-              {workType === "outlet-baru" ? "⚡" : workType === "rehab-inlet" ? "🔧" : workType === "rehab-phbtr" ? "🔩" : "📝"}
+              {works.length > 0 ? works.map((w) => SPECIAL_WORK_ICON[w]).join("") : "📝"}
             </span>
             <div>
               <h3 className="font-extrabold text-sm tracking-wide">
-                {workType === "outlet-baru"
+                {works.length > 1
+                  ? `Usulan ${works.length} Pekerjaan + RAB`
+                  : workType === "outlet-baru"
                   ? "Tambah Outlet / Jurusan Baru + RAB"
                   : workType === "rehab-inlet"
                   ? "Rehab Inlet Gardu + RAB"
@@ -226,7 +252,7 @@ export default function NoteModal({ draft, onSave, onDelete, onClose }: Props) {
         <div className="p-4 flex flex-col gap-3.5 overflow-y-auto">
           <div>
             <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1.5">
-              Jenis Penanda Titik
+              Jenis Penanda Titik <span className="normal-case tracking-normal font-semibold text-slate-400">(pekerjaan bisa dipilih lebih dari satu)</span>
             </label>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
               {(
@@ -242,7 +268,7 @@ export default function NoteModal({ draft, onSave, onDelete, onClose }: Props) {
                   type="button"
                   onClick={() => handleSelectWorkType(tab.id)}
                   className={`px-2 py-2 rounded-xl border-2 text-[11px] font-bold cursor-pointer transition ${
-                    workType === tab.id
+                    (tab.id === "note" ? works.length === 0 : works.includes(tab.id))
                       ? tab.cls
                       : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
                   }`}
@@ -275,7 +301,7 @@ export default function NoteModal({ draft, onSave, onDelete, onClose }: Props) {
             )}
           </div>
 
-          {workType === "outlet-baru" && (
+          {works.includes("outlet-baru") && (
             <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 space-y-2.5">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-extrabold text-emerald-900">
@@ -448,7 +474,7 @@ export default function NoteModal({ draft, onSave, onDelete, onClose }: Props) {
             </div>
           )}
 
-          {workType === "rehab-inlet" && (
+          {works.includes("rehab-inlet") && (
             <div className="rounded-xl border border-sky-200 bg-sky-50/70 p-3 space-y-2.5">
               <div className="text-[11px] font-extrabold text-sky-900">
                 Konfigurasi RAB Rehab Inlet Gardu
@@ -584,7 +610,7 @@ export default function NoteModal({ draft, onSave, onDelete, onClose }: Props) {
             </div>
           )}
 
-          {workType === "rehab-phbtr" && (
+          {works.includes("rehab-phbtr") && (
             <div className="rounded-xl border border-rose-200 bg-rose-50/60 p-3 space-y-2.5">
               <span className="text-[11px] font-extrabold text-rose-900 block">
                 Konfigurasi RAB Rehab PHB TR (Bongkar PHB Lama + Pasang PHB Baru)

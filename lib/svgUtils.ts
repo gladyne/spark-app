@@ -89,16 +89,12 @@ export function buildGarduSvg(
       ? 90
       : 0;
 
-  const offX = gardu.offsetX || 0;
-  const offY = gardu.offsetY || 0;
-  const hasOffset = Math.abs(offX) > 0.5 || Math.abs(offY) > 0.5;
-
-  const leaderLineHtml = hasOffset
-    ? `<svg style="position:absolute;top:0;left:0;width:${poleSize}px;height:${poleSize}px;overflow:visible;pointer-events:none;z-index:7;">
-        <line x1="${poleSize / 2}" y1="${poleSize / 2}" x2="${poleSize / 2 + offX}" y2="${poleSize / 2 + offY}" stroke="${trafoColor}" stroke-width="1.5" stroke-dasharray="3,3" opacity="0.75"/>
-        <circle cx="${poleSize / 2}" cy="${poleSize / 2}" r="3" fill="${trafoColor}" opacity="0.85"/>
-      </svg>`
-    : "";
+  // Gardu adalah SATU KESATUAN dengan tiang induknya (Portal: tiang induk + tiang ke-2 + trafo).
+  // Offset lama diabaikan agar simbol tidak bisa terpisah dari tiang; posisi hanya diatur lewat rotasi,
+  // dan menggeser gardu berarti menggeser tiang induknya (seluruh unit ikut).
+  const offX = 0;
+  const offY = 0;
+  const leaderLineHtml = "";
 
   const upratingTitle = isUprating
     ? formatGarduUpratingText(
@@ -126,7 +122,7 @@ export function buildGarduSvg(
     <div class="gardu-group" style="position:absolute;top:${offY}px;left:${offX}px;width:${poleSize}px;height:${poleSize}px;z-index:9;pointer-events:auto;">
       <div style="position:absolute;top:0;left:0;width:${poleSize}px;height:${poleSize}px;transform:rotate(${rot}deg);transform-origin:${poleSize / 2}px ${poleSize / 2}px;overflow:visible;">
         <!-- Trafo segitiga (Drag handle untuk geser) -->
-        <div class="gardu-drag-handle" title="${upratingTitle || `Drag untuk geser posisi gardu (${offX}, ${offY})`}" style="position:absolute;top:-${poleSize}px;left:0px;width:${poleSize}px;height:${poleSize}px;z-index:8;cursor:move;">
+        <div class="gardu-body" title="${upratingTitle || "Gardu Cantol (satu kesatuan dengan tiang)"}" style="position:absolute;top:-${poleSize}px;left:0px;width:${poleSize}px;height:${poleSize}px;z-index:8;">
           <svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none" style="overflow:visible;">
             ${buildTrafoSvgInner(4.5)}
           </svg>
@@ -145,9 +141,9 @@ export function buildGarduSvg(
   <div class="gardu-group" style="position:absolute;top:${offY}px;left:${offX}px;width:${poleSize}px;height:${poleSize}px;z-index:9;pointer-events:auto;">
     <div style="position:absolute;top:0;left:0;width:${poleSize}px;height:${poleSize}px;transform:rotate(${rot}deg);transform-origin:${poleSize / 2}px ${poleSize / 2}px;overflow:visible;">
       <!-- Tiang ke-2 (Portal) -->
-      <div class="gardu-drag-handle" style="position:absolute;top:0px;left:-${poleSize + gap}px;width:${poleSize}px;height:${poleSize}px;border:${strokeW}px solid ${currentPoleBorder};background:${secPoleBg};border-radius:50%;z-index:9;box-shadow:0px 2px 4px rgba(0,0,0,0.5);cursor:move;" title="Drag untuk geser posisi gardu"></div>
+      <div class="gardu-body" style="position:absolute;top:0px;left:-${poleSize + gap}px;width:${poleSize}px;height:${poleSize}px;border:${strokeW}px solid ${currentPoleBorder};background:${secPoleBg};border-radius:50%;z-index:9;box-shadow:0px 2px 4px rgba(0,0,0,0.5);" title="Tiang ke-2 Gardu Portal (satu kesatuan dengan tiang induk)"></div>
       <!-- Balok Trafo melintang kedua tiang -->
-      <div class="gardu-drag-handle" style="position:absolute;top:-${poleSize}px;left:-${poleSize + gap}px;width:${poleSize * 2 + gap}px;height:${poleSize}px;z-index:8;cursor:move;" title="${upratingTitle || `Drag untuk geser posisi gardu (${offX}, ${offY})`}">
+      <div class="gardu-body" style="position:absolute;top:-${poleSize}px;left:-${poleSize + gap}px;width:${poleSize * 2 + gap}px;height:${poleSize}px;z-index:8;" title="${upratingTitle || "Gardu Portal (2 tiang, satu kesatuan)"}">
         <svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none" style="overflow:visible;">
           ${buildTrafoSvgInner(4.5)}
         </svg>

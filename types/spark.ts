@@ -196,6 +196,10 @@ export type MapNoteColor = "amber" | "red" | "blue" | "emerald";
 
 export type MapNoteWorkType = "note" | "outlet-baru" | "rehab-inlet" | "rehab-phbtr";
 
+/** Jenis usulan pekerjaan khusus (ber-RAB) yang bisa digabung dalam satu titik catatan. */
+export type SpecialWorkType = Exclude<MapNoteWorkType, "note">;
+export const SPECIAL_WORK_TYPES: SpecialWorkType[] = ["outlet-baru", "rehab-inlet", "rehab-phbtr"];
+
 /** Alasan Rehab PHB TR (LV Board): keropos/rusak, uprating tambah jurusan, atau lainnya. */
 export type RehabPhbtrAlasan = "keropos" | "uprating-jurusan" | "lainnya";
 export type PhbtrJenis = "2 Jurusan" | "4 Jurusan";
@@ -268,7 +272,10 @@ export interface MapNote {
   lng: number;
   text: string;
   color?: MapNoteColor;
+  /** Pekerjaan utama (kompatibilitas data lama). */
   workType?: MapNoteWorkType;
+  /** Semua usulan pekerjaan pada titik ini (bisa lebih dari satu, mis. Outlet Baru + Rehab PHB TR). */
+  works?: SpecialWorkType[];
   outletBaru?: OutletBaruRabConfig;
   rehabInlet?: RehabInletRabConfig;
   rehabPhbtr?: RehabPhbtrRabConfig;

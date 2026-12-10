@@ -8,6 +8,7 @@ import type {
   RehabInletRabConfig,
   RehabPhbtrAlasan,
   RehabPhbtrRabConfig,
+  SpecialWorkType,
 } from "../../types/spark";
 
 export type RabTargetSheet = "pasang" | "bongkar" | "perbaikan";
@@ -710,20 +711,53 @@ export function buildRehabPhbtrRabEntries(config?: RehabPhbtrRabConfig): Special
   ];
 }
 
-export function buildSpecialWorkRabEntriesFromNote(note: MapNote): SpecialWorkRabEntry[] {
-  if (note.workType === "outlet-baru") {
-    return buildOutletBaruRabEntries(note.outletBaru);
-  }
-  if (note.workType === "rehab-inlet") {
-    return buildRehabInletRabEntries(note.rehabInlet);
-  }
-  if (note.workType === "rehab-phbtr") {
-    return buildRehabPhbtrRabEntries(note.rehabPhbtr);
-  }
+/** Semua usulan pekerjaan pada satu titik catatan (data lama hanya punya `workType`). */
+export function getNoteWorks(note: Pick<MapNote, "works" | "workType">): SpecialWorkType[] {
+  if (note.works && note.works.length > 0) return note.works;
+  if (note.workType && note.workType !== "note") return [note.workType];
   return [];
 }
 
+function buildRabEntriesForWork(note: MapNote, work: SpecialWorkType): SpecialWorkRabEntry[] {
+  if (work === "outlet-baru") return buildOutletBaruRabEntries(note.outletBaru);
+  if (work === "rehab-inlet") return buildRehabInletRabEntries(note.rehabInlet);
+  if (work === "rehab-phbtr") return buildRehabPhbtrRabEntries(note.rehabPhbtr);
+  return [];
+}
+
+export function buildSpecialWorkRabEntriesFromNote(note: MapNote): SpecialWorkRabEntry[] {
+  return getNoteWorks(note).flatMap((w) => buildRabEntriesForWork(note, w));
+}
+
+function formatWorkSummary(note: MapNote, work: SpecialWorkType): string | null {
+  return formatMapNoteSummaryLine({ ...note, works: undefined, workType: work });
+}
+
+/**
+ * Ringkasan setiap usulan pekerjaan pada titik (satu baris per pekerjaan) untuk label gambar/PDF.
+ * Bila ada lebih dari satu pekerjaan, tiap baris diberi awalan jenisnya.
+ */
+export function formatMapNoteSummaryLines(note: MapNote): string[] {
+  const works = getNoteWorks(note);
+  const prefix: Record<SpecialWorkType, string> = {
+    "outlet-baru": "Outlet",
+    "rehab-inlet": "Inlet",
+    "rehab-phbtr": "PHB TR",
+  };
+  return works
+    .map((w) => {
+      const s = formatWorkSummary(note, w);
+      if (!s) return null;
+      return works.length > 1 ? `${prefix[w]}: ${s}` : s;
+    })
+    .filter((s): s is string => Boolean(s));
+}
+
+/** Ringkasan satu pekerjaan utama (dipakai sebagai satu baris; untuk multi-pekerjaan pakai formatMapNoteSummaryLines). */
 export function formatMapNoteSummaryLine(note: MapNote): string | null {
+  if (note.works && note.works.length > 1) {
+    return formatMapNoteSummaryLines(note).join(" | ") || null;
+  }
   if (note.workType === "outlet-baru") {
     const c = note.outletBaru || createDefaultOutletBaruConfig();
     return `${c.jumlahJurusan} Jur · NYY ${c.kabelUkuranMm}mm² ${c.panjangKabelM}m · Skun CU ${c.sepatuKabelCuQty}bh · Joint Al-Cu ${getOutletJointAlCuQty(c)}bh${c.tambahPipaOutlet ? " · +Pipa" : ""}`;

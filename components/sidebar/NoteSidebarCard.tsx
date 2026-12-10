@@ -2,7 +2,7 @@
 
 import type { MapNote } from "../../types/spark";
 import { getMapNoteStyle, getMapNoteWorkMeta } from "../../lib/mapNoteStyles";
-import { formatMapNoteSummaryLine } from "../../lib/rab/specialWorkRab";
+import { formatMapNoteSummaryLines, getNoteWorks } from "../../lib/rab/specialWorkRab";
 
 interface Props {
   notes: MapNote[];
@@ -155,8 +155,9 @@ export default function NoteSidebarCard({
           <div className="max-h-44 overflow-y-auto flex flex-col gap-1.5 pt-1 border-t border-slate-100">
             {notes.map((note, idx) => {
               const spec = getMapNoteStyle(note.color);
-              const workMeta = getMapNoteWorkMeta(note.workType);
-              const rabSummaryLine = formatMapNoteSummaryLine(note);
+              const noteWorks = getNoteWorks(note);
+              const workTag = noteWorks.map((w) => getMapNoteWorkMeta(w).shortTag).join(" + ");
+              const rabSummaryLines = formatMapNoteSummaryLines(note);
               return (
                 <div
                   key={note.id}
@@ -171,9 +172,9 @@ export default function NoteSidebarCard({
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <span className="text-[10px] font-extrabold text-slate-500">
-                          #{idx + 1} · {note.workType && note.workType !== "note" ? workMeta.shortTag : spec.shortLabel}
+                          #{idx + 1} · {noteWorks.length > 0 ? workTag : spec.shortLabel}
                         </span>
-                        {note.workType && note.workType !== "note" && (
+                        {noteWorks.length > 0 && (
                           <span className="text-[8.5px] font-black px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800">
                             RAB
                           </span>
@@ -187,11 +188,11 @@ export default function NoteSidebarCard({
                       <p className="text-xs font-semibold text-slate-800 line-clamp-2 break-words mt-0.5">
                         {note.text}
                       </p>
-                      {rabSummaryLine && (
-                        <p className="text-[10px] font-bold text-slate-500 mt-0.5 truncate">
-                          {rabSummaryLine}
+                      {rabSummaryLines.map((line, li) => (
+                        <p key={li} className="text-[10px] font-bold text-slate-500 mt-0.5 truncate">
+                          {line}
                         </p>
-                      )}
+                      ))}
                     </div>
                   </div>
                   <div

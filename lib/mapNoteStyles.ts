@@ -1,4 +1,4 @@
-import type { MapNoteColor, MapNoteWorkType } from "../types/spark";
+import type { MapNoteColor, MapNoteWorkType, SpecialWorkType } from "../types/spark";
 
 export interface MapNoteStyleSpec {
   key: MapNoteColor;
@@ -92,6 +92,25 @@ export const MAP_NOTE_WORK_META: Record<MapNoteWorkType, MapNoteWorkMeta> = {
     defaultColor: "red",
   },
 };
+
+/** Ikon singkat per jenis usulan pekerjaan (badge peta & sidebar). */
+export const SPECIAL_WORK_ICON: Record<SpecialWorkType, string> = {
+  "outlet-baru": "⚡",
+  "rehab-inlet": "🔧",
+  "rehab-phbtr": "🔩",
+};
+
+/** Label badge gabungan, mis. "TAMBAH OUTLET / JURUSAN" atau "OUTLET BARU + REHAB PHB TR". */
+export function getWorksBadgeText(works: SpecialWorkType[]): string {
+  if (works.length === 0) return MAP_NOTE_WORK_META.note.badge;
+  if (works.length === 1) return MAP_NOTE_WORK_META[works[0]].badge;
+  const short: Record<SpecialWorkType, string> = {
+    "outlet-baru": "OUTLET BARU",
+    "rehab-inlet": "REHAB INLET",
+    "rehab-phbtr": "REHAB PHB TR",
+  };
+  return works.map((w) => short[w]).join(" + ");
+}
 
 export function getMapNoteWorkMeta(workType?: MapNoteWorkType): MapNoteWorkMeta {
   return MAP_NOTE_WORK_META[workType || "note"] || MAP_NOTE_WORK_META.note;

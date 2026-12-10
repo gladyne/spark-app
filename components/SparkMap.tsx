@@ -25,6 +25,7 @@ import type {
   OutletBaruRabConfig,
   RehabInletRabConfig,
   RehabPhbtrRabConfig,
+  SpecialWorkType,
   SchoorConfig,
   SisipPoleConfig,
   SnapInfo,
@@ -595,6 +596,8 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
 
   // ─── Map notes (box catatan & pekerjaan outlet/inlet) ────────────────────
   const [mapNotes, setMapNotes] = useState<MapNote[]>([]);
+  const mapNotesRef = useRef<MapNote[]>([]);
+  mapNotesRef.current = mapNotes;
   const [showMapNotes, setShowMapNotes] = useState(true);
   const [noteModalDraft, setNoteModalDraft] = useState<NoteDraftState | null>(null);
 
@@ -3140,6 +3143,8 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     mapRef.current?.closePopup();
     const workMeta = getMapNoteWorkMeta(initialWorkType);
     const cleanedTarget = sanitizeNoteTargetLabel(targetLabel) || (garduName ? garduName.trim() : undefined);
+    // Catatan lain di titik yang sama → box baru diturunkan agar tidak menumpuk di peta
+    const stackCount = mapNotesRef.current.filter((n) => haversineMeters(n.lat, n.lng, lat, lng) <= 3).length;
     setNoteModalDraft({
       lat,
       lng,
@@ -3148,11 +3153,12 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
       text: "",
       color: workMeta.defaultColor,
       workType: initialWorkType,
+      works: initialWorkType !== "note" ? [initialWorkType] : [],
       outletBaru: initialWorkType === "outlet-baru" ? createDefaultOutletBaruConfig(garduName) : undefined,
       rehabInlet: initialWorkType === "rehab-inlet" ? createDefaultRehabInletConfig(garduName) : undefined,
       rehabPhbtr: initialWorkType === "rehab-phbtr" ? createDefaultRehabPhbtrConfig(garduName) : undefined,
       offsetX: DEFAULT_NOTE_OFFSET.offsetX,
-      offsetY: DEFAULT_NOTE_OFFSET.offsetY,
+      offsetY: DEFAULT_NOTE_OFFSET.offsetY + stackCount * 78,
     });
   }, []);
 
@@ -3361,6 +3367,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
       text: found.text,
       color: found.color || "amber",
       workType: found.workType || "note",
+      works: found.works,
       outletBaru: found.outletBaru,
       rehabInlet: found.rehabInlet,
       rehabPhbtr: found.rehabPhbtr,
@@ -3377,6 +3384,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     text: string;
     color: MapNoteColor;
     workType: MapNoteWorkType;
+    works?: SpecialWorkType[];
     outletBaru?: OutletBaruRabConfig;
     rehabInlet?: RehabInletRabConfig;
     rehabPhbtr?: RehabPhbtrRabConfig;
@@ -3395,6 +3403,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
         text: payload.text,
         color: payload.color,
         workType: payload.workType,
+        works: payload.works && payload.works.length > 0 ? payload.works : undefined,
         outletBaru: payload.outletBaru,
         rehabInlet: payload.rehabInlet,
         rehabPhbtr: payload.rehabPhbtr,
@@ -3420,6 +3429,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
         text: payload.text,
         color: payload.color,
         workType: payload.workType,
+        works: payload.works && payload.works.length > 0 ? payload.works : undefined,
         outletBaru: payload.outletBaru,
         rehabInlet: payload.rehabInlet,
         rehabPhbtr: payload.rehabPhbtr,

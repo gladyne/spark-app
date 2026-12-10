@@ -26,8 +26,8 @@ import {
 import { buildBranchTapSpecsForLayer, getLayerJunctionSets, resolveJunctionSets } from "../networkGrouping";
 import { haversineMeters } from "../geo";
 import { parseKva } from "../assetStyles";
-import { DEFAULT_NOTE_OFFSET, getMapNoteStyle, getMapNoteWorkMeta } from "../mapNoteStyles";
-import { formatMapNoteSummaryLine, sanitizeNoteTargetLabel } from "../rab/specialWorkRab";
+import { DEFAULT_NOTE_OFFSET, getMapNoteStyle, getWorksBadgeText } from "../mapNoteStyles";
+import { formatMapNoteSummaryLines, getNoteWorks, sanitizeNoteTargetLabel } from "../rab/specialWorkRab";
 import { calculateRabVolumes } from "../rab/rabMapper";
 import { convertSchematicToRabLayers } from "../rab/schematicAdapter";
 import {
@@ -679,8 +679,8 @@ export function buildMapSyncPlan(
         rotationDeg:
           pole.gardu?.rotationDeg ||
           (pole.gardu?.orientasi === "Vertikal" ? 90 : 0),
-        offsetX: pole.gardu?.offsetX || 0,
-        offsetY: pole.gardu?.offsetY || 0,
+        offsetX: 0,
+        offsetY: 0,
         schoor: schoorData,
       };
       toAddNodes.push(newNode);
@@ -732,8 +732,8 @@ export function buildMapSyncPlan(
         lat: pole.lat,
         lng: pole.lng,
         isStartPoint: pole.isStartPoint,
-        offsetX: existing.offsetX ?? (pole.gardu?.offsetX || 0),
-        offsetY: existing.offsetY ?? (pole.gardu?.offsetY || 0),
+        offsetX: existing.offsetX ?? 0,
+        offsetY: existing.offsetY ?? 0,
         rotationDeg: existing.rotationDeg ?? (pole.gardu?.rotationDeg || 0),
         // PERBARUI ATRIBUT TEKNIS DARI PETA
         type: nodeType,
@@ -1188,12 +1188,12 @@ export function buildMapSyncPlan(
     const anchor = applyFitTransform(canvasProjector(note.lat, note.lng));
     const existing = existingSyncedAnnBySourceId.get(srcId);
     const lines: string[] = [];
-    if (note.workType && note.workType !== "note") lines.push(`[${getMapNoteWorkMeta(note.workType).badge}]`);
+    const noteWorks = getNoteWorks(note);
+    if (noteWorks.length > 0) lines.push(`[${getWorksBadgeText(noteWorks)}]`);
     const target = sanitizeNoteTargetLabel(note.targetLabel);
     if (target) lines.push(target);
     if (note.text?.trim()) lines.push(note.text.trim());
-    const rabLine = formatMapNoteSummaryLine(note);
-    if (rabLine) lines.push(`RAB: ${rabLine}`);
+    formatMapNoteSummaryLines(note).forEach((rabLine) => lines.push(`RAB: ${rabLine}`));
     const offX = note.offsetX ?? DEFAULT_NOTE_OFFSET.offsetX;
     const offY = note.offsetY ?? DEFAULT_NOTE_OFFSET.offsetY;
     syncedAnnotationObstacles.push({
