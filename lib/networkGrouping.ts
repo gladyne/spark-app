@@ -544,8 +544,19 @@ export function buildUnifiedSavedLayerStats(
       }
 
       // Gardus
-      for (const g of Object.values(l.gardus || {})) {
+      for (const [gIdxStr, g] of Object.entries(l.gardus || {})) {
         garduCount++;
+        // Gardu Portal baru: lokasi yang tadinya 1 tiang menjadi 2 tiang → +1 tiang
+        if (!isKt && !l.underbuildHost && g.jenis === "Portal" && g.status !== "Existing") {
+          const sCfg = l.sisipPoles?.[Number(gIdxStr)];
+          const pMat = sCfg?.material ?? l.materialTiang;
+          const pTinggi = sCfg?.tinggi ?? l.tinggiTiang;
+          if (isExistLayer || sCfg) {
+            addPoleSpecCount(`${pMat}__${pTinggi} (Sisip)`, `${pMat} (Sisip)`, pTinggi, "sisip");
+          } else {
+            addPoleSpecCount(`${pMat}__${pTinggi}`, pMat, pTinggi, "base");
+          }
+        }
         gardusDetail.push({
           jenis: g.jenis,
           trafo: g.trafo,

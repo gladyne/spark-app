@@ -813,6 +813,24 @@ export function calculateRabVolumes(
 
         totalGarduCount++;
 
+        // Gardu Portal baru: lokasi yang tadinya 1 tiang menjadi 2 tiang → tambah tiang ke-2 (+ kaki, nomor, stiker)
+        if (grd.jenis === "Portal" && !isUnderbuildOverlay) {
+          const p2Tag = `Tiang ke-2 Gardu Portal Tiang #${poleIdx + 1} (${layer.label})`;
+          const p2Row = resolveTiangKhsRow(
+            poleSpec.mat,
+            poleSpec.height,
+            poleSpec.daN,
+            warnings,
+            `portal-pole2-${layer.id}-${poleIdx}`,
+            layer.label
+          );
+          addVolume(p2Row, 1, "GARDU", p2Tag);
+          addVolume(resolvePondasiBetonRow(poleSpec.height, poleSpec.daN), 1, "GARDU", `Kaki tiang beton ${p2Tag}`);
+          addVolume(1042, 1, "GARDU", `Penomoran ${p2Tag}`);
+          addVolume(1054, 1, "GARDU", `Penanda stiker ESDM ${p2Tag}`);
+          totalPolesCount++;
+        }
+
         // 4a. Pasang Trafo (Row 38-46)
         const capNum = parseInt(grd.trafo.replace(/\D/g, "")) || 50;
         let trafoRow = 39; // 50 kVA

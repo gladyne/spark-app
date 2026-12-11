@@ -1039,6 +1039,17 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
       if (prev) prev.count += 1;
       else poleGroups.set(key, { isExisting: poleIsExist, isBaja: poleMat === "Baja", count: 1, desc });
 
+      // Gardu Portal baru: lokasi yang tadinya 1 tiang menjadi 2 tiang → +1 tiang
+      // (pada jalur existing dihitung sebagai Tiang Sisipan, pada jalur baru sebagai Tiang Rencana)
+      if (grd && grd.status !== "Existing" && grd.jenis === "Portal") {
+        const p2OnExisting = isExist;
+        const p2Key = `${p2OnExisting ? "SP" : "RN"}_${poleMat}_${poleTinggi}`;
+        const p2Desc = p2OnExisting ? `Tiang Sisipan ${poleMat} ${poleTinggi}m` : `Tiang Rencana ${poleMat} ${poleTinggi}m`;
+        const p2Prev = poleGroups.get(p2Key);
+        if (p2Prev) p2Prev.count += 1;
+        else poleGroups.set(p2Key, { isExisting: false, isBaja: poleMat === "Baja", count: 1, desc: p2Desc });
+      }
+
       // Druck Schoor & Kontramast ikut menambah kebutuhan tiang baru pada legenda BOM
       const sch = l.schoors?.[idx] ?? (l.id === -1 ? input.effectiveSchoors?.[idx] : undefined);
       if (!poleIsExist && sch && (sch.jenis === "Druck" || sch.jenis === "Kontramast")) {
@@ -2553,8 +2564,19 @@ export function buildSceneFromSchematicData(
   // Build Legend Rows directly from SchematicData
   const legendRows: VectorLegendRow[] = [];
 
+  // Tiang gardu: tiang induk (existing / rencana) + tiang ke-2 untuk Gardu Portal baru
+  // (lokasi yang tadinya 1 tiang menjadi 2 tiang)
+  const garduNodes = rawNodes.filter((n) => n.type === "gardu");
+  const garduPoleNodes = garduNodes.flatMap((n) => {
+    const isGarduExisting = n.garduStatus === "Existing";
+    const hostExisting = isGarduExisting || Boolean(n.isPoleExisting);
+    const host = { ...n, type: hostExisting ? "tiang-existing" : "tiang-rencana" } as typeof n;
+    const isPortal = (n.garduJenis || "Portal") === "Portal";
+    return !isGarduExisting && isPortal ? [host, { ...n, type: "tiang-rencana" } as typeof n] : [host];
+  });
+
   // 1. Tiang Existing
-  const existPoles = rawNodes.filter((n) => n.type === "tiang-existing");
+  const existPoles = [...rawNodes, ...garduPoleNodes].filter((n) => n.type === "tiang-existing");
   if (existPoles.length > 0) {
     const betonCnt = existPoles.filter((p) => !(p.materialTiang || "Beton").toLowerCase().includes("baja")).length;
     const bajaCnt = existPoles.length - betonCnt;
@@ -2567,7 +2589,7 @@ export function buildSceneFromSchematicData(
   }
 
   // 2. Tiang Rencana
-  const planPoles = rawNodes.filter(
+  const planPoles = [...rawNodes, ...garduPoleNodes].filter(
     (n) => n.type === "tiang-rencana" || n.type === "tiang-tm" || n.type === "tiang-tr"
   );
   if (planPoles.length > 0) {
