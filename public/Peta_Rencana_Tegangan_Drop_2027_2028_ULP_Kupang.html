@@ -79,6 +79,8 @@ section{padding-top:30px;scroll-margin-top:50px}
 .badge.y27{background:var(--y27)}.badge.y28{background:var(--y28)}.badge.box{border-radius:7px}
 .mk{display:flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;color:#fff;font:700 10px var(--mono);border:2px solid #fff;box-shadow:0 2px 5px rgba(0,0,0,.45)}
 .mk.y27{background:var(--y27)}.mk.y28{background:var(--y28)}.mk.box{border-radius:6px}.mk.est{border-style:dashed}
+.mkl{position:absolute;left:30px;top:2px;display:none;gap:3px;white-space:nowrap;pointer-events:none}.mkl span{background:#1f2a37;color:#fff;font:700 11px var(--mono);padding:2px 6px;border-radius:5px;box-shadow:0 1px 3px rgba(0,0,0,.35)}.mkl span.crit{background:#c62828}
+#map.lbl .mkl{display:flex}
 .mk{border-width:3px;box-shadow:0 0 0 1.5px #fff,0 2px 6px rgba(0,0,0,.45)}
 .pwrap{margin-top:16px}.pwrap .ph{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:8px}.pwrap h3{margin:0;font-size:15px}
 .pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(225px,1fr));gap:8px}
@@ -256,7 +258,7 @@ function buildMap(){
   map=L.map('map',{zoomSnap:.25,zoomDelta:.5,attributionControl:true}).setView([-10.185,123.62],12);
   map.attributionControl.setPrefix(false);
   // Peta dasar bawaan: daratan, batas & nama kelurahan tertanam di file (tanpa internet)
-  const cv0=L.canvas({padding:.5}), offG=L.layerGroup(), dlG=L.layerGroup();
+  map.createPane('basePane').style.zIndex=250; const cv0=L.canvas({padding:.5,pane:'basePane'}), offG=L.layerGroup(), dlG=L.layerGroup();
   D.land.forEach(r=>L.polygon(r,{renderer:cv0,color:'#a89f88',weight:1.4,fillColor:'#f4f0e4',fillOpacity:1,interactive:false,smoothFactor:1}).addTo(offG));
   D.desa.forEach(([n,kc,kota,c,rings])=>{rings.forEach(r=>L.polygon(r,{renderer:cv0,color:'#cfc8b4',weight:.9,fill:false,interactive:false,smoothFactor:1}).addTo(offG));
     if(kota)L.marker(c,{icon:L.divIcon({className:'',html:`<div class="dl">${esc(n)}</div>`,iconSize:[0,0]}),interactive:false,keyboard:false}).addTo(dlG);});
@@ -269,9 +271,12 @@ function buildMap(){
   base.terang=L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',{maxZoom:20,subdomains:'abcd',attribution:'© OpenStreetMap · © CARTO'});
   let tileOk=false,tileErr=0;
   ['peta','terang','satelit'].forEach(k=>{const b=base[k];const ls=b.getLayers?b.getLayers():[b];ls.forEach(l=>{l.on('tileload',()=>{tileOk=true;$('tilewarn').style.display='none';});l.on('tileerror',()=>{tileErr++;if(!tileOk&&tileErr>2&&cur!=='offline')$('tilewarn').style.display='block';});});});
-  let cur='offline'; base.offline.addTo(map); map.on('zoomend',offLab); offLab();
+  let cur='peta'; base.peta.addTo(map); map.on('zoomend',offLab);const lbl=()=>$('map').classList.toggle('lbl',map.getZoom()>=14.5);map.on('zoomend',lbl);lbl(); offLab();
+  // jika peta jalan gagal dimuat (tanpa internet), otomatis pindah ke peta kelurahan bawaan
+  setTimeout(()=>{if(!tileOk&&cur==='peta'){map.removeLayer(base.peta);cur='offline';base.offline.addTo(map);offLab();$('tilewarn').textContent='Tanpa internet: memakai peta kelurahan bawaan.';$('tilewarn').style.display='block';setTimeout(()=>$('tilewarn').style.display='none',6000);map._bm&&map._bm();}},5000);
   const bmOpts=[['offline','Kelurahan'],['peta','Jalan (online)'],['satelit','Satelit (online)']];
   const drawBm=()=>$('bm').replaceChildren(...bmOpts.map(([k,l])=>{const b=el('button',{type:'button','aria-pressed':String(cur===k),text:l});b.onclick=()=>{map.removeLayer(base[cur]);cur=k;base[k].addTo(map);base[k].bringToBack&&base[k].bringToBack();$('tilewarn').style.display='none';offLab();if(k!=='offline'&&!tileOk)setTimeout(()=>{if(!tileOk&&cur!=='offline')$('tilewarn').style.display='block';},4000);drawBm();};return b;}));
+  map._bm=drawBm;
   drawBm();
   L.control.scale({imperial:false,position:'bottomright'}).addTo(map);
   cv=L.canvas({padding:.5});
@@ -291,7 +296,7 @@ function buildMap(){
     const lab=L.marker(ctr,{icon:L.divIcon({className:'',html:`<div class="zl" style="--zc:${c}"><b>${ZONES[z].n}</b><span>${U.filter(u=>u.zona===z).length} usulan · ${rp(sum(U.filter(u=>u.zona===z),'khs'))}</span></div>`,iconSize:null,iconAnchor:[70,20]}),zIndexOffset:-100});
     lab.on('click',()=>selectZone(z)); lab._z=z; lab.addTo(lay.zl);});
   U.forEach(u=>{if(u.lat==null)return;
-    const m=L.marker([u.lat,u.lon],{icon:L.divIcon({className:'',html:`<div class="mk ${yy(u)}${isBox(u.prk)?' box':''}${u.lsrc!=='Excel'?' est':''}" style="border-color:${pcol(u.peny)}">${u.no}</div>`,iconSize:[26,26],iconAnchor:[13,13]}),riseOnHover:true})
+    const lb=[u.gardu,u.vu?idn(u.vu)+' V':''].filter(Boolean); const m=L.marker([u.lat,u.lon],{icon:L.divIcon({className:'',html:`<div class="mk ${yy(u)}${isBox(u.prk)?' box':''}${u.lsrc!=='Excel'?' est':''}" style="border-color:${pcol(u.peny)}">${u.no}</div>${lb.length?`<div class="mkl">${lb.map(x=>`<span${/V$/.test(x)&&u.vu<180?' class="crit"':''}>${esc(x)}</span>`).join('')}</div>`:''}`,iconSize:[26,26],iconAnchor:[13,13]}),riseOnHover:true})
       .bindPopup(()=>popup(u),{maxWidth:340}).bindTooltip(`${u.no}. ${esc(u.uraian)}${u.peny?' · '+esc(normP(u.peny)):''}`,{direction:'top',offset:[0,-12]});
     m.on('popupopen',()=>{document.querySelectorAll('.it.on').forEach(x=>x.classList.remove('on'));const i=$('it-'+u.no);if(i){i.classList.add('on');i.scrollIntoView({block:'nearest'});}});
     MK[u.no]=m;});
