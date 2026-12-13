@@ -190,7 +190,7 @@ footer{color:var(--muted);font-size:12px;padding:28px 0 36px}
   <section id="catatan">
     <div class="card" style="padding:16px 18px"><h3 style="margin:0 0 6px;font-size:15px">Catatan data</h3><div id="notes"></div></div>
   </section>
-  <footer>Sumber: Daftar Lokasi Tegangan Drop ULP Kupang (sheet Rencana Pekerjaan), folder gambar dan RAB di Google Drive, GIS gardu dan JTR ULP Kupang, rekap laporan lapangan tegangan drop. Peta dasar © OpenStreetMap, CARTO, Esri.</footer>
+  <footer>Sumber: Daftar Lokasi Tegangan Drop ULP Kupang (sheet Rencana Pekerjaan), folder gambar dan RAB di Google Drive, GIS gardu dan JTR ULP Kupang, rekap laporan lapangan tegangan drop. Peta dasar © Esri, HERE, Garmin, OpenStreetMap.</footer>
 </div></main>
 <script>/* @preserve
  * Leaflet 1.9.4, a JS library for interactive maps. https://leafletjs.com
@@ -265,16 +265,18 @@ function buildMap(){
   L.marker([-10.105,123.60],{icon:L.divIcon({className:'',html:'<div class="sl">TELUK KUPANG</div>',iconSize:[0,0]}),interactive:false,keyboard:false}).addTo(offG);
   base.offline=offG;
   const offLab=()=>{const on=cur==='offline'&&map.getZoom()>=13;on?dlG.addTo(map):map.removeLayer(dlG);};
-  base.peta=L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',{maxZoom:20,subdomains:'abcd',attribution:'© OpenStreetMap · © CARTO'});
-  base.satelit=L.layerGroup([L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'© Esri'}),
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager_only_labels/{z}/{x}/{y}{r}.png',{maxZoom:20,subdomains:'abcd'})]);
-  base.terang=L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',{maxZoom:20,subdomains:'abcd',attribution:'© OpenStreetMap · © CARTO'});
+  const ES='https://server.arcgisonline.com/ArcGIS/rest/services/';
+  base.peta=L.tileLayer(ES+'World_Street_Map/MapServer/tile/{z}/{y}/{x}',{maxZoom:20,maxNativeZoom:18,attribution:'Peta © Esri, HERE, Garmin, OpenStreetMap'});
+  base.satelit=L.layerGroup([L.tileLayer(ES+'World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:20,maxNativeZoom:18,attribution:'© Esri, Maxar'}),
+    L.tileLayer(ES+'Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}',{maxZoom:20,maxNativeZoom:18,opacity:.8}),
+    L.tileLayer(ES+'Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',{maxZoom:20,maxNativeZoom:18})]);
+  base.terang=base.peta;
   let tileOk=false,tileErr=0;
   ['peta','terang','satelit'].forEach(k=>{const b=base[k];const ls=b.getLayers?b.getLayers():[b];ls.forEach(l=>{l.on('tileload',()=>{tileOk=true;$('tilewarn').style.display='none';});l.on('tileerror',()=>{tileErr++;if(!tileOk&&tileErr>2&&cur!=='offline')$('tilewarn').style.display='block';});});});
   let cur='peta'; base.peta.addTo(map); map.on('zoomend',offLab);const lbl=()=>$('map').classList.toggle('lbl',map.getZoom()>=14.5);map.on('zoomend',lbl);lbl(); offLab();
   // jika peta jalan gagal dimuat (tanpa internet), otomatis pindah ke peta kelurahan bawaan
   setTimeout(()=>{if(!tileOk&&cur==='peta'){map.removeLayer(base.peta);cur='offline';base.offline.addTo(map);offLab();$('tilewarn').textContent='Tanpa internet: memakai peta kelurahan bawaan.';$('tilewarn').style.display='block';setTimeout(()=>$('tilewarn').style.display='none',6000);map._bm&&map._bm();}},5000);
-  const bmOpts=[['offline','Kelurahan'],['peta','Jalan (online)'],['satelit','Satelit (online)']];
+  const bmOpts=[['peta','Jalan'],['satelit','Satelit'],['offline','Tanpa internet']];
   const drawBm=()=>$('bm').replaceChildren(...bmOpts.map(([k,l])=>{const b=el('button',{type:'button','aria-pressed':String(cur===k),text:l});b.onclick=()=>{map.removeLayer(base[cur]);cur=k;base[k].addTo(map);base[k].bringToBack&&base[k].bringToBack();$('tilewarn').style.display='none';offLab();if(k!=='offline'&&!tileOk)setTimeout(()=>{if(!tileOk&&cur!=='offline')$('tilewarn').style.display='block';},4000);drawBm();};return b;}));
   map._bm=drawBm;
   drawBm();
