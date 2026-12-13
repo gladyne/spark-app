@@ -57,6 +57,7 @@ type SortDirection = "asc" | "desc";
 const NAV_ITEMS = [
   { id: "ringkasan", label: "Ringkasan" },
   { id: "peta", label: "Peta" },
+  { id: "peta-rencana", label: "Peta Rencana 2027–2028" },
   { id: "rekap", label: "Gardu & penyulang" },
   { id: "usulan", label: "Usulan penanganan" },
   { id: "material", label: "Kebutuhan material" },
@@ -632,6 +633,37 @@ export default function TeganganDropDashboard() {
                 })}
               </div>
             </div>
+          </div>
+        </section>
+
+        {/* 2b. Peta Rencana 2027-2028 */}
+        <section id="peta-rencana" className="scroll-mt-14">
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-[17px] font-bold text-white">
+                Peta Rencana Perbaikan Tegangan Drop 2027–2028 · ULP Kupang
+              </h2>
+              <p className="mt-0.5 max-w-[85ch] text-[13px] text-slate-400">
+                Peta sebaran rencana pekerjaan RKAP 2027–2028 per kawasan,
+                rincian penyulang, dan rekap jenis pekerjaan.
+              </p>
+            </div>
+            <a
+              href="/Peta_Rencana_Tegangan_Drop_2027_2028_ULP_Kupang.html"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/15 px-3 py-1.5 text-xs font-semibold text-sky-200 transition-colors hover:bg-sky-500/25"
+            >
+              Buka Layar Penuh ↗
+            </a>
+          </div>
+          <div className="overflow-hidden rounded-xl border border-slate-800 bg-slate-900 shadow-lg">
+            <iframe
+              src="/Peta_Rencana_Tegangan_Drop_2027_2028_ULP_Kupang.html"
+              title="Peta Rencana Perbaikan Tegangan Drop 2027–2028 ULP Kupang"
+              className="h-[780px] max-[900px]:h-[580px] w-full border-0 bg-white"
+              loading="lazy"
+            />
           </div>
         </section>
 
