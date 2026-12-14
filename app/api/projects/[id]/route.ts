@@ -63,6 +63,7 @@ export async function PUT(
 
   if (body.name !== undefined) updateData.name = body.name;
   if (body.description !== undefined) updateData.description = body.description;
+  if (body.category !== undefined) updateData.category = body.category;
   if (body.data !== undefined) updateData.data = JSON.stringify(body.data);
   if (body.mapCenter !== undefined)
     updateData.mapCenter = JSON.stringify(body.mapCenter);

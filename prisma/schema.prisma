@@ -27,6 +27,7 @@ model Project {
   id          String   @id @default(cuid())
   name        String
   description String   @default("")
+  category    String   @default("")
 
   // Semua data jaringan disimpan sebagai JSON string
   // (savedLayers, junctions, connections, groupNames, dll)

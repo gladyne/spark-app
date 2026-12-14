@@ -18,6 +18,7 @@ export async function GET() {
       id: true,
       name: true,
       description: true,
+      category: true,
       mapCenter: true,
       mapZoom: true,
       createdAt: true,
@@ -36,7 +37,7 @@ export async function POST(req: Request) {
   }
 
   const userId = (session.user as any).id;
-  const { name, description, data, mapCenter, mapZoom } = await req.json();
+  const { name, description, category, data, mapCenter, mapZoom } = await req.json();
 
   if (!name) {
     return NextResponse.json(
@@ -49,6 +50,7 @@ export async function POST(req: Request) {
     data: {
       name,
       description: description || "",
+      category: category || "",
       data: data ? JSON.stringify(data) : "{}",
       mapCenter: mapCenter ? JSON.stringify(mapCenter) : "[-0.7893, 113.9213]",
       mapZoom: mapZoom || 13,
