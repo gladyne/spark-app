@@ -52,7 +52,7 @@ export default function PetaRencanaTeganganDropPage() {
               Peta Rencana Tegangan Drop 2027–2028 · ULP Kupang
             </span>
             <a
-              href="/Peta_Rencana_Tegangan_Drop_2027_2028_ULP_Kupang.html"
+              href="/Peta_Rencana_Tegangan_Drop_2027_2028_ULP_Kupang.html?v=2"
               target="_blank"
               rel="noopener noreferrer"
               className="rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1.5 text-xs font-semibold text-sky-200 hover:bg-sky-500/25"
@@ -65,7 +65,7 @@ export default function PetaRencanaTeganganDropPage() {
 
       <main className="min-h-0 flex-1">
         <iframe
-          src="/Peta_Rencana_Tegangan_Drop_2027_2028_ULP_Kupang.html"
+          src="/Peta_Rencana_Tegangan_Drop_2027_2028_ULP_Kupang.html?v=2"
           title="Peta Rencana Perbaikan Tegangan Drop 2027–2028 ULP Kupang"
           className="h-full w-full border-0 bg-white"
         />
