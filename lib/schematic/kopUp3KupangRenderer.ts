@@ -1,5 +1,6 @@
 import type { jsPDF } from "jspdf";
 import type { VectorKopMeta, VectorLegendRow, VectorSchematicScene } from "../vectorSchematicPdf";
+import { PLN_LOGO_ASPECT, PLN_LOGO_DATA_URL } from "../plnLogoDataUrl";
 
 export interface VectorKopPersetujuan {
   roleTitle: string;
@@ -60,8 +61,21 @@ export function normalizeKupangTitle(rawTitle?: string): string {
   return `PEKERJAAN KONSTRUKSI JARINGAN DISTRIBUSI ${clean}`;
 }
 
-/** Draw Official Yellow PLN Logo (red lightning + 3 blue waves + blue PLN caption). */
+/** Draw Official Yellow PLN Logo (PNG asset with vector fallback). */
 function drawPlnBadge(cv: VectorCanvasTarget, x: number, y: number, w: number, h: number) {
+  if (cv.image) {
+    let fitW = w;
+    let fitH = fitW / PLN_LOGO_ASPECT;
+    if (fitH > h) {
+      fitH = h;
+      fitW = fitH * PLN_LOGO_ASPECT;
+    }
+    const fitX = x + (w - fitW) / 2;
+    const fitY = y + (h - fitH) / 2;
+    cv.image(PLN_LOGO_DATA_URL, fitX, fitY, fitW, fitH);
+    return;
+  }
+
   const badgeH = h * 0.78;
   const lx = (u: number) => x + u * w;
   const ly = (v: number) => y + v * badgeH;
@@ -336,7 +350,7 @@ export function renderKupangSheetChrome(
   const logoColW = 16.5;
   cv.line(kx + logoColW, ky, kx + logoColW, ky + r1H, ink, 0.35);
   cv.line(kx, ky + r1H, kx + kw, ky + r1H, ink, 0.35);
-  drawPlnBadge(cv, kx + 2.8, ky + 1.5, 10.9, 14.2);
+  drawPlnBadge(cv, kx + 1.5, ky + 1.1, logoColW - 3.0, r1H - 2.2);
 
   const hdrCenterX = kx + logoColW + (kw - logoColW) / 2;
   const hdrMaxW = kw - logoColW - 3.5;
@@ -566,7 +580,12 @@ export function createPdfCanvasAdapter(
     },
     image(dataUrl, x, y, w, h) {
       try {
-        pdf.addImage(dataUrl, x, y, w, h);
+        const fmt = dataUrl.startsWith("data:image/jpeg") || dataUrl.startsWith("data:image/jpg")
+          ? "JPEG"
+          : dataUrl.startsWith("data:image/webp")
+          ? "WEBP"
+          : "PNG";
+        pdf.addImage(dataUrl, fmt, x, y, w, h);
       } catch {
         // abaikan image tidak valid
       }
