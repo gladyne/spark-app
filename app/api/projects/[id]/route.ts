@@ -64,7 +64,20 @@ export async function PUT(
   if (body.name !== undefined) updateData.name = body.name;
   if (body.description !== undefined) updateData.description = body.description;
   if (body.category !== undefined) updateData.category = body.category;
-  if (body.data !== undefined) updateData.data = JSON.stringify(body.data);
+  if (body.data !== undefined) {
+    updateData.data = JSON.stringify(body.data);
+  } else if (body.dataPatch && typeof body.dataPatch === "object") {
+    let currentData: Record<string, unknown> = {};
+    try {
+      currentData = existing.data ? JSON.parse(existing.data) : {};
+    } catch {
+      currentData = {};
+    }
+    updateData.data = JSON.stringify({
+      ...currentData,
+      ...body.dataPatch,
+    });
+  }
   if (body.mapCenter !== undefined)
     updateData.mapCenter = JSON.stringify(body.mapCenter);
   if (body.mapZoom !== undefined) updateData.mapZoom = body.mapZoom;

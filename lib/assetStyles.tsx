@@ -1,4 +1,5 @@
 import React from "react";
+import { splitExistingNewKonstruksi } from "./computePoleData";
 import type { BoxAppConfig, GarduConfig, SchoorConfig } from "../types/spark";
 import { formatGarduUpratingText } from "./rab/specialWorkRab";
 
@@ -945,6 +946,7 @@ export function getNodeLabelConfig(node: {
   konstruksi?: string;
   garduJenis?: string;
   garduStatus?: "Baru" | "Existing";
+  isPoleExisting?: boolean;
   namaGardu?: string;
   trafoKva?: number;
   trafoLamaKva?: number;
@@ -959,6 +961,7 @@ export function getNodeLabelConfig(node: {
 }): {
   primaryText: string;
   primaryColor: string;
+  primarySegments?: { text: string; color: string }[];
   garduText?: string;
   garduColor?: string;
   trafoText?: string;
@@ -996,9 +999,21 @@ export function getNodeLabelConfig(node: {
     }
     const gType = `${gName}Gardu ${node.garduJenis || "Portal"}${statusLabel}`;
     const kva = `${node.trafoKva || 100} kVA`;
+    const isGarduExist = node.garduStatus === "Existing" || Boolean(node.isPoleExisting);
+    const garduPrimaryColor = node.garduStatus === "Existing" ? "#334155" : "#c2410c";
+    const garduSplit = isGarduExist ? splitExistingNewKonstruksi(ktr) : null;
+    const garduSegments =
+      garduSplit && garduSplit.existingPart && garduSplit.newPart
+        ? [
+            { text: `${garduSplit.existingPart}+`, color: "#0f172a" },
+            { text: garduSplit.newPart, color: "#dc2626" },
+            ...(t2Suffix ? [{ text: t2Suffix, color: garduPrimaryColor }] : []),
+          ]
+        : undefined;
     return {
       primaryText: `${ktr}${t2Suffix}`,
-      primaryColor: node.garduStatus === "Existing" ? "#334155" : "#c2410c",
+      primaryColor: garduPrimaryColor,
+      ...(garduSegments ? { primarySegments: garduSegments } : {}),
       garduText: gType,
       garduColor: gColor,
       trafoText: kva,
@@ -1033,12 +1048,21 @@ export function getNodeLabelConfig(node: {
   const isExist = node.type === "tiang-existing";
   const ktr = node.konstruksi || (isExist ? "Exist" : "A1");
   const lbl = node.label || "";
+  const poleSplit = isExist ? splitExistingNewKonstruksi(ktr) : null;
+  const primarySegments =
+    poleSplit && poleSplit.existingPart && poleSplit.newPart
+      ? [
+          { text: `${poleSplit.existingPart}+`, color: "#0f172a" },
+          { text: poleSplit.newPart, color: "#dc2626" },
+        ]
+      : undefined;
 
   // Jika label beda dengan konstruksi (misal "T.01")
   if (lbl && lbl !== ktr && !lbl.toLowerCase().includes("tiang")) {
     return {
       primaryText: ktr,
       primaryColor: isExist ? "#475569" : "#c2410c",
+      ...(primarySegments ? { primarySegments } : {}),
       secondaryText: lbl,
       ...startSuffix,
     };
@@ -1047,6 +1071,7 @@ export function getNodeLabelConfig(node: {
   return {
     primaryText: ktr,
     primaryColor: isExist ? "#475569" : "#c2410c",
+    ...(primarySegments ? { primarySegments } : {}),
     ...startSuffix,
   };
 }

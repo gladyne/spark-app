@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo, useRef, useEffect } from "react";
+import React, { useState, useMemo, useRef, useEffect, useCallback } from "react";
 import type { SchematicData, SchematicNode, SchematicEdge, SchematicKop } from "../../types/schematic";
 import { convertSchematicToRabLayers } from "../../lib/rab/schematicAdapter";
 import { calculateRabVolumes } from "../../lib/rab/rabMapper";
@@ -433,9 +433,57 @@ const PRESET_29_TIANG_DIAGONAL: SchematicData = {
 
 const STORAGE_KEY = "spark_schematic_v1";
 
+type StoredSchematicSnapshot = Partial<SchematicData> & {
+  updatedAt?: number;
+  surveyForm?: SurveyFormData;
+};
+
+function hydrateSchematicSnapshot(raw: unknown): SchematicData | null {
+  if (!raw || typeof raw !== "object") return null;
+  const parsed = raw as StoredSchematicSnapshot;
+  if (!Array.isArray(parsed.nodes) || !Array.isArray(parsed.edges)) return null;
+  const safeKop: SchematicKop = {
+    ...DEFAULT_KOP,
+    ...(parsed.kop || {}),
+  };
+  const defaultSurvey = getDefaultSurveyData(safeKop);
+  const rawSurvey = parsed.surveyData || parsed.surveyForm;
+  const safeSurvey: SurveyFormData = rawSurvey
+    ? {
+        ...defaultSurvey,
+        ...rawSurvey,
+        kop: { ...defaultSurvey.kop, ...(rawSurvey.kop || {}) },
+        jtm: { ...defaultSurvey.jtm, ...(rawSurvey.jtm || {}) },
+        gardu: { ...defaultSurvey.gardu, ...(rawSurvey.gardu || {}) },
+        jtr: { ...defaultSurvey.jtr, ...(rawSurvey.jtr || {}) },
+        pengukuran: {
+          ...defaultSurvey.pengukuran,
+          ...(rawSurvey.pengukuran || {}),
+          bebanJalurRows: Array.isArray(rawSurvey.pengukuran?.bebanJalurRows)
+            ? rawSurvey.pengukuran.bebanJalurRows
+            : defaultSurvey.pengukuran.bebanJalurRows,
+          teganganPangkalRows: Array.isArray(rawSurvey.pengukuran?.teganganPangkalRows)
+            ? rawSurvey.pengukuran.teganganPangkalRows
+            : defaultSurvey.pengukuran.teganganPangkalRows,
+        },
+        dokumentasi: { ...defaultSurvey.dokumentasi, ...(rawSurvey.dokumentasi || {}) },
+      }
+    : defaultSurvey;
+
+  return {
+    kop: safeKop,
+    nodes: parsed.nodes,
+    edges: parsed.edges,
+    obstacles: Array.isArray(parsed.obstacles) ? parsed.obstacles : [],
+    surveyData: safeSurvey,
+  };
+}
+
 export default function SchematicWorkspace({ onSwitchToMap, projectId }: Props) {
   const storageKey = projectId ? `${STORAGE_KEY}_${projectId}` : STORAGE_KEY;
   const syncTsKey = `${storageKey}_last_map_sync`;
+  const initialLocalUpdatedAtRef = useRef(0);
+  const initialLocalJsonRef = useRef("");
 
   // Inisialisasi schematic state terisolasi per proyek (dengan migrasi data aman)
   const [schematic, setSchematic] = useState<SchematicData>(() => {
@@ -444,54 +492,26 @@ export default function SchematicWorkspace({ onSwitchToMap, projectId }: Props) 
         const saved = localStorage.getItem(storageKey);
         if (saved) {
           const parsed = JSON.parse(saved);
-          if (parsed && Array.isArray(parsed.nodes) && Array.isArray(parsed.edges)) {
-            const safeKop: SchematicKop = {
-              ...DEFAULT_KOP,
-              ...(parsed.kop || {}),
-            };
-            const defaultSurvey = getDefaultSurveyData(safeKop);
-            const safeSurvey: SurveyFormData = parsed.surveyData
-              ? {
-                  ...defaultSurvey,
-                  ...parsed.surveyData,
-                  kop: { ...defaultSurvey.kop, ...(parsed.surveyData.kop || {}) },
-                  jtm: { ...defaultSurvey.jtm, ...(parsed.surveyData.jtm || {}) },
-                  gardu: { ...defaultSurvey.gardu, ...(parsed.surveyData.gardu || {}) },
-                  jtr: { ...defaultSurvey.jtr, ...(parsed.surveyData.jtr || {}) },
-                  pengukuran: {
-                    ...defaultSurvey.pengukuran,
-                    ...(parsed.surveyData.pengukuran || {}),
-                    bebanJalurRows: Array.isArray(parsed.surveyData.pengukuran?.bebanJalurRows)
-                      ? parsed.surveyData.pengukuran.bebanJalurRows
-                      : defaultSurvey.pengukuran.bebanJalurRows,
-                    teganganPangkalRows: Array.isArray(parsed.surveyData.pengukuran?.teganganPangkalRows)
-                      ? parsed.surveyData.pengukuran.teganganPangkalRows
-                      : defaultSurvey.pengukuran.teganganPangkalRows,
-                  },
-                  dokumentasi: { ...defaultSurvey.dokumentasi, ...(parsed.surveyData.dokumentasi || {}) },
-                }
-              : defaultSurvey;
-
-            return {
-              kop: safeKop,
-              nodes: parsed.nodes,
-              edges: parsed.edges,
-              obstacles: Array.isArray(parsed.obstacles) ? parsed.obstacles : [],
-              surveyData: safeSurvey,
-            };
+          initialLocalUpdatedAtRef.current = Number(parsed?.updatedAt || 0);
+          const hydrated = hydrateSchematicSnapshot(parsed);
+          if (hydrated) {
+            initialLocalJsonRef.current = JSON.stringify(hydrated);
+            return hydrated;
           }
         }
       } catch (e) {
         console.warn("Gagal membaca schematic dari localStorage:", e);
       }
     }
-    return {
+    const empty: SchematicData = {
       kop: { ...DEFAULT_KOP },
       nodes: [],
       edges: [],
       obstacles: [],
       surveyData: getDefaultSurveyData(DEFAULT_KOP),
     };
+    initialLocalJsonRef.current = JSON.stringify(empty);
+    return empty;
   });
 
   const [isRabOpen, setIsRabOpen] = useState(false);
@@ -512,15 +532,72 @@ export default function SchematicWorkspace({ onSwitchToMap, projectId }: Props) 
   });
 
   const printAreaRef = useRef<HTMLDivElement>(null);
+  const latestSchematicRef = useRef(schematic);
+  latestSchematicRef.current = schematic;
+  const hasHydratedDbRef = useRef(!projectId);
+  const lastSavedDbJsonRef = useRef<string>(initialLocalJsonRef.current);
+  const dbSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [dbSaveState, setDbSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+
+  const persistSchematicToDb = useCallback(async (dataToSave: SchematicData) => {
+    if (!projectId) return;
+    const serialized = JSON.stringify(dataToSave);
+    setDbSaveState("saving");
+    try {
+      const res = await fetch(`/api/projects/${projectId}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          dataPatch: {
+            schematicState: {
+              ...dataToSave,
+              updatedAt: Date.now(),
+            },
+          },
+        }),
+      });
+      if (res.ok) {
+        lastSavedDbJsonRef.current = serialized;
+        setDbSaveState("saved");
+      } else {
+        setDbSaveState("error");
+      }
+    } catch (e) {
+      console.warn("Gagal menyimpan skematik ke database:", e);
+      setDbSaveState("error");
+    }
+  }, [projectId]);
 
   // Simpan ke localStorage per proyek saat berubah
   useEffect(() => {
     try {
-      localStorage.setItem(storageKey, JSON.stringify(schematic));
+      const serialized = JSON.stringify(schematic);
+      if (serialized === initialLocalJsonRef.current && initialLocalUpdatedAtRef.current === 0) {
+        return;
+      }
+      const changed = serialized !== initialLocalJsonRef.current;
+      initialLocalJsonRef.current = serialized;
+      const stamp = changed ? Date.now() : (initialLocalUpdatedAtRef.current || Date.now());
+      initialLocalUpdatedAtRef.current = stamp;
+      localStorage.setItem(storageKey, JSON.stringify({ ...schematic, updatedAt: stamp }));
     } catch (e) {
       console.warn("Gagal menyimpan ke localStorage:", e);
     }
   }, [schematic, storageKey]);
+
+  // Auto-save perubahan skematik & data survei ke database (debounced)
+  useEffect(() => {
+    if (!projectId || !hasHydratedDbRef.current) return;
+    const serialized = JSON.stringify(schematic);
+    if (serialized === lastSavedDbJsonRef.current) return;
+    if (dbSaveTimerRef.current) clearTimeout(dbSaveTimerRef.current);
+    dbSaveTimerRef.current = setTimeout(() => {
+      void persistSchematicToDb(latestSchematicRef.current);
+    }, 900);
+    return () => {
+      if (dbSaveTimerRef.current) clearTimeout(dbSaveTimerRef.current);
+    };
+  }, [schematic, projectId, persistSchematicToDb]);
 
   // Auto-sinkronkan dengan data Peta terbaru bila:
   // 1) kanvas proyek ini masih kosong, atau
@@ -548,6 +625,7 @@ export default function SchematicWorkspace({ onSwitchToMap, projectId }: Props) 
       // Ambil metadata proyek & indeks gambar proyek secara paralel bila projectId tersedia
       let apiProjectName = "";
       let drawIndex = 1;
+      let workingSchematic = latestSchematicRef.current;
       if (projectId) {
         try {
           const [projRes, listRes] = await Promise.all([
@@ -557,6 +635,27 @@ export default function SchematicWorkspace({ onSwitchToMap, projectId }: Props) 
           if (projRes.ok) {
             const proj = await projRes.json();
             if (proj?.name) apiProjectName = String(proj.name);
+            const dbRaw = proj?.data?.schematicState;
+            const dbHydrated = hydrateSchematicSnapshot(dbRaw);
+            const dbUpdatedAt = Number(dbRaw?.updatedAt || 0);
+            const hasLocalSaved = Boolean(localStorage.getItem(storageKey));
+            const shouldRestoreFromDb = Boolean(
+              dbHydrated &&
+                (!hasLocalSaved ||
+                  (initialLocalUpdatedAtRef.current > 0 && dbUpdatedAt > initialLocalUpdatedAtRef.current) ||
+                  (workingSchematic.nodes.length === 0 && dbHydrated.nodes.length > 0))
+            );
+            if (shouldRestoreFromDb && dbHydrated) {
+              workingSchematic = dbHydrated;
+              initialLocalUpdatedAtRef.current = dbUpdatedAt || Date.now();
+              lastSavedDbJsonRef.current = JSON.stringify(dbHydrated);
+              setSchematic(dbHydrated);
+              if (dbHydrated.surveyData) setSurveyData(dbHydrated.surveyData);
+            } else if (dbHydrated) {
+              lastSavedDbJsonRef.current = JSON.stringify(dbHydrated);
+            } else {
+              lastSavedDbJsonRef.current = "";
+            }
             if ((!payload || (!payload.savedLayers?.length && !payload.draftLayer?.poles?.length)) && proj.data?.savedLayers) {
               payload = {
                 projectId,
@@ -579,6 +678,8 @@ export default function SchematicWorkspace({ onSwitchToMap, projectId }: Props) 
           }
         } catch (e) {
           console.warn("Gagal memuat project metadata dari API:", e);
+        } finally {
+          hasHydratedDbRef.current = true;
         }
       }
 
@@ -613,14 +714,14 @@ export default function SchematicWorkspace({ onSwitchToMap, projectId }: Props) 
         const lastSyncTs = Number(localStorage.getItem(syncTsKey) || "0");
         const mapUpdatedNewer = Boolean(payload.updatedAt && payload.updatedAt > lastSyncTs);
 
-        const curNodes = schematic.nodes || [];
+        const curNodes = workingSchematic.nodes || [];
         const isEmptyCanvas = curNodes.length === 0;
         const hasLegacyMapNodes = curNodes.some(
           (n) => Boolean(n.sourceId?.startsWith("map_pole_")) && (n.lat === undefined || n.lng === undefined)
         );
         const allMapNodes = curNodes.length > 0 && curNodes.every((n) => Boolean(n.sourceId?.startsWith("map_pole_")));
 
-        const plan = buildMapSyncPlan(payload, schematic, {
+        const plan = buildMapSyncPlan(payload, workingSchematic, {
           includeDraft: true,
           deleteRemovedNodes: allMapNodes || isEmptyCanvas || hasLegacyMapNodes,
           syncPositionsFromMap: true,
@@ -629,7 +730,7 @@ export default function SchematicWorkspace({ onSwitchToMap, projectId }: Props) 
         const nextRoads = (plan.candidateSchematic.obstacles || []).filter((o) =>
           o.sourceId?.startsWith("map_road_")
         );
-        const prevRoads = (schematic.obstacles || []).filter((o) =>
+        const prevRoads = (workingSchematic.obstacles || []).filter((o) =>
           o.sourceId?.startsWith("map_road_")
         );
         const roadSig = (arr: typeof nextRoads) =>
@@ -651,7 +752,7 @@ export default function SchematicWorkspace({ onSwitchToMap, projectId }: Props) 
             )
             .join("|");
         const mapAnnotationsChanged =
-          mapAnnSig(plan.candidateSchematic.obstacles || []) !== mapAnnSig(schematic.obstacles || []);
+          mapAnnSig(plan.candidateSchematic.obstacles || []) !== mapAnnSig(workingSchematic.obstacles || []);
 
         const shouldAutoSync =
           isEmptyCanvas ||
@@ -683,7 +784,7 @@ export default function SchematicWorkspace({ onSwitchToMap, projectId }: Props) 
             };
             setSuggestedAutoMeta(autoMeta);
             const merged = applyAutoSurveyMetadata(
-              plan.candidateSchematic.surveyData || surveyData,
+              plan.candidateSchematic.surveyData || workingSchematic.surveyData || surveyData,
               plan.candidateSchematic.kop,
               autoMeta
             );
@@ -709,7 +810,7 @@ export default function SchematicWorkspace({ onSwitchToMap, projectId }: Props) 
 
       if (!syncedApplied) {
         const coordFallback = extractTitikPengambilanCoord(
-          schematic.nodes || [],
+          workingSchematic.nodes || [],
           mapLayersForCoord,
           payload?.junctions || [],
           payload?.connections || []
@@ -721,14 +822,19 @@ export default function SchematicWorkspace({ onSwitchToMap, projectId }: Props) 
         };
         setSuggestedAutoMeta(autoMeta);
         setSurveyData((prevSurvey) => {
-          const merged = applyAutoSurveyMetadata(prevSurvey, schematic.kop, autoMeta);
-          return merged.changed ? merged.surveyData : prevSurvey;
+          const merged = applyAutoSurveyMetadata(
+            workingSchematic.surveyData || prevSurvey,
+            workingSchematic.kop,
+            autoMeta
+          );
+          return merged.changed ? merged.surveyData : (workingSchematic.surveyData || prevSurvey);
         });
         setSchematic((prev) => {
-          const merged = applyAutoSurveyMetadata(prev.surveyData || surveyData, prev.kop, autoMeta);
-          if (!merged.changed) return prev;
+          const base = workingSchematic.nodes.length > 0 && prev.nodes.length === 0 ? workingSchematic : prev;
+          const merged = applyAutoSurveyMetadata(base.surveyData || surveyData, base.kop, autoMeta);
+          if (!merged.changed) return base;
           return {
-            ...prev,
+            ...base,
             kop: merged.kop,
             surveyData: merged.surveyData,
           };
@@ -1099,11 +1205,43 @@ export default function SchematicWorkspace({ onSwitchToMap, projectId }: Props) 
             <span>Export Gambar / PDF</span>
           </button>
 
+          {/* Simpan Data Skematik ke Database */}
+          {projectId && (
+            <button
+              onClick={() => {
+                if (dbSaveTimerRef.current) clearTimeout(dbSaveTimerRef.current);
+                void persistSchematicToDb(latestSchematicRef.current);
+              }}
+              disabled={dbSaveState === "saving"}
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1 cursor-pointer border ${
+                dbSaveState === "saved"
+                  ? "bg-emerald-950/70 text-emerald-300 border-emerald-700/60"
+                  : dbSaveState === "error"
+                  ? "bg-red-950/70 text-red-300 border-red-700/60"
+                  : "bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700"
+              }`}
+              title="Simpan data Skematik & Kop Survei ke database proyek"
+            >
+              <span>💾</span>
+              <span className="hidden lg:inline">
+                {dbSaveState === "saving" ? "Menyimpan..." : dbSaveState === "saved" ? "Tersimpan" : "Simpan"}
+              </span>
+            </button>
+          )}
+
           {/* Switch back to GIS Map Mode */}
           {onSwitchToMap && (
             <button
-              onClick={onSwitchToMap}
-              className="ml-2 px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white transition flex items-center gap-1.5 cursor-pointer shadow-sm"
+              onClick={async () => {
+                if (projectId) {
+                  if (dbSaveTimerRef.current) clearTimeout(dbSaveTimerRef.current);
+                  if (JSON.stringify(latestSchematicRef.current) !== lastSavedDbJsonRef.current) {
+                    await persistSchematicToDb(latestSchematicRef.current);
+                  }
+                }
+                onSwitchToMap();
+              }}
+              className="ml-1 px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white transition flex items-center gap-1.5 cursor-pointer shadow-sm"
               title="Kembali ke Mode Peta GIS"
             >
               <span>🗺️</span>

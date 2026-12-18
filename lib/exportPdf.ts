@@ -66,6 +66,12 @@ export interface ExportPdfOptions {
   savedLayerStats: LayerStat[];
   connections?: Connection[];
   junctions?: JunctionInfo[];
+  projectId?: string;
+  schematicState?: {
+    kop?: Partial<import("../types/schematic").SchematicKop>;
+    surveyData?: import("../types/schematic").SurveyFormData;
+    updatedAt?: number;
+  };
   kopOverrides?: Partial<VectorKopMeta>;
   roads?: GeoRoadSegment[];
   mapNotes?: MapNote[];
@@ -102,6 +108,8 @@ export async function exportToPdf(opts: ExportPdfOptions): Promise<void> {
     materialTiang: opts.materialTiang,
     kondukturUkuran: opts.kondukturUkuran,
     activeBranchCount: opts.activeBranchCount,
+    projectId: opts.projectId,
+    schematicState: opts.schematicState,
     kopOverrides: opts.kopOverrides,
     roads,
     mapNotes: opts.mapNotes,

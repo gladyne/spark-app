@@ -1,11 +1,13 @@
 import type { jsPDF } from "jspdf";
 import type {
   SchematicData,
+  SchematicKop,
   SchematicNode,
   SchematicEdge,
   SchematicObstacle,
   SurveyFormData,
 } from "../types/schematic";
+import { isPlaceholderJobName } from "./schematic/surveyMetadata";
 import type {
   BoxAppConfig,
   Connection,
@@ -378,6 +380,12 @@ export interface MapVectorExportInput {
   materialTiang?: string;
   kondukturUkuran?: number;
   activeBranchCount?: number;
+  projectId?: string;
+  schematicState?: {
+    kop?: Partial<SchematicKop>;
+    surveyData?: SurveyFormData;
+    updatedAt?: number;
+  };
   kopOverrides?: Partial<VectorKopMeta>;
   roads?: GeoRoadSegment[];
   mapNotes?: MapNote[];
@@ -704,33 +712,69 @@ interface CachedStorageSurvey {
   surveyData?: SurveyFormData;
 }
 
-function readCachedKopFromStorage(): CachedStorageSurvey {
-  if (typeof window === "undefined") return { kopMeta: {} };
-  try {
-    const raw = localStorage.getItem("spark_schematic_v1");
-    if (!raw) return { kopMeta: {} };
-    const parsed = JSON.parse(raw);
-    const k = parsed?.kop || {};
-    const sd = (parsed?.surveyData || parsed?.surveyForm) as SurveyFormData | undefined;
-    const sk = sd?.kop;
-    const pers = sk?.persetujuan || [];
-    return {
-      surveyData: sd,
-      kopMeta: {
-        unitHeader: "PT PLN (PERSERO) UNIT PELAKSANA PELAYANAN PELANGGAN KUPANG",
-        ulpName: k.unit ? k.unit.toUpperCase() : "UNIT LAYANAN PELANGGAN KUPANG",
-        disurveyOleh: k.disurveyOleh || pers?.[0]?.nama || "",
-        tglSurvey: k.tglSurvey || sk?.tanggal || "",
-        diperiksaOleh: k.diperiksaOleh || pers?.[1]?.nama || "",
-        tglPeriksa: k.tglPeriksa || "",
-        disetujuiOleh: k.disetujuiOleh || pers?.[2]?.nama || "",
-        tglSetuju: k.tglSetuju || "",
-        customLogoUrl: sd?.customLogoUrl,
-      },
-    };
-  } catch {
-    return { kopMeta: {} };
+type CachedSchematicSnapshot = {
+  kop?: Partial<SchematicKop>;
+  surveyData?: SurveyFormData;
+  surveyForm?: SurveyFormData;
+  updatedAt?: number;
+};
+
+function extractCachedSurveyFromSnapshot(parsed: CachedSchematicSnapshot): CachedStorageSurvey {
+  const k = parsed?.kop || {};
+  const sd = (parsed?.surveyData || parsed?.surveyForm) as SurveyFormData | undefined;
+  const sk = sd?.kop;
+  const pers = sk?.persetujuan || [];
+  const rawJobName =
+    (!isPlaceholderJobName(sk?.namaPekerjaan) ? sk?.namaPekerjaan : "") ||
+    (!isPlaceholderJobName(k?.namaPekerjaan) ? k?.namaPekerjaan : "");
+  return {
+    surveyData: sd,
+    kopMeta: {
+      unitHeader: "PT PLN (PERSERO) UNIT PELAKSANA PELAYANAN PELANGGAN KUPANG",
+      ulpName: k.unit ? String(k.unit).toUpperCase() : "UNIT LAYANAN PELANGGAN KUPANG",
+      projectTitle: rawJobName ? rawJobName.trim() : "",
+      alamat: sk?.alamat || k?.lokasi || "",
+      nomorGambar: sk?.nomorGambar || k?.nomorGambar || "",
+      disurveyOleh: k.disurveyOleh || pers?.[0]?.nama || "",
+      tglSurvey: k.tglSurvey || sk?.tanggal || "",
+      diperiksaOleh: k.diperiksaOleh || pers?.[1]?.nama || "",
+      tglPeriksa: k.tglPeriksa || "",
+      disetujuiOleh: k.disetujuiOleh || pers?.[2]?.nama || "",
+      tglSetuju: k.tglSetuju || "",
+      customLogoUrl: sd?.customLogoUrl,
+    },
+  };
+}
+
+function readCachedKopFromStorage(
+  projectId?: string,
+  fallbackState?: MapVectorExportInput["schematicState"]
+): CachedStorageSurvey {
+  let localParsed: CachedSchematicSnapshot | null = null;
+  if (typeof window !== "undefined") {
+    try {
+      const primaryKey = projectId ? `spark_schematic_v1_${projectId}` : "spark_schematic_v1";
+      const raw = localStorage.getItem(primaryKey);
+      if (raw) {
+        localParsed = JSON.parse(raw);
+      }
+    } catch {
+      localParsed = null;
+    }
   }
+
+  const localTs = Number(localParsed?.updatedAt || 0);
+  const dbTs = Number(fallbackState?.updatedAt || 0);
+  const hasLocal = Boolean(localParsed && (localParsed.surveyData || localParsed.surveyForm || localParsed.kop));
+  const hasDb = Boolean(fallbackState && (fallbackState.surveyData || fallbackState.kop));
+
+  if (localParsed && hasLocal && (!hasDb || localTs >= dbTs)) {
+    return extractCachedSurveyFromSnapshot(localParsed);
+  }
+  if (fallbackState && hasDb) {
+    return extractCachedSurveyFromSnapshot(fallbackState);
+  }
+  return { kopMeta: {} };
 }
 
 function buildPengukuranFromSurvey(sd?: SurveyFormData): VectorKopMeta["pengukuran"] | undefined {
@@ -844,7 +888,10 @@ const CONDUCTOR_NAME_MAP: Record<string, string> = {
 };
 
 export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSchematicScene {
-  const { kopMeta: cachedKop, surveyData: cachedSurvey } = readCachedKopFromStorage();
+  const { kopMeta: cachedKop, surveyData: cachedSurvey } = readCachedKopFromStorage(
+    input.projectId,
+    input.schematicState
+  );
   const sKop = cachedSurvey?.kop;
   const pers = sKop?.persetujuan || [];
 
@@ -923,7 +970,7 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
   const kopMeta: VectorKopMeta = {
     unitHeader: input.kopOverrides?.unitHeader || "PT PLN (PERSERO) UNIT PELAKSANA PELAYANAN PELANGGAN KUPANG",
     ulpName: input.kopOverrides?.ulpName || cachedKop.ulpName || "UNIT LAYANAN PELANGGAN KUPANG",
-    projectTitle: (input.projectTitle || "JARINGAN DISTRIBUSI").toUpperCase(),
+    projectTitle: (input.kopOverrides?.projectTitle || cachedKop.projectTitle || input.projectTitle || "JARINGAN DISTRIBUSI").toUpperCase(),
     disurveyOleh: input.kopOverrides?.disurveyOleh ?? cachedKop.disurveyOleh ?? "",
     tglSurvey: input.kopOverrides?.tglSurvey ?? cachedKop.tglSurvey ?? "",
     diperiksaOleh: input.kopOverrides?.diperiksaOleh ?? cachedKop.diperiksaOleh ?? "",
@@ -934,15 +981,15 @@ export function buildSceneFromMapExport(input: MapVectorExportInput): VectorSche
     pageLabel: "1 / 1",
     customLogoUrl: input.kopOverrides?.customLogoUrl ?? cachedKop.customLogoUrl,
     dataPelanggan: input.kopOverrides?.dataPelanggan || sKop?.dataPelanggan || input.projectTitle || "-",
-    alamat: input.kopOverrides?.alamat || sKop?.alamat || "-",
+    alamat: input.kopOverrides?.alamat || cachedKop.alamat || "-",
     permohonan: input.kopOverrides?.permohonan || sKop?.permohonan || firstLayer?.statusJaringan || "-",
     daya: input.kopOverrides?.daya || dayaStr,
     keterangan: input.kopOverrides?.keterangan || (sKop?.keterangan && sKop.keterangan !== "-" ? sKop.keterangan : `${totalVisiblePoles} tiang · ${(totalLenM / 1000).toFixed(3)} kms`),
     titikKoordinat: input.kopOverrides?.titikKoordinat || sKop?.titikKoordinat || (firstCoord ? `${formatCoord(firstCoord[0])} ${formatCoord(firstCoord[1])}` : "-"),
-    nomorGambar: input.kopOverrides?.nomorGambar || sKop?.nomorGambar || "-",
+    nomorGambar: input.kopOverrides?.nomorGambar || cachedKop.nomorGambar || "-",
     revisi: input.kopOverrides?.revisi || sKop?.revisi || "-",
     halaman: input.kopOverrides?.halaman || sKop?.halaman || "1 / 1",
-    tanggal: input.kopOverrides?.tanggal || formatKupangDate(sKop?.tanggal),
+    tanggal: input.kopOverrides?.tanggal || formatKupangDate(sKop?.tanggal || cachedKop.tglSurvey),
     persetujuan: input.kopOverrides?.persetujuan || (() => {
       const legacyUniform =
         pers.length === 3 && pers.every((c) => !c.staffTitle || c.staffTitle === "STAFF TEKNIK");
@@ -3138,7 +3185,13 @@ export function buildSceneFromSchematicData(
       lines.push({ text: cfg.startText, color: "#047857", fontSizePt: 5.9, bold: true });
     }
     if (cfg.primaryText) {
-      lines.push({ text: cfg.primaryText, color: cfg.primaryColor, fontSizePt: 6.2, bold: true });
+      lines.push({
+        text: cfg.primaryText,
+        color: cfg.primaryColor,
+        fontSizePt: 6.2,
+        bold: true,
+        ...(cfg.primarySegments ? { segments: cfg.primarySegments } : {}),
+      });
     }
     if (cfg.garduText) {
       lines.push({ text: cfg.garduText, color: cfg.garduColor || "#7e22ce", fontSizePt: 5.5, bold: true });

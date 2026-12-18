@@ -4038,7 +4038,15 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
                         paintOrder="stroke fill"
                         fontFamily="system-ui, -apple-system, sans-serif"
                       >
-                        {lblConfig.primaryText}
+                        {lblConfig.primarySegments ? (
+                          lblConfig.primarySegments.map((seg, idx) => (
+                            <tspan key={idx} fill={seg.color}>
+                              {seg.text}
+                            </tspan>
+                          ))
+                        ) : (
+                          lblConfig.primaryText
+                        )}
                       </text>
 
                       {/* Line 2 (Gardu Jenis) */}

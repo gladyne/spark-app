@@ -358,6 +358,23 @@ export interface JunctionDisplayParts {
 
 const KNOWN_TAP_SUFFIX_RE = /^(.*)\+(FDE|BDL\+DE|LA|S|A3 Branch|A3 Pole|2xA3|A3|A2|A1|B3|2xTrm|Trm|TRM|JNT)$/i;
 
+/** Memecah kode konstruksi gabungan pada tiang eksisting (misal "S+FDE") menjadi bagian lama & baru. */
+export function splitExistingNewKonstruksi(code: string): {
+  existingPart: string;
+  newPart: string;
+} {
+  const trimmed = (code || "").trim();
+  if (!trimmed) return { existingPart: "", newPart: "" };
+  if (trimmed.toUpperCase() === "BDL+DE") {
+    return { existingPart: trimmed, newPart: "" };
+  }
+  const m = trimmed.match(KNOWN_TAP_SUFFIX_RE);
+  if (m) {
+    return { existingPart: m[1], newPart: m[2] };
+  }
+  return { existingPart: trimmed, newPart: "" };
+}
+
 /**
  * Memecah label konstruksi pada tiang host junction menjadi bagian eksisting (hitam) vs baru (merah)
  * agar konsisten antara label visual (LA hitam + FDE merah) dan penghitungan material baru.
@@ -411,11 +428,8 @@ export function resolveHostJunctionDisplayParts(
     if (!poleIsExisting) {
       return { fullCode: manualOverride, existingPart: "", newPart: manualOverride };
     }
-    const m = manualOverride.match(KNOWN_TAP_SUFFIX_RE);
-    if (m && manualOverride.toUpperCase() !== "BDL+DE") {
-      return { fullCode: manualOverride, existingPart: m[1], newPart: m[2] };
-    }
-    return { fullCode: manualOverride, existingPart: manualOverride, newPart: "" };
+    const { existingPart, newPart } = splitExistingNewKonstruksi(manualOverride);
+    return { fullCode: manualOverride, existingPart, newPart };
   }
 
   if (hostJunctions.length === 0) {

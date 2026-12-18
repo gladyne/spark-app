@@ -471,6 +471,11 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
   userLocationRef.current = userLocation;
   const hasExistingAssetsRef = useRef(false);
   const hasLoadedProjectDataRef = useRef(!projectId);
+  const schematicStateRef = useRef<{
+    kop?: Partial<import("../types/schematic").SchematicKop>;
+    surveyData?: import("../types/schematic").SurveyFormData;
+    updatedAt?: number;
+  } | null>(null);
 
   // ─── Database & Auth Integration States ──────────────────────────────────
   const { data: session } = useSession();
@@ -501,6 +506,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
         setProjectDesc(proj.description);
         
         const data = proj.data;
+        schematicStateRef.current = data.schematicState ?? null;
         const loadedLayers: NetworkLayer[] = Array.isArray(data.savedLayers) ? data.savedLayers : [];
         if (data.savedLayers) setSavedLayers(loadedLayers);
         if (data.junctions) {
@@ -2689,6 +2695,22 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
         resetDraftWorkspace();
       }
 
+      let latestSchematicState = schematicStateRef.current;
+      try {
+        const localRaw = localStorage.getItem(`spark_schematic_v1_${projectId}`);
+        if (localRaw) {
+          const localParsed = JSON.parse(localRaw);
+          const localTs = Number(localParsed?.updatedAt || 0);
+          const dbTs = Number(latestSchematicState?.updatedAt || 0);
+          if (!latestSchematicState || localTs >= dbTs) {
+            latestSchematicState = localParsed;
+            schematicStateRef.current = localParsed;
+          }
+        }
+      } catch {
+        // ignore storage error
+      }
+
       const res = await fetch(`/api/projects/${projectId}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
@@ -2703,6 +2725,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
             mapNotes,
             mapAnnotations,
             standaloneBoxApps,
+            ...(latestSchematicState ? { schematicState: latestSchematicState } : {}),
           },
           mapCenter: center,
           mapZoom: zoom,
@@ -5762,6 +5785,8 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                   savedLayerStats,
                   connections,
                   junctions: pdfJunctions,
+                  projectId,
+                  schematicState: schematicStateRef.current || undefined,
                   roads: fetchedOsmRoads,
                   mapNotes: showMapNotes ? mapNotes : [],
                   mapAnnotations: showMapAnnotations ? mapAnnotations : [],

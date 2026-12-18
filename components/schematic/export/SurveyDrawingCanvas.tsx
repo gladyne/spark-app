@@ -357,6 +357,7 @@ export default function SurveyDrawingCanvas({
         leaderLine?: { x1: number; y1: number; x2: number; y2: number };
         isRefNode?: boolean;
         konstruksi?: string;
+        konstruksiSegments?: { text: string; color: string }[];
         konstruksiX?: number;
         konstruksiY?: number;
       }
@@ -390,6 +391,8 @@ export default function SurveyDrawingCanvas({
         label: node.label,
         konstruksi: node.konstruksi,
         garduJenis: node.garduJenis,
+        garduStatus: node.garduStatus,
+        isPoleExisting: node.isPoleExisting,
         trafoKva: node.trafoKva,
         boxKva: node.boxKva,
       });
@@ -588,6 +591,7 @@ export default function SurveyDrawingCanvas({
         leaderLine,
         isRefNode,
         konstruksi: labelText ? node.konstruksi : undefined,
+        konstruksiSegments: labelText ? labelCfg.primarySegments : undefined,
         konstruksiX: kX,
         konstruksiY: kY,
       });
@@ -833,7 +837,15 @@ export default function SurveyDrawingCanvas({
                     fill="#334155"
                     fontFamily="system-ui, sans-serif"
                   >
-                    {lbl.konstruksi}
+                    {lbl.konstruksiSegments ? (
+                      lbl.konstruksiSegments.map((seg, idx) => (
+                        <tspan key={idx} fill={seg.color}>
+                          {seg.text}
+                        </tspan>
+                      ))
+                    ) : (
+                      lbl.konstruksi
+                    )}
                   </text>
                 )}
               </g>
