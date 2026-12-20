@@ -299,6 +299,7 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
   const labelOffsets = useMemo(() => computeNodeLabelOffsets(nodes, edges), [nodes, edges]);
 
   const [activeTool, setActiveTool] = useState<ActiveTool>("select");
+  const [openToolMenu, setOpenToolMenu] = useState<"area" | "gardu" | "schoor" | "env" | "shape" | "view" | null>(null);
   const [selectedNodeIds, setSelectedNodeIds] = useState<Set<string>>(new Set());
   const [selectedEdgeIds, setSelectedEdgeIds] = useState<Set<string>>(new Set());
   const [selectedObstacleId, setSelectedObstacleId] = useState<string | null>(null);
@@ -2703,106 +2704,111 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
 
   return (
     <div className="flex flex-col h-full w-full bg-white select-none">
-      {/* ─── Toolbar Atas Kanvas ─── */}
+      {/* ─── Toolbar Atas Kanvas (Ringkas & Terkelompok) ─── */}
       {!isPrinting && (
-        <div className="bg-slate-900 border-b border-slate-800 p-2 flex items-center justify-between gap-2 z-10 flex-wrap">
+        <div className="bg-slate-900 border-b border-slate-800 px-2.5 py-2 flex items-center justify-between gap-2 z-10 flex-wrap relative">
+          {openToolMenu && (
+            <div className="fixed inset-0 z-20" onClick={() => setOpenToolMenu(null)} />
+          )}
+
           {/* Tool Palette */}
-          <div className="flex items-center gap-1.5 flex-wrap">
-            {/* ── Group Tool Seleksi Multi (ArcGIS style) ── */}
+          <div className="flex items-center gap-1.5 flex-wrap relative z-30">
+            {/* 1. Kursor & Seleksi */}
             <div className="flex items-center bg-slate-800/90 rounded-lg p-0.5 border border-slate-700">
               <button
-                onClick={() => { setActiveTool("select"); setCableStartNodeId(null); setSelectionShape(null); }}
+                onClick={() => { setActiveTool("select"); setCableStartNodeId(null); setSelectionShape(null); setOpenToolMenu(null); }}
                 className={`px-2 py-1 rounded text-xs font-bold flex items-center gap-1 transition cursor-pointer ${
                   activeTool === "select" ? "bg-blue-600 text-white shadow-xs" : "text-slate-300 hover:text-white"
                 }`}
                 title="Pilih & Pindah Simbol (Klik & Geser)"
               >
                 <span>👆</span>
-                <span className="hidden xl:inline">Pilih</span>
+                <span className="hidden lg:inline">Pilih</span>
               </button>
 
               <button
-                onClick={() => { setActiveTool("hand"); setCableStartNodeId(null); setSelectionShape(null); }}
+                onClick={() => { setActiveTool("hand"); setCableStartNodeId(null); setSelectionShape(null); setOpenToolMenu(null); }}
                 className={`px-2 py-1 rounded text-xs font-bold flex items-center gap-1 transition cursor-pointer ${
                   activeTool === "hand" ? "bg-amber-600 text-white shadow-xs" : "text-slate-300 hover:text-white"
                 }`}
-                title="Hand Tool: Geser / Pan Kanvas (Bisa juga tahan Space + drag, atau drag tombol tengah mouse)"
+                title="Geser / Pan Kanvas (atau tahan Space + drag)"
               >
                 <span>✋</span>
-                <span className="hidden xl:inline">Hand</span>
+                <span className="hidden lg:inline">Geser</span>
               </button>
 
-              <button
-                onClick={() => { setActiveTool("select-rect"); setCableStartNodeId(null); setSelectionShape(null); }}
-                className={`px-2 py-1 rounded text-xs font-bold flex items-center gap-1 transition cursor-pointer ${
-                  activeTool === "select-rect" ? "bg-cyan-600 text-white shadow-xs" : "text-slate-300 hover:text-white"
-                }`}
-                title="Rectangle Select: Klik & drag membentuk kotak seleksi"
-              >
-                <span>⬚</span>
-                <span className="hidden xl:inline">Kotak</span>
-              </button>
-
-              <button
-                onClick={() => { setActiveTool("select-polygon"); setCableStartNodeId(null); setSelectionShape(null); }}
-                className={`px-2 py-1 rounded text-xs font-bold flex items-center gap-1 transition cursor-pointer ${
-                  activeTool === "select-polygon" ? "bg-cyan-600 text-white shadow-xs" : "text-slate-300 hover:text-white"
-                }`}
-                title="Polygon Select: Klik beberapa titik, klik ganda atau Enter untuk menutup"
-              >
-                <span>⬡</span>
-                <span className="hidden xl:inline">Poligon</span>
-              </button>
-
-              <button
-                onClick={() => { setActiveTool("select-lasso"); setCableStartNodeId(null); setSelectionShape(null); }}
-                className={`px-2 py-1 rounded text-xs font-bold flex items-center gap-1 transition cursor-pointer ${
-                  activeTool === "select-lasso" ? "bg-cyan-600 text-white shadow-xs" : "text-slate-300 hover:text-white"
-                }`}
-                title="Lasso Select: Klik tahan dan gerakkan bebas (freehand)"
-              >
-                <span>➰</span>
-                <span className="hidden xl:inline">Lasso</span>
-              </button>
-
-              <button
-                onClick={() => { setActiveTool("select-circle"); setCableStartNodeId(null); setSelectionShape(null); }}
-                className={`px-2 py-1 rounded text-xs font-bold flex items-center gap-1 transition cursor-pointer ${
-                  activeTool === "select-circle" ? "bg-cyan-600 text-white shadow-xs" : "text-slate-300 hover:text-white"
-                }`}
-                title="Circle Select: Klik titik pusat dan drag untuk radius lingkaran"
-              >
-                <span>◯</span>
-                <span className="hidden xl:inline">Lingkaran</span>
-              </button>
-            </div>
-
-            {/* Tombol Select All & Clear */}
-            <div className="flex items-center gap-1">
-              <button
-                onClick={handleSelectAll}
-                className="px-2 py-1 rounded text-xs font-bold bg-slate-800 text-slate-300 hover:text-white hover:bg-slate-700 border border-slate-700 transition cursor-pointer"
-                title="Pilih Semua Item (Ctrl+A)"
-              >
-                Semua
-              </button>
-              {totalSelectedCount > 0 && (
+              <div className="relative">
                 <button
-                  onClick={handleClearSelection}
-                  className="px-2 py-1 rounded text-xs font-bold bg-slate-800 text-amber-400 hover:text-amber-300 hover:bg-slate-700 border border-slate-700 transition cursor-pointer"
-                  title="Batal Seleksi (Esc)"
+                  type="button"
+                  onClick={() => setOpenToolMenu(m => (m === "area" ? null : "area"))}
+                  className={`px-2 py-1 rounded text-xs font-bold flex items-center gap-1 transition cursor-pointer ${
+                    activeTool === "select-rect" || activeTool === "select-polygon" || activeTool === "select-lasso" || activeTool === "select-circle"
+                      ? "bg-cyan-600 text-white shadow-xs"
+                      : "text-slate-300 hover:text-white"
+                  }`}
+                  title="Alat seleksi banyak objek (Kotak, Poligon, Lasso, Lingkaran)"
                 >
-                  Batal
+                  <span>
+                    {activeTool === "select-polygon" ? "⬡" : activeTool === "select-lasso" ? "➰" : activeTool === "select-circle" ? "◯" : "⬚"}
+                  </span>
+                  <span className="hidden xl:inline">Seleksi</span>
+                  <span className="text-[9px] opacity-75">▾</span>
                 </button>
-              )}
+                {openToolMenu === "area" && (
+                  <div className="absolute left-0 mt-1.5 w-44 rounded-xl bg-slate-900 border border-slate-700 shadow-2xl p-1.5 z-40 flex flex-col gap-0.5 text-xs">
+                    {[
+                      { id: "select-rect" as const, icon: "⬚", label: "Seleksi Kotak" },
+                      { id: "select-polygon" as const, icon: "⬡", label: "Seleksi Poligon" },
+                      { id: "select-lasso" as const, icon: "➰", label: "Seleksi Lasso" },
+                      { id: "select-circle" as const, icon: "◯", label: "Seleksi Lingkaran" },
+                    ].map(item => (
+                      <button
+                        key={item.id}
+                        onClick={() => { setActiveTool(item.id); setCableStartNodeId(null); setSelectionShape(null); setOpenToolMenu(null); }}
+                        className={`w-full text-left px-2.5 py-1.5 rounded-lg font-semibold flex items-center gap-2 cursor-pointer ${
+                          activeTool === item.id ? "bg-cyan-600 text-white" : "text-slate-200 hover:bg-slate-800"
+                        }`}
+                      >
+                        <span>{item.icon}</span>
+                        <span>{item.label}</span>
+                      </button>
+                    ))}
+                    <div className="h-px bg-slate-800 my-0.5" />
+                    <button
+                      onClick={() => { handleSelectAll(); setOpenToolMenu(null); }}
+                      className="w-full text-left px-2.5 py-1.5 rounded-lg font-semibold text-slate-200 hover:bg-slate-800 cursor-pointer"
+                    >
+                      ✓ Pilih Semua (Ctrl+A)
+                    </button>
+                    {totalSelectedCount > 0 && (
+                      <button
+                        onClick={() => { handleClearSelection(); setOpenToolMenu(null); }}
+                        className="w-full text-left px-2.5 py-1.5 rounded-lg font-semibold text-amber-400 hover:bg-slate-800 cursor-pointer"
+                      >
+                        ✕ Batal Seleksi ({totalSelectedCount})
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
 
-            <div className="h-5 w-px bg-slate-700 mx-1" />
+            {totalSelectedCount > 0 && (
+              <button
+                onClick={handleClearSelection}
+                className="px-2 py-1 rounded-lg text-[11px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40 hover:bg-amber-500/30 transition cursor-pointer"
+                title="Batal Seleksi (Esc)"
+              >
+                ✕ {totalSelectedCount} dipilih
+              </button>
+            )}
 
-            {/* Simbol Tiang Beton (Putih Lingkaran Hijau - Skema Baru SPARK) */}
+            <div className="h-5 w-px bg-slate-700 mx-0.5" />
+
+            {/* 2. Simbol Tiang & Aset Listrik */}
             <button
-              onClick={() => setActiveTool("tiang-tm")}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
+              onClick={() => { setActiveTool("tiang-tm"); setOpenToolMenu(null); }}
+              className={`px-2 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
                 activeTool === "tiang-tm"
                   ? "bg-emerald-800 text-white shadow-sm ring-2 ring-emerald-400/50"
                   : "bg-slate-800 text-slate-300 hover:bg-slate-700"
@@ -2810,13 +2816,12 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
               title="Tiang Beton (Lingkaran Putih Border Hijau)"
             >
               <div className="w-3.5 h-3.5 rounded-full bg-white border-2 border-[#16a34a]" />
-              <span>Tiang Beton</span>
+              <span>Beton</span>
             </button>
 
-            {/* Simbol Tiang Baja (Putih Lingkaran Abu-abu - Skema Baru SPARK) */}
             <button
-              onClick={() => setActiveTool("tiang-baja")}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
+              onClick={() => { setActiveTool("tiang-baja"); setOpenToolMenu(null); }}
+              className={`px-2 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
                 activeTool === "tiang-baja"
                   ? "bg-slate-700 text-white shadow-sm ring-2 ring-slate-400/50"
                   : "bg-slate-800 text-slate-300 hover:bg-slate-700"
@@ -2824,129 +2829,124 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
               title="Tiang Baja (Lingkaran Putih Border Abu-abu)"
             >
               <div className="w-3.5 h-3.5 rounded-full bg-white border-2 border-[#9ca3af]" />
-              <span>Tiang Baja</span>
+              <span>Baja</span>
             </button>
 
-            {/* Simbol Tiang Exist (Hitam solid border hijau) */}
             <button
-              onClick={() => setActiveTool("tiang-existing")}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
+              onClick={() => { setActiveTool("tiang-existing"); setOpenToolMenu(null); }}
+              className={`px-2 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
                 activeTool === "tiang-existing"
-                  ? "bg-slate-700 text-white border border-slate-500 shadow-sm"
+                  ? "bg-slate-700 text-white border border-slate-500 shadow-sm ring-2 ring-slate-400/40"
                   : "bg-slate-800 text-slate-300 hover:bg-slate-700"
               }`}
               title="Tiang Existing (Hitam Border Hijau)"
             >
               <div className="w-3.5 h-3.5 rounded-full bg-black border-2 border-[#16a34a]" />
-              <span>Tiang Exist</span>
+              <span>Exist</span>
             </button>
 
-            <div className="h-5 w-px bg-slate-700 mx-1" />
+            {/* Dropdown Gardu */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setOpenToolMenu(m => (m === "gardu" ? null : "gardu"))}
+                className={`px-2 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 transition cursor-pointer ${
+                  activeTool === "gardu-portal" || activeTool === "gardu-cantol"
+                    ? "bg-purple-700 text-white shadow-sm ring-2 ring-purple-400/50"
+                    : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                }`}
+                title="Pasang Gardu Portal atau Cantol"
+              >
+                <span>🏗️</span>
+                <span>{activeTool === "gardu-cantol" ? "Cantol" : activeTool === "gardu-portal" ? "Portal" : "Gardu"}</span>
+                <span className="text-[9px] opacity-75">▾</span>
+              </button>
+              {openToolMenu === "gardu" && (
+                <div className="absolute left-0 mt-1.5 w-44 rounded-xl bg-slate-900 border border-slate-700 shadow-2xl p-1.5 z-40 flex flex-col gap-0.5 text-xs">
+                  <button
+                    onClick={() => { setActiveTool("gardu-portal"); setOpenToolMenu(null); }}
+                    className={`w-full text-left px-2.5 py-1.5 rounded-lg font-semibold flex items-center gap-2 cursor-pointer ${
+                      activeTool === "gardu-portal" ? "bg-purple-700 text-white" : "text-slate-200 hover:bg-slate-800"
+                    }`}
+                  >
+                    <svg width="14" height="14" viewBox="-14 -20 28 28">
+                      <circle cx="-6" cy="0" r="4" fill="white" stroke="#000" strokeWidth="1.5" />
+                      <circle cx="6" cy="0" r="4" fill="white" stroke="#000" strokeWidth="1.5" />
+                      <polygon points="0,-16 10,-4 -10,-4" fill={SPARK_ASSET_COLORS.GARDU.fill} stroke={SPARK_ASSET_COLORS.GARDU.stroke} strokeWidth="2" strokeLinejoin="round" />
+                    </svg>
+                    <span>Gardu Portal (2 Tiang)</span>
+                  </button>
+                  <button
+                    onClick={() => { setActiveTool("gardu-cantol"); setOpenToolMenu(null); }}
+                    className={`w-full text-left px-2.5 py-1.5 rounded-lg font-semibold flex items-center gap-2 cursor-pointer ${
+                      activeTool === "gardu-cantol" ? "bg-purple-700 text-white" : "text-slate-200 hover:bg-slate-800"
+                    }`}
+                  >
+                    <svg width="12" height="14" viewBox="-10 -20 20 28">
+                      <circle cx="0" cy="0" r="4" fill="white" stroke="#000" strokeWidth="1.5" />
+                      <polygon points="0,-16 7,-4 -7,-4" fill={SPARK_ASSET_COLORS.GARDU.fill} stroke={SPARK_ASSET_COLORS.GARDU.stroke} strokeWidth="2" strokeLinejoin="round" />
+                    </svg>
+                    <span>Gardu Cantol (1 Tiang)</span>
+                  </button>
+                </div>
+              )}
+            </div>
 
-            {/* Gardu Portal (2 Tiang + Trafo Segitiga Ungu) */}
-            <button
-              onClick={() => setActiveTool("gardu-portal")}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
-                activeTool === "gardu-portal"
-                  ? "bg-purple-700 text-white shadow-sm ring-2 ring-purple-400/50"
-                  : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-              }`}
-              title="Gardu Portal (2 Tiang Trafo Ungu - Persis SparkMap.tsx)"
-            >
-              <div className="w-4 h-4 flex items-center justify-center">
-                <svg width="14" height="14" viewBox="-14 -20 28 28">
-                  <circle cx="-6" cy="0" r="4" fill="white" stroke="#000" strokeWidth="1.5" />
-                  <circle cx="6" cy="0" r="4" fill="white" stroke="#000" strokeWidth="1.5" />
-                  <polygon points="0,-16 10,-4 -10,-4" fill={SPARK_ASSET_COLORS.GARDU.fill} stroke={SPARK_ASSET_COLORS.GARDU.stroke} strokeWidth="2" strokeLinejoin="round" />
-                </svg>
-              </div>
-              <span>Gardu Portal</span>
-            </button>
-
-            {/* Gardu Cantol (1 Tiang + Trafo Segitiga Ungu) */}
-            <button
-              onClick={() => setActiveTool("gardu-cantol")}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
-                activeTool === "gardu-cantol"
-                  ? "bg-purple-700 text-white shadow-sm ring-2 ring-purple-400/50"
-                  : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-              }`}
-              title="Gardu Cantol (1 Tiang Trafo Ungu)"
-            >
-              <div className="w-4 h-4 flex items-center justify-center">
-                <svg width="12" height="14" viewBox="-10 -20 20 28">
-                  <circle cx="0" cy="0" r="4" fill="white" stroke="#000" strokeWidth="1.5" />
-                  <polygon points="0,-16 7,-4 -7,-4" fill={SPARK_ASSET_COLORS.GARDU.fill} stroke={SPARK_ASSET_COLORS.GARDU.stroke} strokeWidth="2" strokeLinejoin="round" />
-                </svg>
-              </div>
-              <span>Gardu Cantol</span>
-            </button>
-
-            <div className="h-5 w-px bg-slate-700 mx-1" />
-
-            {/* Treckschoor Standar */}
-            <button
-              onClick={() => setActiveTool("treck-schoor")}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
-                activeTool === "treck-schoor"
-                  ? "bg-red-700 text-white shadow-sm ring-2 ring-red-400/50"
-                  : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-              }`}
-              title="Treckschoor (Panah Merah Tarik Keluar - svgUtils.ts)"
-            >
-              <div className="w-3.5 h-3.5 flex items-center justify-center">
-                <svg width="12" height="12" viewBox="-25 -25 50 50">
-                  <line x1="0" y1="6" x2="0" y2="-20" stroke={SPARK_ASSET_COLORS.SCHOOR.treck} strokeWidth="3.5" strokeLinecap="round" />
-                  <polygon points="-5,-12 0,-20 5,-12" fill={SPARK_ASSET_COLORS.SCHOOR.treck} />
-                </svg>
-              </div>
-              <span>Treck</span>
-            </button>
-
-            {/* Drukschoor */}
-            <button
-              onClick={() => setActiveTool("druck-schoor")}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
-                activeTool === "druck-schoor"
-                  ? "bg-blue-700 text-white shadow-sm ring-2 ring-blue-400/50"
-                  : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-              }`}
-              title="Drukschoor (Panah Biru Dorong ke Dalam - svgUtils.ts)"
-            >
-              <div className="w-3.5 h-3.5 flex items-center justify-center">
-                <svg width="12" height="12" viewBox="-25 -25 50 50">
-                  <line x1="0" y1="-20" x2="0" y2="-4" stroke={SPARK_ASSET_COLORS.SCHOOR.druck} strokeWidth="3.5" strokeLinecap="round" />
-                  <polygon points="-5,-12 0,-4 5,-12" fill={SPARK_ASSET_COLORS.SCHOOR.druck} />
-                </svg>
-              </div>
-              <span>Druck</span>
-            </button>
-
-            {/* Kontramast */}
-            <button
-              onClick={() => setActiveTool("kontramast")}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
-                activeTool === "kontramast"
-                  ? "bg-emerald-700 text-white shadow-sm ring-2 ring-emerald-400/50"
-                  : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-              }`}
-              title="Kontramast (Tiang Jangkar Seberang - svgUtils.ts)"
-            >
-              <div className="w-3.5 h-3.5 flex items-center justify-center">
-                <svg width="12" height="12" viewBox="-15 -35 30 50">
-                  <line x1="0" y1="-4" x2="0" y2="-18" stroke={SPARK_ASSET_COLORS.SCHOOR.kontramast} strokeWidth="2" strokeDasharray="3 2" />
-                  <circle cx="0" cy="-21" r="4" fill="white" stroke={SPARK_ASSET_COLORS.SCHOOR.kontramast} strokeWidth="2.5" />
-                  <line x1="0" y1="-25" x2="0" y2="-34" stroke={SPARK_ASSET_COLORS.SCHOOR.kontramast} strokeWidth="2.5" />
-                  <polygon points="-4,-28 0,-34 4,-28" fill={SPARK_ASSET_COLORS.SCHOOR.kontramast} />
-                </svg>
-              </div>
-              <span>Kontramast</span>
-            </button>
+            {/* Dropdown Schoor */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setOpenToolMenu(m => (m === "schoor" ? null : "schoor"))}
+                className={`px-2 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 transition cursor-pointer ${
+                  activeTool === "treck-schoor" || activeTool === "druck-schoor" || activeTool === "kontramast"
+                    ? "bg-red-700 text-white shadow-sm ring-2 ring-red-400/50"
+                    : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                }`}
+                title="Pasang Penopang (Treck, Druck, Kontramast)"
+              >
+                <span>⚓</span>
+                <span>
+                  {activeTool === "treck-schoor" ? "Treck" : activeTool === "druck-schoor" ? "Druck" : activeTool === "kontramast" ? "K.mast" : "Schoor"}
+                </span>
+                <span className="text-[9px] opacity-75">▾</span>
+              </button>
+              {openToolMenu === "schoor" && (
+                <div className="absolute left-0 mt-1.5 w-44 rounded-xl bg-slate-900 border border-slate-700 shadow-2xl p-1.5 z-40 flex flex-col gap-0.5 text-xs">
+                  <button
+                    onClick={() => { setActiveTool("treck-schoor"); setOpenToolMenu(null); }}
+                    className={`w-full text-left px-2.5 py-1.5 rounded-lg font-semibold flex items-center gap-2 cursor-pointer ${
+                      activeTool === "treck-schoor" ? "bg-red-700 text-white" : "text-slate-200 hover:bg-slate-800"
+                    }`}
+                  >
+                    <span className="text-red-400">↗</span>
+                    <span>Treckschoor (Tarik)</span>
+                  </button>
+                  <button
+                    onClick={() => { setActiveTool("druck-schoor"); setOpenToolMenu(null); }}
+                    className={`w-full text-left px-2.5 py-1.5 rounded-lg font-semibold flex items-center gap-2 cursor-pointer ${
+                      activeTool === "druck-schoor" ? "bg-blue-700 text-white" : "text-slate-200 hover:bg-slate-800"
+                    }`}
+                  >
+                    <span className="text-blue-400">↙</span>
+                    <span>Druckschoor (Dorong)</span>
+                  </button>
+                  <button
+                    onClick={() => { setActiveTool("kontramast"); setOpenToolMenu(null); }}
+                    className={`w-full text-left px-2.5 py-1.5 rounded-lg font-semibold flex items-center gap-2 cursor-pointer ${
+                      activeTool === "kontramast" ? "bg-emerald-700 text-white" : "text-slate-200 hover:bg-slate-800"
+                    }`}
+                  >
+                    <span className="text-emerald-400">⚓</span>
+                    <span>Kontramast</span>
+                  </button>
+                </div>
+              )}
+            </div>
 
             {/* Box APP */}
             <button
-              onClick={() => setActiveTool("box-app")}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
+              onClick={() => { setActiveTool("box-app"); setOpenToolMenu(null); }}
+              className={`px-2 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 transition cursor-pointer ${
                 activeTool === "box-app"
                   ? "bg-indigo-700 text-white shadow-sm ring-2 ring-indigo-400/50"
                   : "bg-slate-800 text-slate-300 hover:bg-slate-700"
@@ -2956,356 +2956,296 @@ const SchematicCanvas = forwardRef<SchematicCanvasRef, Props>(function Schematic
               <div className="w-3.5 h-3.5 bg-blue-100 border border-blue-600 rounded-xs flex items-center justify-center text-[7px] font-black text-blue-900">
                 A
               </div>
-              <span>Box APP</span>
-            </button>
-
-            <div className="h-5 w-px bg-slate-700 mx-1" />
-
-            {/* Kabel SUTM */}
-            <button
-              onClick={() => { setActiveTool("kabel-sutm"); setCableStartNodeId(null); }}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
-                activeTool === "kabel-sutm"
-                  ? "bg-blue-700 text-white shadow-sm ring-2 ring-blue-400/50"
-                  : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-              }`}
-              title="Kabel SUTM (Biru Solid)"
-            >
-              <div className="w-4 h-1 bg-blue-500 rounded-full" />
-              <span>SUTM</span>
-            </button>
-
-            {/* Kabel SKUTR */}
-            <button
-              onClick={() => { setActiveTool("kabel-skutr"); setCableStartNodeId(null); }}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
-                activeTool === "kabel-skutr"
-                  ? "bg-emerald-700 text-white shadow-sm ring-2 ring-emerald-400/50"
-                  : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-              }`}
-              title="Kabel SKUTR (Hijau Dashed)"
-            >
-              <div className="w-4 border-b-2 border-dashed border-green-400" />
-              <span>SKUTR</span>
-            </button>
-
-            {/* Kabel Exist */}
-            <button
-              onClick={() => { setActiveTool("kabel-existing"); setCableStartNodeId(null); }}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
-                activeTool === "kabel-existing"
-                  ? "bg-slate-700 text-white shadow-sm"
-                  : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-              }`}
-              title="Kabel Existing (Hitam Dashed)"
-            >
-              <div className="w-4 h-0.5 bg-slate-300 rounded-full" />
-              <span>Exist</span>
-            </button>
-
-            <div className="h-5 w-px bg-slate-700 mx-1" />
-
-            {/* ── Group Tool Obstacle (Konteks Lingkungan: Bangunan & Jalan) ── */}
-            <span className="text-[10px] font-bold text-amber-400 uppercase tracking-wider px-1 hidden md:inline">
-              Obstacle:
-            </span>
-
-            {/* 1. Bangunan */}
-            <button
-              onClick={() => { setActiveTool("obstacle-building"); setCableStartNodeId(null); setRoadDraftPoints(null); }}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
-                activeTool === "obstacle-building"
-                  ? "bg-amber-600 text-white shadow-sm ring-2 ring-amber-400/50"
-                  : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-              }`}
-              title="Bangunan / Atap Rumah & Ruko (Tampak Atas 3D Shading)"
-            >
-              <span>🏠</span>
-              <span>Bangunan</span>
-            </button>
-
-            {/* 2. Jalan Raya */}
-            <button
-              onClick={() => { setActiveTool("obstacle-road"); setCableStartNodeId(null); setRoadDraftPoints(null); }}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
-                activeTool === "obstacle-road"
-                  ? "bg-slate-600 text-white shadow-sm ring-2 ring-slate-400/50"
-                  : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-              }`}
-              title="Jalan Raya (Jalur Aspal Lebar dengan Marka Putih)"
-            >
-              <div className="w-4 h-2.5 bg-slate-700 border border-slate-600 rounded-xs flex items-center justify-center">
-                <div className="w-2.5 border-b border-dashed border-white" />
-              </div>
-              <span>Jalan Raya</span>
-            </button>
-
-            {/* 3. Gang */}
-            <button
-              onClick={() => { setActiveTool("obstacle-alley"); setCableStartNodeId(null); setRoadDraftPoints(null); }}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
-                activeTool === "obstacle-alley"
-                  ? "bg-slate-600 text-white shadow-sm ring-2 ring-slate-400/50"
-                  : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-              }`}
-              title="Gang / Jalan Kecil (Jalur Sempit Abu-abu)"
-            >
-              <div className="w-4 h-1 bg-slate-400 rounded-full" />
-              <span>Gang</span>
-            </button>
-
-            {/* 3b. Pagar */}
-            <button
-              onClick={() => { setActiveTool("obstacle-fence"); setCableStartNodeId(null); setRoadDraftPoints(null); }}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
-                activeTool === "obstacle-fence"
-                  ? "bg-amber-700 text-white shadow-sm ring-2 ring-amber-400/50"
-                  : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-              }`}
-              title="Pagar (garis putus-putus bertanda silang)"
-            >
-              <span>🚧</span>
-              <span>Pagar</span>
-            </button>
-
-            {/* 3c. Catatan */}
-            <button
-              onClick={() => { setActiveTool("obstacle-note"); setCableStartNodeId(null); setRoadDraftPoints(null); }}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
-                activeTool === "obstacle-note"
-                  ? "bg-yellow-500 text-slate-900 shadow-sm ring-2 ring-yellow-300/50"
-                  : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-              }`}
-              title="Box Catatan Teks"
-            >
-              <span>📝</span>
-              <span>Catatan</span>
-            </button>
-
-            <div className="h-5 w-px bg-slate-700 mx-1" />
-
-            {/* ── Group Simbol Pendukung (gaya Draw.io: garis, panah, kotak, elips) ── */}
-            <span className="text-[10px] font-bold text-sky-400 uppercase tracking-wider px-1 hidden md:inline">
-              Simbol:
-            </span>
-            <button
-              onClick={() => { setActiveTool("shape-line"); setCableStartNodeId(null); setRoadDraftPoints(null); }}
-              className={`px-2 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 transition cursor-pointer ${
-                activeTool === "shape-line"
-                  ? "bg-sky-600 text-white shadow-sm ring-2 ring-sky-400/50"
-                  : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-              }`}
-              title="Garis lurus: klik titik awal lalu titik akhir (tahan Shift untuk titik belok)"
-            >
-              <svg width="16" height="12" viewBox="0 0 16 12"><line x1="2" y1="10" x2="14" y2="2" stroke="currentColor" strokeWidth="1.8" /></svg>
-              <span className="hidden lg:inline">Garis</span>
-            </button>
-            <button
-              onClick={() => { setActiveTool("shape-arrow"); setCableStartNodeId(null); setRoadDraftPoints(null); }}
-              className={`px-2 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 transition cursor-pointer ${
-                activeTool === "shape-arrow"
-                  ? "bg-sky-600 text-white shadow-sm ring-2 ring-sky-400/50"
-                  : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-              }`}
-              title="Panah: klik titik awal lalu titik akhir (tahan Shift untuk titik belok)"
-            >
-              <svg width="16" height="12" viewBox="0 0 16 12"><line x1="2" y1="10" x2="11" y2="4" stroke="currentColor" strokeWidth="1.8" /><polygon points="14,2 8.5,3.2 11.5,7.4" fill="currentColor" /></svg>
-              <span className="hidden lg:inline">Panah</span>
-            </button>
-            <button
-              onClick={() => { setActiveTool("shape-double-arrow"); setCableStartNodeId(null); setRoadDraftPoints(null); }}
-              className={`px-2 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 transition cursor-pointer ${
-                activeTool === "shape-double-arrow"
-                  ? "bg-sky-600 text-white shadow-sm ring-2 ring-sky-400/50"
-                  : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-              }`}
-              title="Panah 2 arah / garis ukur: klik titik awal lalu titik akhir"
-            >
-              <svg width="16" height="12" viewBox="0 0 16 12"><line x1="5" y1="8" x2="11" y2="4" stroke="currentColor" strokeWidth="1.8" /><polygon points="14,2 8.5,3.2 11.5,7.4" fill="currentColor" /><polygon points="2,10 7.5,8.8 4.5,4.6" fill="currentColor" /></svg>
-              <span className="hidden lg:inline">2 Arah</span>
-            </button>
-            <button
-              onClick={() => { setActiveTool("shape-rect"); setCableStartNodeId(null); setRoadDraftPoints(null); }}
-              className={`px-2 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 transition cursor-pointer ${
-                activeTool === "shape-rect"
-                  ? "bg-sky-600 text-white shadow-sm ring-2 ring-sky-400/50"
-                  : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-              }`}
-              title="Kotak: klik untuk menaruh, tarik sudut untuk ubah ukuran"
-            >
-              <svg width="16" height="12" viewBox="0 0 16 12"><rect x="2" y="2" width="12" height="8" rx="1" fill="none" stroke="currentColor" strokeWidth="1.6" /></svg>
-              <span className="hidden lg:inline">Kotak</span>
-            </button>
-            <button
-              onClick={() => { setActiveTool("shape-ellipse"); setCableStartNodeId(null); setRoadDraftPoints(null); }}
-              className={`px-2 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 transition cursor-pointer ${
-                activeTool === "shape-ellipse"
-                  ? "bg-sky-600 text-white shadow-sm ring-2 ring-sky-400/50"
-                  : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-              }`}
-              title="Elips / lingkaran: klik untuk menaruh, tarik sudut untuk ubah ukuran"
-            >
-              <svg width="16" height="12" viewBox="0 0 16 12"><ellipse cx="8" cy="6" rx="6" ry="4" fill="none" stroke="currentColor" strokeWidth="1.6" /></svg>
-              <span className="hidden lg:inline">Elips</span>
-            </button>
-
-            {/* 4. Toggle Tampilkan / Sembunyikan Obstacle */}
-            <button
-              onClick={() => setShowObstacles(prev => !prev)}
-              className={`px-2 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 border transition cursor-pointer ${
-                showObstacles
-                  ? "bg-slate-800 text-emerald-400 border-slate-700 hover:bg-slate-700"
-                  : "bg-slate-800 text-slate-500 border-slate-700 hover:bg-slate-700 line-through"
-              }`}
-              title={showObstacles ? "Klik untuk Sembunyikan Obstacle" : "Klik untuk Tampilkan Obstacle"}
-            >
-              <span>{showObstacles ? "👁️" : "🙈"}</span>
-              <span className="hidden xl:inline">Obstacle {showObstacles ? "ON" : "OFF"}</span>
-            </button>
-          </div>
-
-          {/* Undo, Redo, Zoom & Action Controls */}
-          <div className="flex items-center gap-2">
-            {/* Undo Button */}
-            <button
-              onClick={handleUndo}
-              disabled={past.length === 0}
-              className="px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 bg-slate-800 text-slate-200 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed border border-slate-700 transition cursor-pointer"
-              title="Undo (Ctrl+Z)"
-            >
-              <span>↩️</span>
-              <span className="hidden sm:inline">Undo</span>
-            </button>
-
-            {/* Redo Button */}
-            <button
-              onClick={handleRedo}
-              disabled={future.length === 0}
-              className="px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 bg-slate-800 text-slate-200 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed border border-slate-700 transition cursor-pointer"
-              title="Redo (Ctrl+Y)"
-            >
-              <span>↪️</span>
-              <span className="hidden sm:inline">Redo</span>
+              <span className="hidden sm:inline">APP</span>
             </button>
 
             <div className="h-5 w-px bg-slate-700 mx-0.5" />
 
-            {/* Grid Snap Toggle & Size */}
-            <div className="flex items-center bg-slate-800 rounded-lg border border-slate-700 p-0.5">
+            {/* 3. Kabel */}
+            <div className="flex items-center bg-slate-800/90 rounded-lg p-0.5 border border-slate-700 gap-0.5">
               <button
-                onClick={() => setSnapGrid(v => !v)}
-                className={`px-2 py-1 rounded-md text-xs font-bold transition cursor-pointer ${
-                  snapGrid
-                    ? "bg-slate-700/80 text-emerald-400"
-                    : "text-slate-400 hover:text-slate-200"
+                onClick={() => { setActiveTool("kabel-sutm"); setCableStartNodeId(null); setOpenToolMenu(null); }}
+                className={`px-2 py-1 rounded text-xs font-bold flex items-center gap-1 transition cursor-pointer ${
+                  activeTool === "kabel-sutm"
+                    ? "bg-blue-700 text-white shadow-xs"
+                    : "text-slate-300 hover:bg-slate-700"
                 }`}
-                title="Toggle Snap Grid (Tahan Alt saat drag untuk bypass snap)"
+                title="Kabel SUTM (Biru Solid)"
               >
-                Grid {snapGrid ? "ON" : "OFF"}
+                <div className="w-3.5 h-0.5 bg-blue-400 rounded-full" />
+                <span>SUTM</span>
               </button>
-              {snapGrid && (
-                <select
-                  value={gridSize}
-                  onChange={(e) => setGridSize(Number(e.target.value))}
-                  className="bg-slate-900 text-slate-300 text-[11px] font-semibold px-1 py-0.5 rounded ml-1 border border-slate-700 outline-none hover:border-slate-600 cursor-pointer"
-                  title="Ukuran interval snap grid"
-                >
-                  <option value={5}>5px</option>
-                  <option value={8}>8px</option>
-                  <option value={10}>10px</option>
-                  <option value={20}>20px</option>
-                </select>
+              <button
+                onClick={() => { setActiveTool("kabel-skutr"); setCableStartNodeId(null); setOpenToolMenu(null); }}
+                className={`px-2 py-1 rounded text-xs font-bold flex items-center gap-1 transition cursor-pointer ${
+                  activeTool === "kabel-skutr"
+                    ? "bg-emerald-700 text-white shadow-xs"
+                    : "text-slate-300 hover:bg-slate-700"
+                }`}
+                title="Kabel SKUTR (Hijau Putus-putus)"
+              >
+                <div className="w-3.5 border-b-2 border-dashed border-green-400" />
+                <span>SKUTR</span>
+              </button>
+              <button
+                onClick={() => { setActiveTool("kabel-existing"); setCableStartNodeId(null); setOpenToolMenu(null); }}
+                className={`px-2 py-1 rounded text-xs font-bold flex items-center gap-1 transition cursor-pointer ${
+                  activeTool === "kabel-existing"
+                    ? "bg-slate-600 text-white shadow-xs"
+                    : "text-slate-300 hover:bg-slate-700"
+                }`}
+                title="Kabel Existing"
+              >
+                <div className="w-3.5 h-0.5 bg-slate-300 rounded-full" />
+                <span>Exist</span>
+              </button>
+            </div>
+
+            <div className="h-5 w-px bg-slate-700 mx-0.5" />
+
+            {/* 4. Dropdown Lingkungan & Catatan */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setOpenToolMenu(m => (m === "env" ? null : "env"))}
+                className={`px-2 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 transition cursor-pointer ${
+                  activeTool === "obstacle-building" || activeTool === "obstacle-road" || activeTool === "obstacle-alley" || activeTool === "obstacle-fence" || activeTool === "obstacle-note"
+                    ? "bg-amber-600 text-white shadow-sm ring-2 ring-amber-400/50"
+                    : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                }`}
+                title="Gambar Bangunan, Jalan, Gang, Pagar & Catatan"
+              >
+                <span>🏠</span>
+                <span className="hidden md:inline">
+                  {activeTool === "obstacle-building"
+                    ? "Bangunan"
+                    : activeTool === "obstacle-road"
+                    ? "Jalan"
+                    : activeTool === "obstacle-alley"
+                    ? "Gang"
+                    : activeTool === "obstacle-fence"
+                    ? "Pagar"
+                    : activeTool === "obstacle-note"
+                    ? "Catatan"
+                    : "Lingkungan"}
+                </span>
+                <span className="text-[9px] opacity-75">▾</span>
+              </button>
+              {openToolMenu === "env" && (
+                <div className="absolute left-0 mt-1.5 w-48 rounded-xl bg-slate-900 border border-slate-700 shadow-2xl p-1.5 z-40 flex flex-col gap-0.5 text-xs">
+                  {[
+                    { id: "obstacle-building" as const, icon: "🏠", label: "Bangunan / Rumah" },
+                    { id: "obstacle-road" as const, icon: "🛣️", label: "Jalan Raya" },
+                    { id: "obstacle-alley" as const, icon: "➖", label: "Gang / Jalan Kecil" },
+                    { id: "obstacle-fence" as const, icon: "🚧", label: "Pagar" },
+                    { id: "obstacle-note" as const, icon: "📝", label: "Box Catatan Teks" },
+                  ].map(item => (
+                    <button
+                      key={item.id}
+                      onClick={() => { setActiveTool(item.id); setCableStartNodeId(null); setRoadDraftPoints(null); setOpenToolMenu(null); }}
+                      className={`w-full text-left px-2.5 py-1.5 rounded-lg font-semibold flex items-center gap-2 cursor-pointer ${
+                        activeTool === item.id ? "bg-amber-600 text-white" : "text-slate-200 hover:bg-slate-800"
+                      }`}
+                    >
+                      <span>{item.icon}</span>
+                      <span>{item.label}</span>
+                    </button>
+                  ))}
+                  <div className="h-px bg-slate-800 my-0.5" />
+                  <button
+                    onClick={() => { setShowObstacles(prev => !prev); setOpenToolMenu(null); }}
+                    className={`w-full text-left px-2.5 py-1.5 rounded-lg font-semibold flex items-center justify-between cursor-pointer ${
+                      showObstacles ? "text-emerald-400 hover:bg-slate-800" : "text-slate-400 hover:bg-slate-800"
+                    }`}
+                  >
+                    <span>{showObstacles ? "👁️ Tampilkan Obstacle" : "🙈 Obstacle Disembunyikan"}</span>
+                    <span className="text-[10px] font-extrabold">{showObstacles ? "ON" : "OFF"}</span>
+                  </button>
+                </div>
               )}
             </div>
 
-            {/* Smart Alignment Guides Toggle (Figma / Visio Style) */}
+            {/* 5. Dropdown Simbol Gambar */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setOpenToolMenu(m => (m === "shape" ? null : "shape"))}
+                className={`px-2 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 transition cursor-pointer ${
+                  activeTool.startsWith("shape-")
+                    ? "bg-sky-600 text-white shadow-sm ring-2 ring-sky-400/50"
+                    : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                }`}
+                title="Simbol pendukung: Garis, Panah, Kotak, Elips"
+              >
+                <span>✏️</span>
+                <span className="hidden md:inline">
+                  {activeTool === "shape-line"
+                    ? "Garis"
+                    : activeTool === "shape-arrow"
+                    ? "Panah"
+                    : activeTool === "shape-double-arrow"
+                    ? "2 Arah"
+                    : activeTool === "shape-rect"
+                    ? "Kotak"
+                    : activeTool === "shape-ellipse"
+                    ? "Elips"
+                    : "Simbol"}
+                </span>
+                <span className="text-[9px] opacity-75">▾</span>
+              </button>
+              {openToolMenu === "shape" && (
+                <div className="absolute left-0 mt-1.5 w-44 rounded-xl bg-slate-900 border border-slate-700 shadow-2xl p-1.5 z-40 flex flex-col gap-0.5 text-xs">
+                  {[
+                    { id: "shape-line" as const, label: "Garis Lurus" },
+                    { id: "shape-arrow" as const, label: "Panah" },
+                    { id: "shape-double-arrow" as const, label: "Panah 2 Arah" },
+                    { id: "shape-rect" as const, label: "Kotak" },
+                    { id: "shape-ellipse" as const, label: "Elips / Lingkaran" },
+                  ].map(item => (
+                    <button
+                      key={item.id}
+                      onClick={() => { setActiveTool(item.id); setCableStartNodeId(null); setRoadDraftPoints(null); setOpenToolMenu(null); }}
+                      className={`w-full text-left px-2.5 py-1.5 rounded-lg font-semibold cursor-pointer ${
+                        activeTool === item.id ? "bg-sky-600 text-white" : "text-slate-200 hover:bg-slate-800"
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Undo, Redo, Tampilan & Zoom Controls */}
+          <div className="flex items-center gap-1.5 relative z-30">
             <button
-              onClick={() => setSmartGuides(v => !v)}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer flex items-center gap-1 ${
-                smartGuides
-                  ? "bg-slate-800 text-pink-400 border-pink-500/40 shadow-xs"
-                  : "bg-slate-800 text-slate-400 border-slate-700 hover:text-slate-200"
-              }`}
-              title="Smart Alignment Guides (Figma/Visio style). Snap magnetik sejajar Tiang & Garis Jalan. Tahan Alt saat drag untuk gerak bebas."
+              onClick={handleUndo}
+              disabled={past.length === 0}
+              className="px-2 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 bg-slate-800 text-slate-200 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed border border-slate-700 transition cursor-pointer"
+              title="Undo (Ctrl+Z)"
             >
-              <span>🧲</span>
-              <span>Guide {smartGuides ? "ON" : "OFF"}</span>
+              <span>↩️</span>
             </button>
 
-            {/* Toggle Garis Batas Halaman (Multi-Page Overlay) */}
             <button
-              onClick={() => setShowPageOverlay(v => !v)}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer flex items-center gap-1.5 ${
-                showPageOverlay
-                  ? "bg-sky-950/80 text-sky-300 border-sky-500/60 shadow-xs"
-                  : "bg-slate-800 text-slate-400 border-slate-700 hover:text-slate-200"
-              }`}
-              title="Tampilkan / Sembunyikan garis batas halaman cetak A2. Membantu melihat letak pemotongan halaman sebelum export."
+              onClick={handleRedo}
+              disabled={future.length === 0}
+              className="px-2 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 bg-slate-800 text-slate-200 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed border border-slate-700 transition cursor-pointer"
+              title="Redo (Ctrl+Y)"
             >
-              <span>📄</span>
-              <span>Batas Hal. {pagination.totalPages > 1 ? `(${pagination.totalPages}) ` : ""}{showPageOverlay ? "ON" : "OFF"}</span>
+              <span>↪️</span>
             </button>
 
-            {/* Quick Actions untuk Lembar Manual */}
-            {showPageOverlay && pagination.totalPages > 1 && (
-              <div className="flex items-center gap-1 bg-slate-800/80 p-0.5 rounded-lg border border-slate-700">
-                <button
-                  onClick={handleAddPageFrame}
-                  className="px-2 py-1 text-[11px] text-sky-300 hover:text-white hover:bg-slate-700 rounded transition cursor-pointer font-semibold"
-                  title="Tambah 1 bingkai halaman cetak A2 baru"
-                >
-                  + Lembar
-                </button>
-                {schematic.surveyForm?.manualPageFrames && schematic.surveyForm.manualPageFrames.length > 0 && (
+            {/* Dropdown Pengaturan Kanvas (Grid, Guide, Batas Hal.) */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setOpenToolMenu(m => (m === "view" ? null : "view"))}
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer flex items-center gap-1 ${
+                  showPageOverlay
+                    ? "bg-sky-950/80 text-sky-300 border-sky-500/60"
+                    : "bg-slate-800 text-slate-300 border-slate-700 hover:text-white"
+                }`}
+                title="Pengaturan Grid, Smart Guide, dan Batas Halaman A2"
+              >
+                <span>⚙️</span>
+                <span className="hidden lg:inline">Kanvas</span>
+                <span className="text-[9px] opacity-75">▾</span>
+              </button>
+              {openToolMenu === "view" && (
+                <div className="absolute right-0 mt-1.5 w-60 rounded-xl bg-slate-900 border border-slate-700 shadow-2xl p-2 z-40 flex flex-col gap-1.5 text-xs">
+                  <div className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg bg-slate-800/70">
+                    <button
+                      onClick={() => setSnapGrid(v => !v)}
+                      className={`font-bold cursor-pointer ${snapGrid ? "text-emerald-400" : "text-slate-400"}`}
+                    >
+                      Snap Grid: {snapGrid ? "ON" : "OFF"}
+                    </button>
+                    {snapGrid && (
+                      <select
+                        value={gridSize}
+                        onChange={(e) => setGridSize(Number(e.target.value))}
+                        className="bg-slate-950 text-slate-200 text-[11px] font-semibold px-1.5 py-0.5 rounded border border-slate-700 outline-none"
+                      >
+                        <option value={5}>5px</option>
+                        <option value={8}>8px</option>
+                        <option value={10}>10px</option>
+                        <option value={20}>20px</option>
+                      </select>
+                    )}
+                  </div>
                   <button
-                    onClick={handleResetPageFrames}
-                    className="px-2 py-1 text-[11px] text-amber-300 hover:text-white hover:bg-slate-700 rounded transition cursor-pointer font-semibold"
-                    title="Reset posisi bingkai halaman kembali ke pembagian otomatis"
+                    onClick={() => setSmartGuides(v => !v)}
+                    className="w-full flex items-center justify-between px-2 py-1.5 rounded-lg bg-slate-800/70 hover:bg-slate-800 font-bold cursor-pointer"
                   >
-                    Reset Auto
+                    <span className={smartGuides ? "text-pink-400" : "text-slate-400"}>🧲 Smart Guide</span>
+                    <span className={`text-[10px] ${smartGuides ? "text-pink-400" : "text-slate-500"}`}>{smartGuides ? "ON" : "OFF"}</span>
                   </button>
-                )}
-              </div>
-            )}
+                  <button
+                    onClick={() => setShowPageOverlay(v => !v)}
+                    className="w-full flex items-center justify-between px-2 py-1.5 rounded-lg bg-slate-800/70 hover:bg-slate-800 font-bold cursor-pointer"
+                  >
+                    <span className={showPageOverlay ? "text-sky-300" : "text-slate-400"}>
+                      📄 Batas Hal. A2 {pagination.totalPages > 1 ? `(${pagination.totalPages})` : ""}
+                    </span>
+                    <span className={`text-[10px] ${showPageOverlay ? "text-sky-300" : "text-slate-500"}`}>{showPageOverlay ? "ON" : "OFF"}</span>
+                  </button>
+                  {showPageOverlay && pagination.totalPages > 1 && (
+                    <div className="flex items-center gap-1 pt-0.5">
+                      <button
+                        onClick={() => { handleAddPageFrame(); setOpenToolMenu(null); }}
+                        className="flex-1 py-1 rounded bg-sky-900/60 hover:bg-sky-800 text-sky-200 text-[11px] font-bold cursor-pointer"
+                      >
+                        + Lembar
+                      </button>
+                      {schematic.surveyForm?.manualPageFrames && schematic.surveyForm.manualPageFrames.length > 0 && (
+                        <button
+                          onClick={() => { handleResetPageFrames(); setOpenToolMenu(null); }}
+                          className="flex-1 py-1 rounded bg-amber-900/60 hover:bg-amber-800 text-amber-200 text-[11px] font-bold cursor-pointer"
+                        >
+                          Reset Auto
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
 
             {/* Zoom Controls */}
             <div className="flex items-center bg-slate-800 rounded-lg p-0.5 border border-slate-700">
               <button
                 onClick={() => setZoom(z => Math.max(0.4, Number((z - 0.1).toFixed(1))))}
-                className="w-7 h-7 flex items-center justify-center text-slate-300 hover:text-white font-bold text-sm cursor-pointer"
+                className="w-6 h-6 flex items-center justify-center text-slate-300 hover:text-white font-bold text-sm cursor-pointer"
                 title="Zoom Out"
               >
                 -
               </button>
-              <span className="text-[11px] font-mono font-bold px-1 text-slate-200">
+              <button
+                onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }}
+                className="text-[11px] font-mono font-bold px-1 text-slate-200 hover:text-white cursor-pointer"
+                title="Klik untuk reset Zoom & Pan (100%)"
+              >
                 {Math.round(zoom * 100)}%
-              </span>
+              </button>
               <button
                 onClick={() => setZoom(z => Math.min(2.5, Number((z + 0.1).toFixed(1))))}
-                className="w-7 h-7 flex items-center justify-center text-slate-300 hover:text-white font-bold text-sm cursor-pointer"
+                className="w-6 h-6 flex items-center justify-center text-slate-300 hover:text-white font-bold text-sm cursor-pointer"
                 title="Zoom In"
               >
                 +
               </button>
             </div>
 
-            {/* Fit to Content & Reset View */}
             <button
               id="btn-fit-konten"
               onClick={handleFitToContent}
-              className="px-2 py-1 text-xs text-amber-300 hover:text-white bg-slate-800 hover:bg-slate-700 rounded border border-amber-500/50 cursor-pointer flex items-center gap-1 font-bold shadow-xs transition"
+              className="px-2 py-1.5 text-xs text-amber-300 hover:text-white bg-slate-800 hover:bg-slate-700 rounded-lg border border-amber-500/50 cursor-pointer flex items-center gap-1 font-bold shadow-xs transition"
               title="Fit ke Konten (Atur zoom & posisi agar semua objek terlihat)"
             >
               <span>🎯</span>
-              <span className="hidden xl:inline">Fit Konten</span>
-            </button>
-            <button
-              onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }}
-              className="px-2 py-1 text-xs text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 rounded border border-slate-700 cursor-pointer flex items-center gap-1 transition"
-              title="Reset Zoom & Pan (100%)"
-            >
-              <span>🔄</span>
-              <span className="hidden xl:inline">100%</span>
+              <span className="hidden xl:inline">Fit</span>
             </button>
           </div>
         </div>

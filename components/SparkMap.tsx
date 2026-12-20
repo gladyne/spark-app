@@ -66,7 +66,6 @@ import {
 
 import SearchBar from "./sidebar/SearchBar";
 import ComponentPalette from "./sidebar/ComponentPalette";
-import UndoRedoPanel from "./sidebar/UndoRedoPanel";
 import AutoSchoorCard from "./sidebar/AutoSchoorCard";
 import NoteSidebarCard from "./sidebar/NoteSidebarCard";
 import NetworkSettings from "./sidebar/NetworkSettings";
@@ -75,7 +74,7 @@ import LayerManager from "./sidebar/LayerManager";
 import ExecCard from "./sidebar/ExecCard";
 import RekapModal, { type LayerStat } from "./modals/RekapModal";
 import RabExportModal from "./modals/RabExportModal";
-import RabSummaryPanel from "./sidebar/RabSummaryPanel";
+import RabSummaryPanel, { formatRupiah } from "./sidebar/RabSummaryPanel";
 import { calculateRabVolumes } from "../lib/rab/rabMapper";
 import { exportToPdf } from "../lib/exportPdf";
 import {
@@ -720,7 +719,6 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
   // ─── History ──────────────────────────────────────────────────────────────
   const [history, setHistory] = useState<HistorySnapshot[]>([]);
   const [redoStack, setRedoStack] = useState<HistorySnapshot[]>([]);
-  const [undoLogOpen, setUndoLogOpen] = useState(false);
 
   // ─── Drag-to-connect state ────────────────────────────────────────────────
   const [dragSource, setDragSource] = useState<DragSource | null>(null);
@@ -799,15 +797,6 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     setRedoStack(prev => prev.slice(0, -1));
     restoreSnapshot(next);
   };
-  const handleJumpTo = (historyIdx: number) => {
-    const target = history[historyIdx];
-    if (!target) return;
-    const current = captureSnapshot(target.description);
-    // Semua entry setelah historyIdx jadi redo stack (urutan: terlama dulu)
-    setRedoStack([current, ...history.slice(historyIdx + 1).reverse()].slice(-30));
-    setHistory(history.slice(0, historyIdx));
-    restoreSnapshot(target);
-  };
 
   // ─── Callback: dua jaringan berhasil disambung ────────────────────────────
   // Dipanggil SavedLayersRenderer; menampilkan toast 2.5 detik lalu hilang
@@ -843,6 +832,12 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
   const [kondukturUkuranTr, setKondukturUkuranTr] = useState(70);
   const [kabelTipe, setKabelTipe] = useState<string | undefined>(undefined);
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarTab, setSidebarTab] = useState<"draw" | "edit" | "rab">("draw");
+  const [saveDraftModalOpen, setSaveDraftModalOpen] = useState(false);
+  const [draftSaveName, setDraftSaveName] = useState("");
+  const [draftSaveCategory, setDraftSaveCategory] = useState<"" | "PBPD" | "KEHANDALAN" | "SUSUT_DROP">("");
+  const [draftSaveDesc, setDraftSaveDesc] = useState("");
+  const [isSavingDraft, setIsSavingDraft] = useState(false);
   const sidebarToggleMountedRef = useRef(false);
 
   useEffect(() => {
@@ -2745,6 +2740,187 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     }
   };
 
+  const handleSaveDraftAsProject = async () => {
+    const cleanName = draftSaveName.trim();
+    if (!cleanName) {
+      alert("Nama project wajib diisi.");
+      return;
+    }
+    setIsSavingDraft(true);
+    try {
+      const center = mapRef.current
+        ? [mapRef.current.getCenter().lat, mapRef.current.getCenter().lng]
+        : [-0.7893, 113.9213];
+      const zoom = mapRef.current ? mapRef.current.getZoom() : 13;
+
+      let layersToSave = savedLayers;
+      let junctionsToSave = junctions;
+      if (poles.length > 0) {
+        const snap = buildCommittedDraftSnapshot();
+        layersToSave = snap.nextLayers;
+        junctionsToSave = snap.nextJunctions;
+      }
+
+      let draftSchematicState: Record<string, unknown> | null = null;
+      try {
+        const rawDraftSchematic = localStorage.getItem("spark_schematic_v1");
+        if (rawDraftSchematic) {
+          draftSchematicState = JSON.parse(rawDraftSchematic);
+        }
+      } catch {
+        // ignore storage error
+      }
+
+      const res = await fetch("/api/projects", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: cleanName,
+          description: draftSaveDesc.trim(),
+          category: draftSaveCategory,
+          data: {
+            savedLayers: layersToSave,
+            junctions: junctionsToSave,
+            connections,
+            groupNames,
+            mapNotes,
+            mapAnnotations,
+            standaloneBoxApps,
+            ...(draftSchematicState ? { schematicState: draftSchematicState } : {}),
+          },
+          mapCenter: center,
+          mapZoom: zoom,
+        }),
+      });
+      if (!res.ok) {
+        alert("Gagal menyimpan draft menjadi project.");
+        return;
+      }
+      const created = await res.json();
+      if (draftSchematicState && created?.id) {
+        try {
+          localStorage.setItem(`spark_schematic_v1_${created.id}`, JSON.stringify(draftSchematicState));
+        } catch {
+          // ignore storage quota
+        }
+      }
+      setSaveDraftModalOpen(false);
+      window.location.href = `/?project=${created.id}`;
+    } catch (e) {
+      console.error(e);
+      alert("Gagal menyimpan draft menjadi project.");
+    } finally {
+      setIsSavingDraft(false);
+    }
+  };
+
+  const handleExportMapPdf = async () => {
+    if (poles.length === 0 && savedLayers.length === 0) return;
+    setIsPdfLoading(true);
+    try {
+      const projectTitle = resolvedProjectTitle;
+      const { effSavedLayers: pdfSavedLayers, effJunctions: pdfJunctions } = resolveSnapshotLayersAndJunctions();
+      const allPdfLayers = [
+        ...(poles.length > 0 ? [{
+          id: activeTargetLayerId,
+          label: saveName.trim() || "Draft Aktif",
+          poles,
+          line,
+          jenisJaringan,
+          statusJaringan,
+          materialTiang,
+          tinggiTiang,
+          kondukturUkuran,
+          kondukturUkuranTr: isDualSutmSkutr(jenisJaringan) ? kondukturUkuranTr : undefined,
+          kabelTipe,
+          offsetSide,
+          gardus,
+          boxApps,
+          schoors: effectiveSchoors,
+          poleData,
+          konstruksiOverrides,
+          sisipPoles,
+        }] : []),
+        ...pdfSavedLayers,
+      ];
+      const { resolvedJunctions: pdfResolvedJunctions } = resolveJunctionSets(allPdfLayers, pdfJunctions);
+      const pdfDraftJtmSets = layerHasJtm(jenisJaringan)
+        ? filterJtmJunctionSets(activeTargetLayerId, pdfResolvedJunctions, allPdfLayers)
+        : getLayerJunctionSets(activeTargetLayerId, pdfResolvedJunctions, allPdfLayers);
+
+      const layers = [
+        ...(poles.length > 0 ? [{
+          id: activeTargetLayerId, label: saveName.trim() || "Draft Aktif",
+          poles, line,
+          poleTypes: computePoleTypes(poles, jenisJaringan, konstruksiOverrides, pdfDraftJtmSets.branchIdxs, pdfDraftJtmSets.hostIdxs),
+          jenisJaringan, statusJaringan,
+          materialTiang,
+          tinggiTiang,
+          kondukturUkuran,
+          kondukturUkuranTr: isDualSutmSkutr(jenisJaringan) ? kondukturUkuranTr : undefined,
+          kabelTipe,
+          offsetSide,
+          gardus,
+          boxApps,
+          schoors: effectiveSchoors,
+          poleData,
+          konstruksiOverrides,
+          sisipPoles,
+          branchTapSpecs: buildBranchTapSpecsForLayer(activeTargetLayerId, allPdfLayers, pdfJunctions),
+        }] : []),
+        ...pdfSavedLayers.map(l => {
+          const { branchIdxs, hostIdxs } = layerHasJtm(l.jenisJaringan)
+            ? filterJtmJunctionSets(l.id, pdfResolvedJunctions, allPdfLayers)
+            : getLayerJunctionSets(l.id, pdfResolvedJunctions, allPdfLayers);
+          return {
+            id: l.id, label: l.label,
+            poles: l.poles, line: l.line,
+            poleTypes: computePoleTypes(l.poles, l.jenisJaringan, l.konstruksiOverrides ?? {}, branchIdxs, hostIdxs),
+            jenisJaringan: l.jenisJaringan, statusJaringan: l.statusJaringan,
+            materialTiang: l.materialTiang,
+            tinggiTiang: l.tinggiTiang,
+            kondukturUkuran: l.kondukturUkuran,
+            kondukturUkuranTr: l.kondukturUkuranTr,
+            kabelTipe: l.kabelTipe,
+            offsetSide: l.offsetSide,
+            gardus: l.gardus,
+            boxApps: l.boxApps,
+            schoors: l.schoors,
+            konstruksiOverrides: l.konstruksiOverrides,
+            sisipPoles: l.sisipPoles,
+            underbuildHost: l.underbuildHost,
+            upratingSpans: l.upratingSpans,
+            branchTapSpecs: buildBranchTapSpecsForLayer(l.id, allPdfLayers, pdfJunctions),
+            garduTiang2: l.garduTiang2,
+          };
+        }),
+      ];
+
+      await exportToPdf({
+        projectTitle, layers,
+        poles, poleData, effectiveSchoors, gardus,
+        jenisJaringan, statusJaringan, totalLengthM,
+        tinggiTiang, materialTiang, jarakGawang, kondukturUkuran,
+        activeBranchCount: activeBranchIdxs.size,
+        savedLayerStats,
+        connections,
+        junctions: pdfJunctions,
+        projectId,
+        schematicState: schematicStateRef.current || undefined,
+        roads: fetchedOsmRoads,
+        mapNotes: showMapNotes ? mapNotes : [],
+        mapAnnotations: showMapAnnotations ? mapAnnotations : [],
+        standaloneBoxApps,
+        rabSummary,
+      });
+    } catch (err) {
+      console.error("[exportPdf] error:", err);
+      alert("Gagal membuat PDF: " + (err instanceof Error ? err.message : String(err)));
+    } finally {
+      setIsPdfLoading(false);
+    }
+  };
+
   const loadLayerForEdit = (layer: NetworkLayer) => {
     if (poles.length > 0) {
       if (!window.confirm("Jaringan draft aktif akan disimpan dulu. Lanjutkan?")) return;
@@ -4562,6 +4738,27 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
           </div>
         )}
 
+        {(editMode === "gardu" || editMode === "schoor" || editMode === "konstruksi" || editMode === "delete") && !connectMode && (
+          <div className="absolute top-20 left-1/2 -translate-x-1/2 z-[1001] bg-slate-900 text-white pl-4 pr-2 py-1.5 rounded-full shadow-lg border border-slate-600 font-bold text-xs flex items-center gap-2.5 max-w-[94vw]">
+            <span>
+              {editMode === "gardu"
+                ? `🏗️ Mode Pasang Gardu (${paletteGarduJenis}) — Klik tiang di peta`
+                : editMode === "schoor"
+                ? `⚓ Mode Pasang Schoor (${paletteSchoorJenis}) — Klik tiang di peta`
+                : editMode === "konstruksi"
+                ? "⚙️ Mode Edit Konstruksi — Klik tiang untuk ubah kode konstruksi"
+                : "🗑️ Mode Hapus Tiang — Klik tiang di peta untuk menghapus"}
+            </span>
+            <button
+              type="button"
+              onClick={() => setEditMode(null)}
+              className="px-2.5 py-0.5 rounded-full bg-white text-slate-900 hover:bg-slate-100 text-[11px] font-extrabold cursor-pointer"
+            >
+              Selesai
+            </button>
+          </div>
+        )}
+
         {(editMode === "box-app" || editMode === "outlet-baru" || editMode === "rehab-inlet" || editMode === "rehab-phbtr") && !connectMode && (
           <div
             className={`absolute top-20 left-1/2 -translate-x-1/2 z-[1001] text-white pl-4 pr-2 py-1.5 rounded-full shadow-lg border font-bold text-xs flex items-center gap-2.5 ${
@@ -5581,8 +5778,8 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
           </div>
 
           {/* Project Title / Save Section */}
-          <div className="relative mt-4 pt-3 border-t border-white/10 flex items-center justify-between">
-            <div className="flex-1 min-w-0 pr-2">
+          <div className="relative mt-4 pt-3 border-t border-white/10 flex items-center justify-between gap-2">
+            <div className="flex-1 min-w-0">
               {projectId ? (
                 <>
                   <input
@@ -5597,377 +5794,382 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
                 </>
               ) : (
                 <>
-                  <h2 className="text-white font-bold text-sm truncate">Draft Project</h2>
+                  <div className="flex items-center gap-1.5">
+                    <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-400/30 text-[9px] font-extrabold uppercase">Draft</span>
+                    <h2 className="text-white font-bold text-sm truncate">Project Baru</h2>
+                  </div>
                   <p className="text-[10px] text-slate-400 mt-0.5">Belum disimpan ke database</p>
                 </>
               )}
             </div>
-            {projectId && (
+            {projectId ? (
               <button
                 onClick={handleSaveProject}
                 disabled={isSaving}
-                className="px-4 py-2 bg-gradient-to-r from-blue-500 to-indigo-600 hover:from-blue-400 hover:to-indigo-500 text-white rounded-lg text-xs font-bold shadow transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
+                className="px-3.5 py-2 bg-gradient-to-r from-blue-500 to-indigo-600 hover:from-blue-400 hover:to-indigo-500 text-white rounded-lg text-xs font-bold shadow transition-all active:scale-95 disabled:opacity-50 cursor-pointer flex-shrink-0"
               >
                 {isSaving ? "Menyimpan..." : "💾 Simpan"}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  const defaultName =
+                    resolvedProjectTitle && resolvedProjectTitle !== `${statusJaringan} ${jenisJaringan}`
+                      ? resolvedProjectTitle
+                      : "";
+                  setDraftSaveName(defaultName);
+                  setSaveDraftModalOpen(true);
+                }}
+                className="px-3 py-2 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white rounded-lg text-xs font-bold shadow transition-all active:scale-95 cursor-pointer flex-shrink-0"
+                title="Simpan draft gambar ini ke database sebagai project permanen"
+              >
+                💾 Simpan Project
               </button>
             )}
           </div>
         </div>
 
-        <div className="p-5 flex flex-col gap-4">
+        {/* Sticky Quick Export Bar & Tab Navigation */}
+        <div className="bg-white border-b border-slate-200 px-4 pt-3 pb-2.5 flex-shrink-0 space-y-2.5 shadow-xs z-10">
+          {/* Quick Export Actions */}
+          <div className="grid grid-cols-3 gap-1.5">
+            <button
+              type="button"
+              onClick={() => setRekapOpen(true)}
+              disabled={poles.length === 0 && savedLayers.length === 0}
+              className={`py-2 px-2 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all ${
+                poles.length > 0 || savedLayers.length > 0
+                  ? "bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 cursor-pointer"
+                  : "bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed"
+              }`}
+              title="Lihat rekap tiang & konstruksi"
+            >
+              <span>📋</span>
+              <span>Rekap</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleExportMapPdf}
+              disabled={isPdfLoading || (poles.length === 0 && savedLayers.length === 0)}
+              className={`py-2 px-2 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all ${
+                poles.length > 0 || savedLayers.length > 0
+                  ? isPdfLoading
+                    ? "bg-slate-100 text-slate-400 border border-slate-200 cursor-wait"
+                    : "bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 cursor-pointer"
+                  : "bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed"
+              }`}
+              title="Export gambar skematik A4 PDF (Kop PLN)"
+            >
+              <span>{isPdfLoading ? "⏳" : "📄"}</span>
+              <span>{isPdfLoading ? "PDF..." : "PDF"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setRabModalOpen(true)}
+              disabled={poles.length === 0 && savedLayers.length === 0 && mapNotes.length === 0 && standaloneBoxApps.length === 0}
+              className={`py-2 px-2 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all ${
+                poles.length > 0 || savedLayers.length > 0 || mapNotes.length > 0 || standaloneBoxApps.length > 0
+                  ? "bg-teal-600 hover:bg-teal-700 text-white shadow-xs cursor-pointer"
+                  : "bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed"
+              }`}
+              title="Export RAB ke template Excel KHS 2026"
+            >
+              <span>📊</span>
+              <span>Excel RAB</span>
+            </button>
+          </div>
 
-        <ComponentPalette
-          poles={poles} editMode={editMode} isKabelTanah={isKabelTanah}
-          paletteGarduJenis={paletteGarduJenis} paletteGarduTrafo={paletteGarduTrafo}
-          setPaletteGarduTrafo={setPaletteGarduTrafo}
-          paletteGarduStatus={paletteGarduStatus} setPaletteGarduStatus={setPaletteGarduStatus}
-          paletteGarduNama={paletteGarduNama} setPaletteGarduNama={setPaletteGarduNama}
-          paletteGarduOrientasi={paletteGarduOrientasi}
-          setPaletteGarduOrientasi={setPaletteGarduOrientasi} trafoOptions={trafoOptions}
-          paletteSchoorJenis={paletteSchoorJenis}
-          savedLayers={savedLayers} connections={connections} connectMode={connectMode}
-          connectFirst={connectFirst} setConnections={setConnections}
-          setConnectMode={setConnectMode} setConnectFirst={setConnectFirst}
-          activatePalette={activatePalette} toggleEditMode={toggleEditMode}
-          highlightedLayerIds={highlightedLayerIds}
-        />
+          {/* 3-Tab Workflow Switcher */}
+          <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-100 border border-slate-200/80">
+            <button
+              type="button"
+              onClick={() => setSidebarTab("draw")}
+              className={`py-1.5 px-2 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition cursor-pointer ${
+                sidebarTab === "draw"
+                  ? "bg-white text-blue-700 shadow-xs ring-1 ring-slate-200"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <span>⚡</span>
+              <span>Gambar</span>
+              {savedLayers.length > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-blue-100 text-blue-700 text-[9px] font-extrabold">
+                  {savedLayers.length}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setSidebarTab("edit")}
+              className={`py-1.5 px-2 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition cursor-pointer relative ${
+                sidebarTab === "edit"
+                  ? "bg-white text-indigo-700 shadow-xs ring-1 ring-slate-200"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <span>🧩</span>
+              <span>Edit &amp; Aset</span>
+              {(editMode !== null || connectMode) && (
+                <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setSidebarTab("rab")}
+              className={`py-1.5 px-2 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition cursor-pointer ${
+                sidebarTab === "rab"
+                  ? "bg-white text-emerald-700 shadow-xs ring-1 ring-slate-200"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <span>💰</span>
+              <span>RAB</span>
+              {rabSummary.items.length > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-emerald-100 text-emerald-700 text-[9px] font-extrabold">
+                  {rabSummary.items.length}
+                </span>
+              )}
+            </button>
+          </div>
 
-        {junctions.length > 0 && (
-          <div className="rounded-2xl overflow-hidden shadow-sm border border-violet-200">
-            <div className="bg-gradient-to-r from-violet-600 to-purple-700 px-4 py-2.5 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="text-white text-base">⑂</span>
-                <div>
-                  <p className="text-white font-bold text-xs">{junctions.length} Junction Aktif</p>
-                  <p className="text-violet-200 text-[10px]">Tiang tergabung secara topologis</p>
-                </div>
-              </div>
+          {/* Active Mode Indicator inside Sidebar */}
+          {(mode !== null || editMode !== null || connectMode || annotTool !== null) && (
+            <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px]">
+              <span className="font-bold text-amber-900 truncate">
+                {mode === "start"
+                  ? "📍 Pilih Titik Awal di peta"
+                  : mode === "end"
+                  ? "🏁 Pilih Titik Akhir di peta"
+                  : connectMode
+                  ? "🔗 Mode Sambungkan Jaringan"
+                  : annotTool
+                  ? `✏️ Gambar ${ANNOT_TOOL_LABELS[annotTool]}`
+                  : editMode === "gardu"
+                  ? `🏗️ Pasang Gardu (${paletteGarduJenis})`
+                  : editMode === "schoor"
+                  ? `⚓ Pasang Schoor (${paletteSchoorJenis})`
+                  : editMode === "konstruksi"
+                  ? "⚙️ Edit Konstruksi Tiang"
+                  : editMode === "insert"
+                  ? "➕ Mode Sisip Tiang"
+                  : editMode === "delete"
+                  ? "🗑️ Mode Hapus Tiang"
+                  : editMode === "box-app"
+                  ? "📦 Mode Box APP"
+                  : editMode === "note"
+                  ? "📝 Mode Catatan Peta"
+                  : editMode === "underbuild"
+                  ? "🔌 Pilih Rentang Underbuild"
+                  : editMode === "uprating"
+                  ? "⬆ Mode Uprating Jaringan"
+                  : "⚡ Pekerjaan Khusus RAB aktif"}
+              </span>
               <button
-                onClick={() => setJunctions([])}
-                className="w-6 h-6 rounded-full bg-white/20 hover:bg-red-400/60 text-white text-[10px] font-bold flex items-center justify-center transition-colors"
-                title="Hapus semua junction"
-              >✕</button>
-            </div>
-          </div>
-        )}
-
-        {!isKabelTanah && (
-          <AutoSchoorCard
-            autoSchoor={autoSchoor} setAutoSchoor={setAutoSchoor}
-            autoSchoorThreshold={autoSchoorThreshold} setAutoSchoorThreshold={setAutoSchoorThreshold}
-            autoSchoorCount={autoSchoorCount} polesLength={poles.length}
-          />
-        )}
-
-        <NoteSidebarCard
-          notes={mapNotes}
-          isNoteMode={editMode === "note"}
-          isOutletBaruMode={editMode === "outlet-baru"}
-          isRehabInletMode={editMode === "rehab-inlet"}
-          isRehabPhbtrMode={editMode === "rehab-phbtr"}
-          showNotes={showMapNotes}
-          onToggleNoteMode={() => toggleEditMode("note")}
-          onToggleOutletBaruMode={() => toggleEditMode("outlet-baru")}
-          onToggleRehabInletMode={() => toggleEditMode("rehab-inlet")}
-          onToggleRehabPhbtrMode={() => toggleEditMode("rehab-phbtr")}
-          onToggleShowNotes={() => setShowMapNotes(v => !v)}
-          onFocusNote={handleFocusNote}
-          onEditNote={(note) => openEditNote(note.id)}
-          onDeleteNote={handleDeleteNote}
-        />
-
-        <div className="flex gap-2">
-          <button
-            onClick={() => setRekapOpen(true)}
-            disabled={poles.length === 0 && savedLayers.length === 0}
-            className={`flex-1 py-3 px-3 rounded-2xl font-bold text-sm flex items-center justify-center gap-2 transition-all
-              ${poles.length > 0 || savedLayers.length > 0
-                ? "text-white bg-gradient-to-r from-sky-500 via-blue-500 to-indigo-600 shadow-lg shadow-blue-500/25 hover:shadow-blue-500/40 hover:shadow-xl hover:-translate-y-0.5 active:translate-y-0 active:shadow-md"
-                : "text-slate-400 bg-slate-100 border border-slate-200 cursor-not-allowed"
-              }`}
-          >
-            <svg className="w-4 h-4 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
-            </svg>
-            Rekap
-          </button>
-          <button
-            onClick={async () => {
-              if (poles.length === 0 && savedLayers.length === 0) return;
-              setIsPdfLoading(true);
-              try {
-                const projectTitle = resolvedProjectTitle;
-
-                const { effSavedLayers: pdfSavedLayers, effJunctions: pdfJunctions } = resolveSnapshotLayersAndJunctions();
-                const allPdfLayers = [
-                  ...(poles.length > 0 ? [{
-                    id: activeTargetLayerId,
-                    label: saveName.trim() || "Draft Aktif",
-                    poles,
-                    line,
-                    jenisJaringan,
-                    statusJaringan,
-                    materialTiang,
-                    tinggiTiang,
-                    kondukturUkuran,
-                    kondukturUkuranTr: isDualSutmSkutr(jenisJaringan) ? kondukturUkuranTr : undefined,
-                    kabelTipe,
-                    offsetSide,
-                    gardus,
-                    boxApps,
-                    schoors: effectiveSchoors,
-                    poleData,
-                    konstruksiOverrides,
-                    sisipPoles,
-                  }] : []),
-                  ...pdfSavedLayers,
-                ];
-                const { resolvedJunctions: pdfResolvedJunctions } = resolveJunctionSets(allPdfLayers, pdfJunctions);
-                const pdfDraftJtmSets = layerHasJtm(jenisJaringan)
-                  ? filterJtmJunctionSets(activeTargetLayerId, pdfResolvedJunctions, allPdfLayers)
-                  : getLayerJunctionSets(activeTargetLayerId, pdfResolvedJunctions, allPdfLayers);
-
-                // Build LayerDrawData for each layer (active draft + saved)
-                const layers = [
-                  ...(poles.length > 0 ? [{
-                    id: activeTargetLayerId, label: saveName.trim() || "Draft Aktif",
-                    poles, line,
-                    poleTypes: computePoleTypes(poles, jenisJaringan, konstruksiOverrides, pdfDraftJtmSets.branchIdxs, pdfDraftJtmSets.hostIdxs),
-                    jenisJaringan, statusJaringan,
-                    materialTiang,
-                    tinggiTiang,
-                    kondukturUkuran,
-                    kondukturUkuranTr: isDualSutmSkutr(jenisJaringan) ? kondukturUkuranTr : undefined,
-                    kabelTipe,
-                    offsetSide,
-                    gardus,
-                    boxApps,
-                    schoors: effectiveSchoors,
-                    poleData,
-                    konstruksiOverrides,
-                    sisipPoles,
-                    branchTapSpecs: buildBranchTapSpecsForLayer(activeTargetLayerId, allPdfLayers, pdfJunctions),
-                  }] : []),
-                  ...pdfSavedLayers.map(l => {
-                    const { branchIdxs, hostIdxs } = layerHasJtm(l.jenisJaringan)
-                      ? filterJtmJunctionSets(l.id, pdfResolvedJunctions, allPdfLayers)
-                      : getLayerJunctionSets(l.id, pdfResolvedJunctions, allPdfLayers);
-                    return {
-                      id: l.id, label: l.label,
-                      poles: l.poles, line: l.line,
-                      poleTypes: computePoleTypes(l.poles, l.jenisJaringan, l.konstruksiOverrides ?? {}, branchIdxs, hostIdxs),
-                      jenisJaringan: l.jenisJaringan, statusJaringan: l.statusJaringan,
-                      materialTiang: l.materialTiang,
-                      tinggiTiang: l.tinggiTiang,
-                      kondukturUkuran: l.kondukturUkuran,
-                      kondukturUkuranTr: l.kondukturUkuranTr,
-                      kabelTipe: l.kabelTipe,
-                      offsetSide: l.offsetSide,
-                      gardus: l.gardus,
-                      boxApps: l.boxApps,
-                      schoors: l.schoors,
-                      konstruksiOverrides: l.konstruksiOverrides,
-                      sisipPoles: l.sisipPoles,
-                      underbuildHost: l.underbuildHost,
-                      upratingSpans: l.upratingSpans,
-                      branchTapSpecs: buildBranchTapSpecsForLayer(l.id, allPdfLayers, pdfJunctions),
-                      garduTiang2: l.garduTiang2,
-                    };
-                  }),
-                ];
-
-                await exportToPdf({
-                  projectTitle, layers,
-                  poles, poleData, effectiveSchoors, gardus,
-                  jenisJaringan, statusJaringan, totalLengthM,
-                  tinggiTiang, materialTiang, jarakGawang, kondukturUkuran,
-                  activeBranchCount: activeBranchIdxs.size,
-                  savedLayerStats,
-                  connections,
-                  junctions: pdfJunctions,
-                  projectId,
-                  schematicState: schematicStateRef.current || undefined,
-                  roads: fetchedOsmRoads,
-                  mapNotes: showMapNotes ? mapNotes : [],
-                  mapAnnotations: showMapAnnotations ? mapAnnotations : [],
-                  standaloneBoxApps,
-                  rabSummary,
-                });
-              } catch (err) {
-                console.error("[exportPdf] error:", err);
-                alert("Gagal membuat PDF: " + (err instanceof Error ? err.message : String(err)));
-              } finally {
-                setIsPdfLoading(false);
-              }
-            }}
-            disabled={isPdfLoading || (poles.length === 0 && savedLayers.length === 0)}
-            className={`flex-1 py-3 px-3 rounded-2xl font-bold text-sm flex items-center justify-center gap-2 transition-all
-              ${poles.length > 0 || savedLayers.length > 0
-                ? isPdfLoading
-                  ? "text-slate-400 bg-slate-100 border border-slate-200 cursor-wait"
-                  : "text-white bg-gradient-to-r from-emerald-500 to-green-600 shadow-lg shadow-emerald-500/25 hover:shadow-emerald-500/40 hover:shadow-xl hover:-translate-y-0.5 active:translate-y-0 active:shadow-md"
-                : "text-slate-400 bg-slate-100 border border-slate-200 cursor-not-allowed"
-              }`}
-          >
-            {isPdfLoading ? (
-              <svg className="w-4 h-4 animate-spin flex-shrink-0" fill="none" viewBox="0 0 24 24">
-                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"/>
-                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"/>
-              </svg>
-            ) : (
-              <svg className="w-4 h-4 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-              </svg>
-            )}
-            {isPdfLoading ? "..." : "PDF"}
-          </button>
-        </div>
-
-        {/* Tombol Aksi RAB Excel UP3 Kupang */}
-        <button
-          onClick={() => setRabModalOpen(true)}
-          disabled={poles.length === 0 && savedLayers.length === 0 && mapNotes.length === 0 && standaloneBoxApps.length === 0}
-          className={`w-full py-3 px-3 rounded-2xl font-bold text-sm flex items-center justify-center gap-2 transition-all shadow-md
-            ${poles.length > 0 || savedLayers.length > 0 || mapNotes.length > 0 || standaloneBoxApps.length > 0
-              ? "text-white bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 shadow-emerald-600/30 hover:shadow-emerald-600/50 hover:shadow-xl hover:-translate-y-0.5 active:translate-y-0 border border-emerald-400/20"
-              : "text-slate-400 bg-slate-100 border border-slate-200 cursor-not-allowed"
-            }`}
-        >
-          <span className="text-base">📊</span>
-          Ekspor RAB Excel (KHS 2026)
-        </button>
-
-        {/* Panel Ringkasan RAB Real-Time (Estimasi Biaya) */}
-        <RabSummaryPanel
-          rabSummary={rabSummary}
-          onOpenExportModal={() => setRabModalOpen(true)}
-        />
-
-        <NetworkSettings
-          jenisJaringan={jenisJaringan} setJenisJaringan={handleJenisJaringanChange}
-          statusJaringan={statusJaringan} setStatusJaringan={setStatusJaringan}
-          isUpratingMode={editMode === "uprating"}
-          jarakGawang={jarakGawang} setJarakGawang={setJarakGawang}
-          tinggiTiang={tinggiTiang} setTinggiTiang={setTinggiTiang}
-          materialTiang={materialTiang} setMaterialTiang={setMaterialTiang}
-          kekuatanTiang={kekuatanTiang} setKekuatanTiang={setKekuatanTiang}
-          posisiTiang={posisiTiang} setPosisiTiang={setPosisiTiang}
-          konduktorJenis={konduktorJenis} setKonduktorJenis={setKonduktorJenis}
-          rabCategory={rabCategory} setRabCategory={setRabCategory}
-          offsetSide={offsetSide} setOffsetSide={setOffsetSide}
-          isKabelTanah={isKabelTanah}
-          kondukturUkuran={kondukturUkuran} setKondukturUkuran={setKondukturUkuran}
-          kondukturUkuranTr={kondukturUkuranTr} setKondukturUkuranTr={setKondukturUkuranTr}
-          kabelTipe={kabelTipe} setKabelTipe={setKabelTipe}
-          isUnderbuildMode={isUnderbuildMode}
-          onStatusSelectionChange={handleStatusSelectionChange}
-          isUnderbuildPickerActive={editMode === "underbuild"}
-          onStartUnderbuildPicker={() => activateUnderbuildMode(savedLayers)}
-        />
-
-        <TentikanTitikCard
-          mode={mode}
-          hasStartPos={Boolean(startPos)}
-          startCoord={startPos}
-          hasEndPos={Boolean(endPos)}
-          endCoord={endPos}
-          snapStart={snapStart}
-          snapEnd={snapEnd}
-          isUnderbuildSelected={isUnderbuildMode}
-          onPickUnderbuildSpan={() => activateUnderbuildMode(savedLayers)}
-          onSetStart={() => { setMode("start"); setEditMode(null); }}
-          onSetEnd={() => {
-            if (!startPos) {
-              alert("Wajib tentukan Titik Awal (Start) terlebih dahulu!");
-              setMode("start");
-              setEditMode(null);
-              return;
-            }
-            setMode("end");
-            setEditMode(null);
-          }}
-          onClearStart={() => {
-            setStartPos(null);
-            setSnapStart(null);
-            if (mode === "end") setMode(null);
-          }}
-          onClearEnd={() => {
-            setEndPos(null);
-            setSnapEnd(null);
-          }}
-        />
-
-        <LayerManager
-          savedLayers={savedLayers} junctions={junctions} poles={poles}
-          jenisJaringan={jenisJaringan} statusJaringan={statusJaringan}
-          activeEditLayerId={activeEditLayerId}
-          saveName={saveName} setSaveName={setSaveName}
-          groupNames={groupNames}
-          onLoadLayer={loadLayerForEdit}
-          onDeleteLayer={handleDeleteLayer}
-          onDeleteGroup={handleDeleteGroup}
-          onSave={() => saveCurrentAsLayer()}
-          onRenameLayer={handleRenameLayer}
-          onRenameGroup={handleRenameGroup}
-          onMergeGroup={handleMergeGroup}
-          highlightedLayerIds={highlightedLayerIds}
-          onSetHighlightedLayerIds={setHighlightedLayerIds}
-          onEditUnderbuild={handleOpenEditUnderbuild}
-          onBulkChangeMaterial={handleBulkChangeMaterial}
-        />
-
-        {/* ─── Undo / Redo ─────────────────────────────────────────────────── */}
-        <div className="border-2 border-gray-200 rounded-xl bg-gray-50 overflow-hidden">
-          <div className="flex gap-1.5 px-3 pt-3 pb-2">
-            <button onClick={handleUndo} disabled={history.length === 0} title="Undo (Ctrl+Z)"
-              className={`flex-1 py-1.5 text-xs rounded-lg font-bold border transition-all flex items-center justify-center gap-1 ${history.length > 0 ? "bg-white border-gray-300 text-gray-700 hover:bg-gray-100" : "bg-gray-100 border-gray-200 text-gray-300 cursor-not-allowed"}`}>
-              ↩ Undo {history.length > 0 && <span className="bg-gray-200 text-gray-600 px-1.5 py-0.5 rounded-full text-[9px] font-bold">{history.length}</span>}
-            </button>
-            <button onClick={handleRedo} disabled={redoStack.length === 0} title="Redo (Ctrl+Y)"
-              className={`flex-1 py-1.5 text-xs rounded-lg font-bold border transition-all flex items-center justify-center gap-1 ${redoStack.length > 0 ? "bg-white border-amber-300 text-amber-700 hover:bg-amber-50" : "bg-gray-100 border-gray-200 text-gray-300 cursor-not-allowed"}`}>
-              ↪ Redo {redoStack.length > 0 && <span className="bg-amber-200 text-amber-700 px-1.5 py-0.5 rounded-full text-[9px] font-bold">{redoStack.length}</span>}
-            </button>
-            <button onClick={() => setUndoLogOpen(v => !v)} disabled={history.length === 0 && redoStack.length === 0}
-              className={`px-2.5 text-xs rounded-lg border transition-all ${history.length > 0 || redoStack.length > 0 ? "bg-white border-gray-300 text-gray-500 hover:bg-gray-100" : "bg-gray-100 border-gray-200 text-gray-300 cursor-not-allowed"}`}
-              title="Riwayat aksi">☰</button>
-          </div>
-          {undoLogOpen && (
-            <div className="border-t border-gray-200 px-3 pb-3">
-              <p className="text-[9px] text-gray-400 uppercase font-bold tracking-wider mt-2 mb-1">Riwayat — klik untuk lompat</p>
-              <div className="max-h-40 overflow-y-auto flex flex-col gap-0.5">
-                {[...redoStack].reverse().map((h, i) => (
-                  <div key={`r${i}`} className="text-[10px] px-2 py-0.5 text-amber-400 italic flex items-center gap-1 opacity-70">
-                    <span className="text-[9px]">⟳</span><span>{h.description}</span>
-                  </div>
-                ))}
-                <div className="flex items-center gap-1 py-0.5">
-                  <div className="flex-1 border-t border-blue-300" />
-                  <span className="text-[9px] text-blue-500 font-bold">sekarang</span>
-                  <div className="flex-1 border-t border-blue-300" />
-                </div>
-                {[...history].reverse().map((h, ri) => {
-                  const oi = history.length - 1 - ri;
-                  return (
-                    <button key={`h${oi}`} onClick={() => handleJumpTo(oi)}
-                      className={`text-[10px] px-2 py-0.5 rounded flex items-center gap-1 w-full text-left transition-colors ${ri === 0 ? "bg-blue-100 text-blue-700 font-semibold hover:bg-blue-200" : "text-gray-400 hover:bg-gray-100 hover:text-gray-600"}`}>
-                      {ri === 0 && <span className="text-[9px]">▶</span>}
-                      <span className={ri === 0 ? "" : "ml-3"}>{h.description}</span>
-                    </button>
-                  );
-                })}
-              </div>
+                type="button"
+                onClick={() => {
+                  setMode(null);
+                  setEditMode(null);
+                  setConnectMode(false);
+                  setConnectFirst(null);
+                  setUnderbuildStartPole(null);
+                  setUpratingStartPole(null);
+                  setAnnotTool(null);
+                  setAnnotDraft([]);
+                }}
+                className="px-2 py-0.5 rounded bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-extrabold cursor-pointer flex-shrink-0"
+              >
+                Selesai
+              </button>
             </div>
           )}
         </div>
 
-        <ExecCard
-          routingMode={routingMode} setRoutingMode={setRoutingMode}
-          isLoading={isLoading}
-          hasStartPos={Boolean(startPos)}
-          hasEndPos={Boolean(endPos)}
-          onGenerate={handleGenerate} onClear={handleClear}
-        />
-        </div>{/* end p-5 inner */}
+        <div className="p-4 flex flex-col gap-4 flex-1">
+
+        {sidebarTab === "draw" && (
+          <>
+            <NetworkSettings
+              jenisJaringan={jenisJaringan} setJenisJaringan={handleJenisJaringanChange}
+              statusJaringan={statusJaringan} setStatusJaringan={setStatusJaringan}
+              isUpratingMode={editMode === "uprating"}
+              jarakGawang={jarakGawang} setJarakGawang={setJarakGawang}
+              tinggiTiang={tinggiTiang} setTinggiTiang={setTinggiTiang}
+              materialTiang={materialTiang} setMaterialTiang={setMaterialTiang}
+              kekuatanTiang={kekuatanTiang} setKekuatanTiang={setKekuatanTiang}
+              posisiTiang={posisiTiang} setPosisiTiang={setPosisiTiang}
+              konduktorJenis={konduktorJenis} setKonduktorJenis={setKonduktorJenis}
+              rabCategory={rabCategory} setRabCategory={setRabCategory}
+              offsetSide={offsetSide} setOffsetSide={setOffsetSide}
+              isKabelTanah={isKabelTanah}
+              kondukturUkuran={kondukturUkuran} setKondukturUkuran={setKondukturUkuran}
+              kondukturUkuranTr={kondukturUkuranTr} setKondukturUkuranTr={setKondukturUkuranTr}
+              kabelTipe={kabelTipe} setKabelTipe={setKabelTipe}
+              isUnderbuildMode={isUnderbuildMode}
+              onStatusSelectionChange={handleStatusSelectionChange}
+              isUnderbuildPickerActive={editMode === "underbuild"}
+              onStartUnderbuildPicker={() => activateUnderbuildMode(savedLayers)}
+            />
+
+            <TentikanTitikCard
+              mode={mode}
+              hasStartPos={Boolean(startPos)}
+              startCoord={startPos}
+              hasEndPos={Boolean(endPos)}
+              endCoord={endPos}
+              snapStart={snapStart}
+              snapEnd={snapEnd}
+              isUnderbuildSelected={isUnderbuildMode}
+              onPickUnderbuildSpan={() => activateUnderbuildMode(savedLayers)}
+              onSetStart={() => { setMode("start"); setEditMode(null); }}
+              onSetEnd={() => {
+                if (!startPos) {
+                  alert("Wajib tentukan Titik Awal (Start) terlebih dahulu!");
+                  setMode("start");
+                  setEditMode(null);
+                  return;
+                }
+                setMode("end");
+                setEditMode(null);
+              }}
+              onClearStart={() => {
+                setStartPos(null);
+                setSnapStart(null);
+                if (mode === "end") setMode(null);
+              }}
+              onClearEnd={() => {
+                setEndPos(null);
+                setSnapEnd(null);
+              }}
+            />
+
+            <ExecCard
+              routingMode={routingMode} setRoutingMode={setRoutingMode}
+              isLoading={isLoading}
+              hasStartPos={Boolean(startPos)}
+              hasEndPos={Boolean(endPos)}
+              onGenerate={handleGenerate} onClear={handleClear}
+            />
+
+            {junctions.length > 0 && (
+              <div className="rounded-2xl overflow-hidden shadow-sm border border-violet-200">
+                <div className="bg-gradient-to-r from-violet-600 to-purple-700 px-4 py-2.5 flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <span className="text-white text-base">⑂</span>
+                    <div>
+                      <p className="text-white font-bold text-xs">{junctions.length} Junction Aktif</p>
+                      <p className="text-violet-200 text-[10px]">Tiang tergabung secara topologis</p>
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => setJunctions([])}
+                    className="w-6 h-6 rounded-full bg-white/20 hover:bg-red-400/60 text-white text-[10px] font-bold flex items-center justify-center transition-colors cursor-pointer"
+                    title="Hapus semua junction"
+                  >✕</button>
+                </div>
+              </div>
+            )}
+
+            <LayerManager
+              savedLayers={savedLayers} junctions={junctions} poles={poles}
+              jenisJaringan={jenisJaringan} statusJaringan={statusJaringan}
+              activeEditLayerId={activeEditLayerId}
+              saveName={saveName} setSaveName={setSaveName}
+              groupNames={groupNames}
+              onLoadLayer={loadLayerForEdit}
+              onDeleteLayer={handleDeleteLayer}
+              onDeleteGroup={handleDeleteGroup}
+              onSave={() => saveCurrentAsLayer()}
+              onRenameLayer={handleRenameLayer}
+              onRenameGroup={handleRenameGroup}
+              onMergeGroup={handleMergeGroup}
+              highlightedLayerIds={highlightedLayerIds}
+              onSetHighlightedLayerIds={setHighlightedLayerIds}
+              onEditUnderbuild={handleOpenEditUnderbuild}
+              onBulkChangeMaterial={handleBulkChangeMaterial}
+            />
+          </>
+        )}
+
+        {sidebarTab === "edit" && (
+          <>
+            <ComponentPalette
+              poles={poles} editMode={editMode} isKabelTanah={isKabelTanah}
+              paletteGarduJenis={paletteGarduJenis} paletteGarduTrafo={paletteGarduTrafo}
+              setPaletteGarduTrafo={setPaletteGarduTrafo}
+              paletteGarduStatus={paletteGarduStatus} setPaletteGarduStatus={setPaletteGarduStatus}
+              paletteGarduNama={paletteGarduNama} setPaletteGarduNama={setPaletteGarduNama}
+              paletteGarduOrientasi={paletteGarduOrientasi}
+              setPaletteGarduOrientasi={setPaletteGarduOrientasi} trafoOptions={trafoOptions}
+              paletteSchoorJenis={paletteSchoorJenis}
+              savedLayers={savedLayers} connections={connections} connectMode={connectMode}
+              connectFirst={connectFirst} setConnections={setConnections}
+              setConnectMode={setConnectMode} setConnectFirst={setConnectFirst}
+              activatePalette={activatePalette} toggleEditMode={toggleEditMode}
+              highlightedLayerIds={highlightedLayerIds}
+            />
+
+            {!isKabelTanah && (
+              <AutoSchoorCard
+                autoSchoor={autoSchoor} setAutoSchoor={setAutoSchoor}
+                autoSchoorThreshold={autoSchoorThreshold} setAutoSchoorThreshold={setAutoSchoorThreshold}
+                autoSchoorCount={autoSchoorCount} polesLength={poles.length}
+              />
+            )}
+
+            <NoteSidebarCard
+              notes={mapNotes}
+              isNoteMode={editMode === "note"}
+              showNotes={showMapNotes}
+              showSpecialWorkButtons={false}
+              onToggleNoteMode={() => toggleEditMode("note")}
+              onToggleShowNotes={() => setShowMapNotes(v => !v)}
+              onFocusNote={handleFocusNote}
+              onEditNote={(note) => openEditNote(note.id)}
+              onDeleteNote={handleDeleteNote}
+            />
+          </>
+        )}
+
+        {sidebarTab === "rab" && (
+          <>
+            <div className="rounded-2xl bg-gradient-to-br from-emerald-50 to-teal-50 border border-emerald-200 p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <p className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700">Estimasi Total RAB</p>
+                  <p className="text-lg font-black text-emerald-950">{formatRupiah(rabSummary.grandTotal)}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setRekapOpen(true)}
+                  disabled={poles.length === 0 && savedLayers.length === 0}
+                  className="px-3 py-1.5 rounded-xl text-xs font-bold bg-white hover:bg-sky-50 text-sky-700 border border-sky-200 shadow-xs transition cursor-pointer disabled:opacity-40"
+                >
+                  📋 Rekap Tiang
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRabModalOpen(true)}
+                disabled={poles.length === 0 && savedLayers.length === 0 && mapNotes.length === 0 && standaloneBoxApps.length === 0}
+                className={`w-full py-2.5 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-all shadow-sm ${
+                  poles.length > 0 || savedLayers.length > 0 || mapNotes.length > 0 || standaloneBoxApps.length > 0
+                    ? "text-white bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 cursor-pointer"
+                    : "text-slate-400 bg-slate-100 border border-slate-200 cursor-not-allowed"
+                }`}
+              >
+                <span>📊</span>
+                <span>Ekspor RAB Excel (KHS 2026)</span>
+              </button>
+            </div>
+
+            <RabSummaryPanel
+              rabSummary={rabSummary}
+              onOpenExportModal={() => setRabModalOpen(true)}
+            />
+          </>
+        )}
+        </div>{/* end p-4 inner */}
         </div>{/* end w-[420px] scroll */}
         </div>{/* end sidebar */}
       </div>{/* end sidebar wrapper */}
@@ -6286,6 +6488,81 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
           onConfirm={handleConfirmUnderbuild}
           onCancel={() => setUnderbuildModalReq(null)}
         />
+      )}
+      {saveDraftModalOpen && (
+        <div className="fixed inset-0 z-[2000] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden">
+            <div className="bg-gradient-to-r from-slate-900 to-blue-950 px-5 py-3.5 flex items-center justify-between">
+              <div>
+                <h3 className="text-white font-bold text-sm">💾 Simpan Draft ke Project</h3>
+                <p className="text-[11px] text-blue-200">Seluruh jaringan, titik, catatan &amp; skematik akan tersimpan ke database.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSaveDraftModalOpen(false)}
+                className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-bold flex items-center justify-center cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="p-5 space-y-3.5 text-xs">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Nama Project *</label>
+                <input
+                  type="text"
+                  autoFocus
+                  value={draftSaveName}
+                  onChange={(e) => setDraftSaveName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") void handleSaveDraftAsProject();
+                  }}
+                  placeholder="Mis. Perluasan JTR Jl. Timor Raya"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:border-blue-500 outline-none font-semibold text-slate-800"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Kategori Pekerjaan</label>
+                <select
+                  value={draftSaveCategory}
+                  onChange={(e) => setDraftSaveCategory(e.target.value as "" | "PBPD" | "KEHANDALAN" | "SUSUT_DROP")}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:border-blue-500 outline-none font-semibold text-slate-700 bg-white"
+                >
+                  <option value="">Otomatis dari Nama/Deskripsi</option>
+                  <option value="PBPD">PBPD (Pasang Baru &amp; Perubahan Daya)</option>
+                  <option value="KEHANDALAN">Kehandalan (Rehab Jaringan)</option>
+                  <option value="SUSUT_DROP">Susut &amp; Tegangan Drop (Perluasan/Sisip)</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Deskripsi (Opsional)</label>
+                <textarea
+                  rows={2}
+                  value={draftSaveDesc}
+                  onChange={(e) => setDraftSaveDesc(e.target.value)}
+                  placeholder="Catatan singkat lokasi atau pekerjaan..."
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:border-blue-500 outline-none text-slate-700 resize-none"
+                />
+              </div>
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setSaveDraftModalOpen(false)}
+                  className="px-4 py-2 rounded-xl border border-slate-300 text-slate-600 font-bold hover:bg-slate-50 cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  disabled={isSavingDraft || !draftSaveName.trim()}
+                  onClick={() => void handleSaveDraftAsProject()}
+                  className="px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white font-bold shadow-sm disabled:opacity-50 cursor-pointer"
+                >
+                  {isSavingDraft ? "Menyimpan..." : "💾 Simpan Sekarang"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

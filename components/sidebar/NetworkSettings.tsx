@@ -1,4 +1,5 @@
 "use client";
+import { useState } from "react";
 import {
   getValidTinggiTiang,
   getValidKekuatanTiang,
@@ -84,6 +85,7 @@ export default function NetworkSettings({
   isUnderbuildPickerActive = false,
   onStartUnderbuildPicker,
 }: Props) {
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const conductor = CONDUCTOR[jenisJaringan] ?? { tipe: "AAACS", ukuran: [70, 150, 240] };
   const isSutm = jenisJaringan.includes("SUTM");
   const isUnderbuildOverlayMode = isUnderbuildMode && !isKabelTanah;
@@ -92,6 +94,10 @@ export default function NetworkSettings({
     : isUpratingMode
     ? "UPRATING"
     : statusJaringan;
+  const offsetSummary = offsetSide > 0 ? "Kanan 4m" : offsetSide < 0 ? "Kiri 4m" : "As Tengah";
+  const advancedSummary = isKabelTanah
+    ? `RAB: ${rabCategory}`
+    : `${kekuatanTiang} daN · ${posisiTiang} · ${offsetSummary} · RAB: ${rabCategory}`;
 
   return (
     <div className="rounded-2xl overflow-hidden shadow-sm border border-slate-200/80">
@@ -160,21 +166,6 @@ export default function NetworkSettings({
               </select>
             </Field>
           </FieldRow>
-        </div>
-
-        {/* Kategori RAB (Kolom F/G/H) */}
-        <div>
-          <p className={labelCls}>Kategori RAB (Kolom Excel)</p>
-          <select
-            className={selectCls}
-            value={rabCategory}
-            onChange={e => setRabCategory?.(e.target.value as any)}
-          >
-            <option value="AUTO">✨ Auto (Sesuai Jenis Jaringan)</option>
-            <option value="JTM">JTM (Kolom F) – Tegangan Menengah</option>
-            <option value="GARDU">Gardu (Kolom G) – Distribusi</option>
-            <option value="JTR">JTR (Kolom H) – Tegangan Rendah</option>
-          </select>
         </div>
 
         {/* Tipe & Ukuran Konduktor */}
@@ -312,84 +303,44 @@ export default function NetworkSettings({
 
         {/* Tiang settings (overhead only, disembunyikan saat Underbuild overlay) */}
         {!isKabelTanah && !isUnderbuildOverlayMode && (
-          <>
-            <div className="border-t border-dashed border-slate-100 pt-3">
-              <p className={labelCls}>Material &amp; Ukuran Tiang</p>
-              <FieldRow>
-                <Field>
-                  <select
-                    id="network-settings-material-select"
-                    className={selectCls}
-                    value={materialTiang === "Besi" ? "Baja" : materialTiang}
-                    onChange={e => {
-                      const valid = handleTiangMaterialChange(e.target.value, tinggiTiang, kekuatanTiang);
-                      setMaterialTiang(valid.material);
-                      setTinggiTiang(valid.tinggi);
-                      setKekuatanTiang?.(valid.kekuatan);
-                    }}
-                  >
-                    <option value="Beton">Tiang Beton</option>
-                    <option value="Baja">Tiang Besi / Baja</option>
-                  </select>
-                </Field>
-                <Field>
-                  <select
-                    id="network-settings-tinggi-select"
-                    className={selectCls}
-                    value={tinggiTiang}
-                    onChange={e => {
-                      const newH = Number(e.target.value);
-                      const valid = handleTiangTinggiChange(newH, materialTiang, kekuatanTiang);
-                      setTinggiTiang(valid.tinggi);
-                      setKekuatanTiang?.(valid.kekuatan);
-                    }}
-                  >
-                    {getValidTinggiTiang(materialTiang).map(h => (
-                      <option key={h} value={h}>{h} meter</option>
-                    ))}
-                  </select>
-                </Field>
-              </FieldRow>
-            </div>
-
-            <div>
-              <p className={labelCls}>Kekuatan (daN) &amp; Posisi Tiang</p>
-              <FieldRow>
-                <Field>
-                  <select
-                    id="network-settings-kekuatan-select"
-                    className={selectCls}
-                    value={kekuatanTiang}
-                    onChange={e => setKekuatanTiang?.(Number(e.target.value))}
-                  >
-                    {getValidKekuatanTiang(materialTiang, tinggiTiang).map(dan => (
-                      <option key={dan} value={dan}>{dan} daN</option>
-                    ))}
-                  </select>
-                </Field>
-                <Field>
-                  <select
-                    className={selectCls}
-                    value={posisiTiang}
-                    onChange={e => setPosisiTiang?.(e.target.value as any)}
-                  >
-                    <option value="Tumpu">Posisi Tumpu</option>
-                    <option value="Topang-Sudut">Topang-Sudut (Belokan)</option>
-                    <option value="Ujung">Posisi Ujung (Dead-end)</option>
-                  </select>
-                </Field>
-              </FieldRow>
-            </div>
-
-            <div>
-              <p className={labelCls}>Posisi Garis Tiang Terhadap Jalan</p>
-              <select className={selectCls} value={offsetSide} onChange={e => setOffsetSide(Number(e.target.value))}>
-                <option value={4}>↗ Kanan Jalan (4 m)</option>
-                <option value={-4}>↖ Kiri Jalan (4 m)</option>
-                <option value={0}>↑ As Rute / Tengah</option>
-              </select>
-            </div>
-          </>
+          <div className="border-t border-dashed border-slate-100 pt-3">
+            <p className={labelCls}>Material &amp; Tinggi Tiang</p>
+            <FieldRow>
+              <Field>
+                <select
+                  id="network-settings-material-select"
+                  className={selectCls}
+                  value={materialTiang === "Besi" ? "Baja" : materialTiang}
+                  onChange={e => {
+                    const valid = handleTiangMaterialChange(e.target.value, tinggiTiang, kekuatanTiang);
+                    setMaterialTiang(valid.material);
+                    setTinggiTiang(valid.tinggi);
+                    setKekuatanTiang?.(valid.kekuatan);
+                  }}
+                >
+                  <option value="Beton">Tiang Beton</option>
+                  <option value="Baja">Tiang Besi / Baja</option>
+                </select>
+              </Field>
+              <Field>
+                <select
+                  id="network-settings-tinggi-select"
+                  className={selectCls}
+                  value={tinggiTiang}
+                  onChange={e => {
+                    const newH = Number(e.target.value);
+                    const valid = handleTiangTinggiChange(newH, materialTiang, kekuatanTiang);
+                    setTinggiTiang(valid.tinggi);
+                    setKekuatanTiang?.(valid.kekuatan);
+                  }}
+                >
+                  {getValidTinggiTiang(materialTiang).map(h => (
+                    <option key={h} value={h}>{h} meter</option>
+                  ))}
+                </select>
+              </Field>
+            </FieldRow>
+          </div>
         )}
 
         {isUnderbuildOverlayMode && (
@@ -417,6 +368,85 @@ export default function NetworkSettings({
                 max={isKabelTanah ? 3000 : 100}
               />
               <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-bold text-slate-400">m</span>
+            </div>
+          </div>
+        )}
+
+        {/* Pengaturan Lanjutan (collapsible agar menu utama tetap ringkas) */}
+        {!isUnderbuildOverlayMode && (
+          <div className="border-t border-dashed border-slate-100 pt-2.5">
+            <button
+              type="button"
+              onClick={() => setAdvancedOpen(v => !v)}
+              className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200/80 text-left transition cursor-pointer"
+            >
+              <div className="min-w-0">
+                <p className="text-[11px] font-bold text-slate-700">⚙️ Pengaturan Lanjutan</p>
+                {!advancedOpen && (
+                  <p className="text-[10px] text-slate-500 truncate mt-0.5">{advancedSummary}</p>
+                )}
+              </div>
+              <span className={`text-[10px] font-bold text-slate-400 transition-transform ${advancedOpen ? "rotate-180" : ""}`}>
+                ▾
+              </span>
+            </button>
+
+            <div className={advancedOpen ? "mt-2.5 flex flex-col gap-3" : "hidden"}>
+              {!isKabelTanah && (
+                <>
+                  <div>
+                    <p className={labelCls}>Kekuatan (daN) &amp; Posisi Tiang</p>
+                    <FieldRow>
+                      <Field>
+                        <select
+                          id="network-settings-kekuatan-select"
+                          className={selectCls}
+                          value={kekuatanTiang}
+                          onChange={e => setKekuatanTiang?.(Number(e.target.value))}
+                        >
+                          {getValidKekuatanTiang(materialTiang, tinggiTiang).map(dan => (
+                            <option key={dan} value={dan}>{dan} daN</option>
+                          ))}
+                        </select>
+                      </Field>
+                      <Field>
+                        <select
+                          className={selectCls}
+                          value={posisiTiang}
+                          onChange={e => setPosisiTiang?.(e.target.value as any)}
+                        >
+                          <option value="Tumpu">Posisi Tumpu</option>
+                          <option value="Topang-Sudut">Topang-Sudut (Belokan)</option>
+                          <option value="Ujung">Posisi Ujung (Dead-end)</option>
+                        </select>
+                      </Field>
+                    </FieldRow>
+                  </div>
+
+                  <div>
+                    <p className={labelCls}>Posisi Garis Tiang Terhadap Jalan</p>
+                    <select className={selectCls} value={offsetSide} onChange={e => setOffsetSide(Number(e.target.value))}>
+                      <option value={4}>↗ Kanan Jalan (4 m)</option>
+                      <option value={-4}>↖ Kiri Jalan (4 m)</option>
+                      <option value={0}>↑ As Rute / Tengah</option>
+                    </select>
+                  </div>
+                </>
+              )}
+
+              <div>
+                <p className={labelCls}>Kategori RAB (Kolom Excel)</p>
+                <select
+                  className={selectCls}
+                  value={rabCategory}
+                  onChange={e => setRabCategory?.(e.target.value as any)}
+                >
+                  <option value="AUTO">✨ Auto (Sesuai Jenis Jaringan)</option>
+                  <option value="JTM">JTM (Kolom F) – Tegangan Menengah</option>
+                  <option value="GARDU">Gardu (Kolom G) – Distribusi</option>
+                  <option value="JTR">JTR (Kolom H) – Tegangan Rendah</option>
+                </select>
+              </div>
             </div>
           </div>
         )}

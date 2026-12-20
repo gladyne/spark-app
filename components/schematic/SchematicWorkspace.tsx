@@ -521,6 +521,7 @@ export default function SchematicWorkspace({ onSwitchToMap, projectId }: Props) 
   const [isSurveyDataModalOpen, setIsSurveyDataModalOpen] = useState(false);
   const [isSurveyExportModalOpen, setIsSurveyExportModalOpen] = useState(false);
   const [isSyncModalOpen, setIsSyncModalOpen] = useState(false);
+  const [exampleMenuOpen, setExampleMenuOpen] = useState(false);
   const [mapSyncData, setMapSyncData] = useState<SparkMapSyncPayload | null>(null);
   const [syncToast, setSyncToast] = useState<string | null>(null);
   const [suggestedAutoMeta, setSuggestedAutoMeta] = useState<AutoSurveyMetadata>({});
@@ -1095,12 +1096,12 @@ export default function SchematicWorkspace({ onSwitchToMap, projectId }: Props) 
             </div>
           </div>
 
-          <div className="hidden 2xl:flex items-center gap-2 pl-4 border-l border-slate-800">
+          <div className="hidden xl:flex items-center gap-2 pl-4 border-l border-slate-800">
             <input
               type="text"
               value={schematic.kop.namaPekerjaan}
               onChange={(e) => handleUpdateKop({ namaPekerjaan: e.target.value })}
-              className="bg-slate-900 hover:bg-slate-850 border border-slate-700/80 rounded-lg px-3 py-1 text-xs text-slate-200 font-semibold focus:border-amber-400 outline-none w-56 transition"
+              className="bg-slate-900 hover:bg-slate-850 border border-slate-700/80 rounded-lg px-3 py-1 text-xs text-slate-200 font-semibold focus:border-amber-400 outline-none w-52 transition"
               title="Nama Pekerjaan (tersimpan di Kop)"
               placeholder="Nama Pekerjaan / Proyek..."
             />
@@ -1108,65 +1109,91 @@ export default function SchematicWorkspace({ onSwitchToMap, projectId }: Props) 
         </div>
 
         {/* Action Controls */}
-        <div className="flex items-center gap-2">
-          {/* Preset Buttons */}
-          <div className="hidden sm:flex items-center gap-1.5 mr-2 pr-2 border-r border-slate-800">
-            <button
-              onClick={handleLoadPresetElevate}
-              className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:text-amber-300 hover:bg-slate-800/80 border border-slate-700/60 transition flex items-center gap-1.5 cursor-pointer"
-              title="Muat contoh skematik PB ELEVATE 197 kVA"
-            >
-              <span>📋</span>
-              <span className="hidden md:inline">Preset 197 kVA</span>
-            </button>
-            <button
-              id="btn-preset-13-tiang"
-              onClick={handleLoadPreset13Tiang}
-              className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-amber-300 hover:text-white bg-amber-950/40 hover:bg-amber-900/60 border border-amber-500/50 transition flex items-center gap-1.5 cursor-pointer shadow-xs"
-              title="Muat contoh skematik jaringan panjang 13 Tiang / 600m (Uji Paginasi A2)"
-            >
-              <span>⚡</span>
-              <span className="hidden md:inline">13 Tiang</span>
-            </button>
-            <button
-              id="btn-preset-29-tiang"
-              onClick={handleLoadPreset29Tiang}
-              className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-cyan-300 hover:text-white bg-cyan-950/40 hover:bg-cyan-900/60 border border-cyan-500/50 transition flex items-center gap-1.5 cursor-pointer shadow-xs"
-              title="Muat contoh skematik 29 Tiang Diagonal Rapat"
-            >
-              <span>⚡</span>
-              <span className="hidden md:inline">29 Tiang (Bug Ref)</span>
-            </button>
-            <button
-              onClick={handleResetCanvas}
-              className="p-1.5 rounded-lg text-xs text-slate-400 hover:text-red-400 hover:bg-slate-800/80 transition cursor-pointer"
-              title="Bersihkan Kanvas"
-            >
-              🗑️
-            </button>
-          </div>
-
+        <div className="flex items-center gap-1.5 flex-wrap justify-end">
           {/* Tombol Sinkron dari Peta */}
           <button
             onClick={handleOpenSyncModal}
-            className="px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white transition flex items-center gap-1.5 cursor-pointer shadow-sm"
+            className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white transition flex items-center gap-1.5 cursor-pointer shadow-sm"
             title="Ambil dan sinkronkan hasil gambar aset dari Peta ke Skematik"
           >
             <span>🔄</span>
-            <span>Sinkron dari Peta</span>
+            <span className="hidden md:inline">Sinkron Peta</span>
+          </button>
+
+          {/* Dropdown Contoh & Reset Kanvas (merapikan tombol preset debug) */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setExampleMenuOpen(v => !v)}
+              className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-200 hover:text-white bg-slate-800 hover:bg-slate-700 border border-slate-700 transition flex items-center gap-1 cursor-pointer"
+              title="Muat contoh gambar skematik atau bersihkan kanvas"
+            >
+              <span>📋</span>
+              <span className="hidden lg:inline">Contoh</span>
+              <span className="text-[10px] text-slate-400">▾</span>
+            </button>
+            {exampleMenuOpen && (
+              <>
+                <div className="fixed inset-0 z-30" onClick={() => setExampleMenuOpen(false)} />
+                <div className="absolute right-0 mt-1.5 w-52 rounded-xl bg-slate-900 border border-slate-700 shadow-2xl p-1.5 z-40 flex flex-col gap-1 text-xs">
+                  <button
+                    onClick={() => { handleLoadPresetElevate(); setExampleMenuOpen(false); }}
+                    className="w-full text-left px-2.5 py-2 rounded-lg text-slate-200 hover:bg-slate-800 hover:text-amber-300 font-semibold flex items-center gap-2 cursor-pointer"
+                  >
+                    <span>📋</span>
+                    <span>Preset PB 197 kVA</span>
+                  </button>
+                  <button
+                    id="btn-preset-13-tiang"
+                    onClick={() => { handleLoadPreset13Tiang(); setExampleMenuOpen(false); }}
+                    className="w-full text-left px-2.5 py-2 rounded-lg text-amber-300 hover:bg-slate-800 font-semibold flex items-center gap-2 cursor-pointer"
+                  >
+                    <span>⚡</span>
+                    <span>Contoh 13 Tiang (600m)</span>
+                  </button>
+                  <button
+                    id="btn-preset-29-tiang"
+                    onClick={() => { handleLoadPreset29Tiang(); setExampleMenuOpen(false); }}
+                    className="w-full text-left px-2.5 py-2 rounded-lg text-cyan-300 hover:bg-slate-800 font-semibold flex items-center gap-2 cursor-pointer"
+                  >
+                    <span>⚡</span>
+                    <span>Contoh 29 Tiang Diagonal</span>
+                  </button>
+                  <div className="h-px bg-slate-800 my-0.5" />
+                  <button
+                    onClick={() => { handleResetCanvas(); setExampleMenuOpen(false); }}
+                    className="w-full text-left px-2.5 py-2 rounded-lg text-red-400 hover:bg-red-950/60 font-semibold flex items-center gap-2 cursor-pointer"
+                  >
+                    <span>🗑️</span>
+                    <span>Bersihkan Kanvas</span>
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+
+          {/* Panel Isian Data Gambar Survei */}
+          <button
+            onClick={() => setIsSurveyDataModalOpen(true)}
+            className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/40 transition flex items-center gap-1.5 cursor-pointer shadow-xs"
+            title="Isi Data Kop, JTM, Gardu, JTR, Pengukuran & Dokumentasi"
+          >
+            <span>📝</span>
+            <span className="hidden sm:inline">Data Survei</span>
           </button>
 
           {/* Toggle RAB Panel */}
           <button
             onClick={() => setIsRabOpen(!isRabOpen)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-2 cursor-pointer shadow-xs ${
+            className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-xs ${
               isRabOpen
                 ? "bg-amber-400 text-slate-950 shadow-amber-400/20"
-                : "bg-slate-800 hover:bg-slate-750 text-slate-200 border border-slate-700"
+                : "bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
             }`}
+            title="Tampilkan / sembunyikan rincian RAB real-time"
           >
             <span>📊</span>
-            <span>RAB Real-Time</span>
+            <span className="hidden xl:inline">RAB</span>
             <span className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold ${
               isRabOpen ? "bg-slate-950 text-amber-400" : "bg-emerald-950 text-emerald-400 border border-emerald-800/50"
             }`}>
@@ -1177,32 +1204,22 @@ export default function SchematicWorkspace({ onSwitchToMap, projectId }: Props) 
           {/* Export RAB Excel Button */}
           <button
             onClick={() => setIsExportModalOpen(true)}
-            className="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition flex items-center gap-1.5 cursor-pointer shadow-sm"
+            className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition flex items-center gap-1 cursor-pointer shadow-sm"
             title="Auto-fill ke template Excel KHS 2026"
           >
             <span>📥</span>
-            <span className="hidden sm:inline">Export RAB Excel</span>
+            <span className="hidden md:inline">Excel</span>
           </button>
 
-          {/* Panel Isian Data Gambar Survei */}
-          <button
-            onClick={() => setIsSurveyDataModalOpen(true)}
-            className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-slate-800 hover:bg-slate-750 text-amber-300 border border-amber-500/40 transition flex items-center gap-1.5 cursor-pointer shadow-xs"
-            title="Buka Panel Isian Data Gambar Survei (Kop, JTM, Gardu, JTR, Pengukuran, Dokumentasi)"
-          >
-            <span>📋</span>
-            <span className="hidden sm:inline">Data Gambar Survei</span>
-          </button>
-
-          {/* Export Form Gambar Survei A2 Button */}
+          {/* Export Form Gambar Survei A2 / A4 Button */}
           <button
             id="btn-export-survey-modal"
             onClick={handleOpenExportSurvey}
-            className="px-3 py-1.5 rounded-lg text-xs font-bold bg-red-600 hover:bg-red-500 text-white transition flex items-center gap-1.5 cursor-pointer shadow-sm"
-            title="Export Form Resmi Gambar Survei UP3 Kupang (A2 PDF/PNG)"
+            className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-red-600 hover:bg-red-500 text-white transition flex items-center gap-1.5 cursor-pointer shadow-sm"
+            title="Export Gambar Kerja PDF / PNG (A4 & A2)"
           >
             <span>📄</span>
-            <span>Export Gambar / PDF</span>
+            <span>Export PDF</span>
           </button>
 
           {/* Simpan Data Skematik ke Database */}

@@ -61,6 +61,12 @@ export default function ComponentPalette({
 
       <div className="bg-white p-4 flex flex-col gap-4">
 
+        {!hasPoleTargets && (
+          <div className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2.5 text-[11px] text-slate-600 leading-snug">
+            💡 Gambar jaringan dulu di tab <b>⚡ Gambar</b> untuk memasang <b>Gardu</b>, <b>Schoor</b>, atau edit tiang. <b>Box APP</b> &amp; pekerjaan khusus bisa langsung ditempatkan di peta.
+          </div>
+        )}
+
         {/* Trafo / Gardu */}
         {hasPoleTargets && (
         <div>

@@ -19,6 +19,7 @@ interface Props {
   onFocusNote: (note: MapNote) => void;
   onEditNote: (note: MapNote) => void;
   onDeleteNote: (noteId: string) => void;
+  showSpecialWorkButtons?: boolean;
 }
 
 export default function NoteSidebarCard({
@@ -36,6 +37,7 @@ export default function NoteSidebarCard({
   onFocusNote,
   onEditNote,
   onDeleteNote,
+  showSpecialWorkButtons = true,
 }: Props) {
   return (
     <div
@@ -100,7 +102,7 @@ export default function NoteSidebarCard({
           </span>
         </button>
 
-        {(onToggleOutletBaruMode || onToggleRehabInletMode) && (
+        {showSpecialWorkButtons && (onToggleOutletBaruMode || onToggleRehabInletMode) && (
           <div className="grid grid-cols-2 gap-1.5">
             {onToggleOutletBaruMode && (
               <button
