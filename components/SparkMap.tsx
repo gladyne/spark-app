@@ -74,9 +74,11 @@ import LayerManager from "./sidebar/LayerManager";
 import ExecCard from "./sidebar/ExecCard";
 import RekapModal, { type LayerStat } from "./modals/RekapModal";
 import RabExportModal from "./modals/RabExportModal";
+import GisExportModal from "./modals/GisExportModal";
 import RabSummaryPanel, { formatRupiah } from "./sidebar/RabSummaryPanel";
 import { calculateRabVolumes } from "../lib/rab/rabMapper";
-import { exportToPdf } from "../lib/exportPdf";
+import { exportToPdf, type LayerDrawData } from "../lib/exportPdf";
+import type { GisExportInput } from "../lib/exportGis";
 import {
   buildUnderbuildLayer,
   resolveHostJenisJaringan,
@@ -827,6 +829,7 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
   const [konduktorJenis, setKonduktorJenis] = useState<"AAAC" | "AAAC/S">("AAAC/S");
   const [rabCategory, setRabCategory] = useState<"JTM" | "GARDU" | "JTR" | "AUTO">("AUTO");
   const [rabModalOpen, setRabModalOpen] = useState(false);
+  const [gisModalOpen, setGisModalOpen] = useState(false);
   const [kondukturUkuran, setKondukturUkuran] = useState(70);
   // Ukuran kabel sisi TR (SKUTR) pada jaringan ganda SUTM + SKUTR / SUTM + TR Underbuild
   const [kondukturUkuranTr, setKondukturUkuranTr] = useState(70);
@@ -2814,87 +2817,92 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
     }
   };
 
+  const buildExportLayersPayload = (
+    includeActiveDraft = true
+  ): {
+    layers: LayerDrawData[];
+    effJunctions: JunctionInfo[];
+  } => {
+    const includeDraft = includeActiveDraft && poles.length > 0;
+    const { effSavedLayers, effJunctions } = includeDraft
+      ? resolveSnapshotLayersAndJunctions()
+      : { effSavedLayers: savedLayers, effJunctions: junctions };
+
+    const allBaseLayers = [
+      ...(includeDraft
+        ? [
+            {
+              id: activeTargetLayerId,
+              label: saveName.trim() || "Draft Aktif",
+              poles,
+              line,
+              jenisJaringan,
+              statusJaringan,
+              materialTiang,
+              tinggiTiang,
+              kondukturUkuran,
+              kondukturUkuranTr: isDualSutmSkutr(jenisJaringan) ? kondukturUkuranTr : undefined,
+              kabelTipe,
+              offsetSide,
+              gardus,
+              boxApps,
+              schoors: effectiveSchoors,
+              poleData,
+              konstruksiOverrides,
+              sisipPoles,
+            },
+          ]
+        : []),
+      ...effSavedLayers,
+    ];
+    const { resolvedJunctions } = resolveJunctionSets(allBaseLayers, effJunctions);
+
+    const layers: LayerDrawData[] = allBaseLayers.map((l) => {
+      const { branchIdxs, hostIdxs } = layerHasJtm(l.jenisJaringan)
+        ? filterJtmJunctionSets(l.id, resolvedJunctions, allBaseLayers)
+        : getLayerJunctionSets(l.id, resolvedJunctions, allBaseLayers);
+      return {
+        ...l,
+        poleTypes: computePoleTypes(
+          l.poles,
+          l.jenisJaringan,
+          l.konstruksiOverrides ?? {},
+          branchIdxs,
+          hostIdxs
+        ),
+        branchTapSpecs: buildBranchTapSpecsForLayer(l.id, allBaseLayers, effJunctions),
+      };
+    });
+
+    return { layers, effJunctions };
+  };
+
+  const buildGisExportInput = ({
+    includeActiveDraft,
+    includeNotesAndAnnotations,
+  }: {
+    includeActiveDraft: boolean;
+    includeNotesAndAnnotations: boolean;
+  }): GisExportInput => {
+    const { layers, effJunctions } = buildExportLayersPayload(includeActiveDraft);
+    return {
+      projectTitle: resolvedProjectTitle,
+      layers,
+      connections,
+      junctions: effJunctions,
+      mapNotes: includeNotesAndAnnotations ? mapNotes : [],
+      mapAnnotations: includeNotesAndAnnotations ? mapAnnotations : [],
+      standaloneBoxApps,
+      includeNotesAndAnnotations,
+    };
+  };
+
   const handleExportMapPdf = async () => {
     if (poles.length === 0 && savedLayers.length === 0) return;
     setIsPdfLoading(true);
     try {
       const projectTitle = resolvedProjectTitle;
-      const { effSavedLayers: pdfSavedLayers, effJunctions: pdfJunctions } = resolveSnapshotLayersAndJunctions();
-      const allPdfLayers = [
-        ...(poles.length > 0 ? [{
-          id: activeTargetLayerId,
-          label: saveName.trim() || "Draft Aktif",
-          poles,
-          line,
-          jenisJaringan,
-          statusJaringan,
-          materialTiang,
-          tinggiTiang,
-          kondukturUkuran,
-          kondukturUkuranTr: isDualSutmSkutr(jenisJaringan) ? kondukturUkuranTr : undefined,
-          kabelTipe,
-          offsetSide,
-          gardus,
-          boxApps,
-          schoors: effectiveSchoors,
-          poleData,
-          konstruksiOverrides,
-          sisipPoles,
-        }] : []),
-        ...pdfSavedLayers,
-      ];
-      const { resolvedJunctions: pdfResolvedJunctions } = resolveJunctionSets(allPdfLayers, pdfJunctions);
-      const pdfDraftJtmSets = layerHasJtm(jenisJaringan)
-        ? filterJtmJunctionSets(activeTargetLayerId, pdfResolvedJunctions, allPdfLayers)
-        : getLayerJunctionSets(activeTargetLayerId, pdfResolvedJunctions, allPdfLayers);
-
-      const layers = [
-        ...(poles.length > 0 ? [{
-          id: activeTargetLayerId, label: saveName.trim() || "Draft Aktif",
-          poles, line,
-          poleTypes: computePoleTypes(poles, jenisJaringan, konstruksiOverrides, pdfDraftJtmSets.branchIdxs, pdfDraftJtmSets.hostIdxs),
-          jenisJaringan, statusJaringan,
-          materialTiang,
-          tinggiTiang,
-          kondukturUkuran,
-          kondukturUkuranTr: isDualSutmSkutr(jenisJaringan) ? kondukturUkuranTr : undefined,
-          kabelTipe,
-          offsetSide,
-          gardus,
-          boxApps,
-          schoors: effectiveSchoors,
-          poleData,
-          konstruksiOverrides,
-          sisipPoles,
-          branchTapSpecs: buildBranchTapSpecsForLayer(activeTargetLayerId, allPdfLayers, pdfJunctions),
-        }] : []),
-        ...pdfSavedLayers.map(l => {
-          const { branchIdxs, hostIdxs } = layerHasJtm(l.jenisJaringan)
-            ? filterJtmJunctionSets(l.id, pdfResolvedJunctions, allPdfLayers)
-            : getLayerJunctionSets(l.id, pdfResolvedJunctions, allPdfLayers);
-          return {
-            id: l.id, label: l.label,
-            poles: l.poles, line: l.line,
-            poleTypes: computePoleTypes(l.poles, l.jenisJaringan, l.konstruksiOverrides ?? {}, branchIdxs, hostIdxs),
-            jenisJaringan: l.jenisJaringan, statusJaringan: l.statusJaringan,
-            materialTiang: l.materialTiang,
-            tinggiTiang: l.tinggiTiang,
-            kondukturUkuran: l.kondukturUkuran,
-            kondukturUkuranTr: l.kondukturUkuranTr,
-            kabelTipe: l.kabelTipe,
-            offsetSide: l.offsetSide,
-            gardus: l.gardus,
-            boxApps: l.boxApps,
-            schoors: l.schoors,
-            konstruksiOverrides: l.konstruksiOverrides,
-            sisipPoles: l.sisipPoles,
-            underbuildHost: l.underbuildHost,
-            upratingSpans: l.upratingSpans,
-            branchTapSpecs: buildBranchTapSpecsForLayer(l.id, allPdfLayers, pdfJunctions),
-            garduTiang2: l.garduTiang2,
-          };
-        }),
-      ];
+      const { layers, effJunctions: pdfJunctions } = buildExportLayersPayload(true);
 
       await exportToPdf({
         projectTitle, layers,
@@ -5833,12 +5841,12 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
         {/* Sticky Quick Export Bar & Tab Navigation */}
         <div className="bg-white border-b border-slate-200 px-4 pt-3 pb-2.5 flex-shrink-0 space-y-2.5 shadow-xs z-10">
           {/* Quick Export Actions */}
-          <div className="grid grid-cols-3 gap-1.5">
+          <div className="grid grid-cols-2 gap-1.5">
             <button
               type="button"
               onClick={() => setRekapOpen(true)}
               disabled={poles.length === 0 && savedLayers.length === 0}
-              className={`py-2 px-2 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all ${
+              className={`py-2 px-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all ${
                 poles.length > 0 || savedLayers.length > 0
                   ? "bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 cursor-pointer"
                   : "bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed"
@@ -5846,13 +5854,13 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
               title="Lihat rekap tiang & konstruksi"
             >
               <span>📋</span>
-              <span>Rekap</span>
+              <span>Rekap Tiang</span>
             </button>
             <button
               type="button"
               onClick={handleExportMapPdf}
               disabled={isPdfLoading || (poles.length === 0 && savedLayers.length === 0)}
-              className={`py-2 px-2 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all ${
+              className={`py-2 px-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all ${
                 poles.length > 0 || savedLayers.length > 0
                   ? isPdfLoading
                     ? "bg-slate-100 text-slate-400 border border-slate-200 cursor-wait"
@@ -5862,13 +5870,37 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
               title="Export gambar skematik A4 PDF (Kop PLN)"
             >
               <span>{isPdfLoading ? "⏳" : "📄"}</span>
-              <span>{isPdfLoading ? "PDF..." : "PDF"}</span>
+              <span>{isPdfLoading ? "Membuat PDF..." : "Export PDF"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setGisModalOpen(true)}
+              disabled={
+                poles.length === 0 &&
+                savedLayers.length === 0 &&
+                mapNotes.length === 0 &&
+                mapAnnotations.length === 0 &&
+                standaloneBoxApps.length === 0
+              }
+              className={`py-2 px-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all ${
+                poles.length > 0 ||
+                savedLayers.length > 0 ||
+                mapNotes.length > 0 ||
+                mapAnnotations.length > 0 ||
+                standaloneBoxApps.length > 0
+                  ? "bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 cursor-pointer"
+                  : "bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed"
+              }`}
+              title="Export peta ke KML, KMZ, GeoJSON, atau Shapefile (.zip)"
+            >
+              <span>🌍</span>
+              <span>GIS &amp; KML</span>
             </button>
             <button
               type="button"
               onClick={() => setRabModalOpen(true)}
               disabled={poles.length === 0 && savedLayers.length === 0 && mapNotes.length === 0 && standaloneBoxApps.length === 0}
-              className={`py-2 px-2 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all ${
+              className={`py-2 px-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all ${
                 poles.length > 0 || savedLayers.length > 0 || mapNotes.length > 0 || standaloneBoxApps.length > 0
                   ? "bg-teal-600 hover:bg-teal-700 text-white shadow-xs cursor-pointer"
                   : "bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed"
@@ -6194,6 +6226,14 @@ export default function SparkMap({ projectId }: SparkMapProps = {}) {
         onClose={() => setRabModalOpen(false)}
         rabSummary={rabSummary}
         projectName={resolvedProjectTitle}
+      />
+
+      <GisExportModal
+        open={gisModalOpen}
+        onClose={() => setGisModalOpen(false)}
+        projectTitle={resolvedProjectTitle}
+        hasActiveDraft={poles.length > 0}
+        buildInput={buildGisExportInput}
       />
 
       {(selectedGarduIdx !== null || savedGarduTarget !== null) && (() => {
